@@ -59,11 +59,20 @@ test('one score ranks exact, completion and nearby matches, so a habit can come 
   const completion = row(15050, 2);
   assert.deepEqual(categoryOrder(suggestAmounts([exact, completion], '150', 1, day)), [1, 2]);
   assert.deepEqual(
+    categoryOrder(suggestAmounts([exact, completion, completion], '150', 1, day)),
+    [1, 2],
+  );
+  assert.deepEqual(
     categoryOrder(suggestAmounts([exact, completion, completion, completion], '150', 1, day)),
     [2, 1],
   );
   assert.deepEqual(
     categoryOrder(suggestAmounts([row(10500, 1), row(10200, 2)], '100', 1, day)),
+    [2, 1],
+  );
+  // 100.50 completes 100. A past 101 is 1% away, so it weighs a little more than a completion.
+  assert.deepEqual(
+    categoryOrder(suggestAmounts([row(10050, 1), row(10100, 2)], '100', 1, day)),
     [2, 1],
   );
 });

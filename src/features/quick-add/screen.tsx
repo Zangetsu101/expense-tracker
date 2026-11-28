@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
-import { usePrefetchQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   categoriesQuery,
-  categoryEvidenceQuery,
   peopleQuery,
   includeCreatedPerson,
   nextPersonId,
+  usePrefetchCategoryEvidence,
+  type CategoryScope,
 } from './queries.ts';
 import { accountsQuery } from '@/lib/account-queries';
 import { ChoicesSection, layoutTransition, PeopleChoicesSkeleton } from './view.tsx';
@@ -252,8 +253,11 @@ function QuickAddForm() {
     (!accountCurrency || item.currencyCode === accountCurrency);
   const account = accounts.find((item) => item.id === accountId && canUseSource(item));
   const person = shownPeople.find((item) => item.id === personId);
-  // Start the read here, so that the Category choices and the amount suggestions wait for one read.
-  usePrefetchQuery(categoryEvidenceQuery(categoryMode ?? 'EXPENSE', account?.currencyCode ?? ''));
+  const categoryScope: CategoryScope | undefined =
+    categoryMode && account && !reimbursement
+      ? { type: categoryMode, account, day: epochDay(date) }
+      : undefined;
+  usePrefetchCategoryEvidence(categoryScope);
   const destinations = accounts.filter((item) => item.id !== accountId);
   const incoming =
     mode === 'INCOME' ||
@@ -799,7 +803,7 @@ function QuickAddForm() {
                 >
                   {(readyCategories) => (
                     <RankedCategoryChoices
-                      scope={{ type: categoryMode, account, day: epochDay(date) }}
+                      scope={categoryScope}
                       amountMinor={amountMinor}
                       categories={readyCategories}
                       selectedId={categoryIds[categoryMode]}
@@ -857,9 +861,15 @@ function QuickAddForm() {
               />
             </View>
           </ScrollView>
-          {categoryMode && account && categoryRead.data && !reimbursement && (
+          {/*
+            The row does not suspend on the Categories. When the Accounts, the Categories and
+            this row suspend together on thrown promises, React 19.3 can retry them without end:
+            https://github.com/react/react/issues/37556
+            Remove this check when React fixes that issue.
+          */}
+          {categoryScope && categoryRead.data && (
             <AmountSuggestions
-              scope={{ type: categoryMode, account, day: epochDay(date) }}
+              scope={categoryScope}
               categories={categoryRead.data}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}

@@ -1,41 +1,41 @@
 import { useDeferredValue, useMemo, type ComponentProps } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import type { Account } from '@/lib/database';
-import type { CategoryType } from '@/lib/categories';
 import { rankCategoryIds } from '@/lib/category-prediction';
 import { QuickSelectCategory } from '@/components/quick-select-category';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { categoryEvidenceQuery } from './queries.ts';
+import { categoryEvidenceQuery, type CategoryScope } from './queries.ts';
 
-/** The Category type, Account and day that past Transactions are compared with. */
-export type CategoryScope = { type: CategoryType; account: Account | undefined; day: number };
-
-type Props = { scope: CategoryScope; amountMinor: number | undefined } & Omit<
+type Props = { amountMinor: number | undefined } & Omit<
   ComponentProps<typeof QuickSelectCategory>,
   'orderedIds'
 >;
 
 /**
- * Category choices that put the Categories of similar past amounts first.
- * While the history loads, or if it fails to load, the choices keep their usual order.
+ * Category choices that put the Categories of similar past amounts first. Without a scope,
+ * while the history loads, or if the history fails to load, the choices keep their usual order.
  */
-export function RankedCategoryChoices(props: Props) {
-  const { scope: _scope, amountMinor: _amountMinor, ...choices } = props;
+export function RankedCategoryChoices({
+  scope,
+  ...props
+}: Props & { scope: CategoryScope | undefined }) {
+  const { amountMinor: _amountMinor, ...choices } = props;
   const unranked = <QuickSelectCategory {...choices} />;
+  if (!scope) return unranked;
   return (
     <QueryBoundary pending={unranked} error={() => unranked}>
-      <RankedChoices {...props} />
+      <RankedChoices scope={scope} {...props} />
     </QueryBoundary>
   );
 }
 
-function RankedChoices({ scope: { type, account, day }, amountMinor, ...props }: Props) {
-  // Keep the current order while the history of a new Currency loads.
-  const currency = useDeferredValue(account?.currencyCode ?? '');
-  const { data: history } = useSuspenseQuery(categoryEvidenceQuery(type, currency));
+function RankedChoices({ scope, amountMinor, ...props }: Props & { scope: CategoryScope }) {
+  // React shows the order of the previous Account while the history of a new Account loads.
+  const account = useDeferredValue(scope.account);
+  const { data: history } = useSuspenseQuery(categoryEvidenceQuery({ type: scope.type, account }));
   const { categories } = props;
+  const { day } = scope;
   const orderedIds = useMemo(() => {
-    if (!account || !amountMinor) return undefined;
+    if (!amountMinor) return undefined;
     const ids = categories.map((category) => category.id);
     return rankCategoryIds(ids, history, amountMinor, account.id, day);
   }, [categories, history, account, amountMinor, day]);

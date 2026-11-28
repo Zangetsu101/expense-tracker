@@ -1,10 +1,10 @@
 import {
   categoryContribution,
   evidenceWeight,
-  exactAmountWeight,
+  nearbyAmountLimit,
   type CategoryEvidence,
 } from './category-prediction.ts';
-import { formatAmountMinor } from './amount.ts';
+import { formatAmountMinor, roundAmountMinor } from './amount.ts';
 
 export type AmountSuggestion = {
   kind: 'completion' | 'match';
@@ -14,10 +14,10 @@ export type AmountSuggestion = {
 };
 
 /**
- * Halfway between a third and a half of an exact amount. Three past completions
- * therefore come before one past exact amount, and two do not.
+ * Three past completions come before one past exact amount, and two do not.
+ * A nearby amount 1% away comes before a completion.
  */
-const completionWeight = (exactAmountWeight / 3 + exactAmountWeight / 2) / 2;
+const completionWeight = 3.5;
 
 /** Digits and a decimal point only. An operator or a sign shows a calculation. */
 function isPlainAmount(keypadText: string) {
@@ -31,7 +31,7 @@ export function suggestAmounts(
   day: number,
 ): AmountSuggestion[] {
   if (!isPlainAmount(keypadText)) return [];
-  const typedMinor = Math.round(Number(keypadText) * 100);
+  const typedMinor = roundAmountMinor(keypadText);
   if (!(typedMinor > 0)) return [];
   history = history.filter((row) => row.day <= day);
   const noteCounts = new Map<string, number>();
@@ -50,7 +50,7 @@ export function suggestAmounts(
     if (distance !== 0 && formatAmountMinor(amountMinor).startsWith(keypadText)) {
       suggestion = { kind: 'completion', amountMinor, categoryId, note };
       score = completionWeight * evidenceWeight(row, accountId, day);
-    } else if (distance < 0.1) {
+    } else if (distance < nearbyAmountLimit) {
       suggestion = { kind: 'match', amountMinor: typedMinor, categoryId, note };
       score = categoryContribution(row, typedMinor, accountId, day);
     } else continue;

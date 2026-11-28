@@ -8,8 +8,10 @@ export type CategoryEvidence = {
 
 /** The weight of a past amount that equals the typed amount. */
 export const exactAmountWeight = 9;
-/** The weight of a past amount just next to the typed amount. It falls to 1 at a distance of 10%. */
-export const nearbyAmountWeight = 4;
+/** A past amount nearer than this part of the larger amount is a nearby amount. */
+export const nearbyAmountLimit = 0.1;
+/** The weight of a past amount just next to the typed amount. It falls to 1 at the nearby limit. */
+const nearbyAmountWeight = 4;
 
 export function categoryContribution(
   row: CategoryEvidence,
@@ -21,7 +23,7 @@ export function categoryContribution(
   const amountWeight =
     distance === 0
       ? exactAmountWeight
-      : 1 + (nearbyAmountWeight - 1) * Math.max(0, 1 - distance / 0.1);
+      : 1 + (nearbyAmountWeight - 1) * Math.max(0, 1 - distance / nearbyAmountLimit);
   return evidenceWeight(row, accountId, day) * amountWeight;
 }
 

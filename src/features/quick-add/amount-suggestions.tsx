@@ -2,26 +2,21 @@ import { useEffect, useMemo } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import type { Account } from '@/lib/database';
 import { categoryDisplayEmoji, type ManagedCategory } from '@/lib/categories';
 import { suggestAmounts, type AmountSuggestion } from '@/lib/amount-suggestions';
 import { formatBalance } from '@/lib/transaction-format';
 import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { theme } from '@/theme';
-import { categoryEvidenceQuery } from './queries.ts';
-import type { CategoryScope } from './ranked-category-choices.tsx';
+import { categoryEvidenceQuery, type CategoryScope } from './queries.ts';
 
 const c = theme.colors;
 
-/** `theme.colors.selected` with the given opacity. */
-function selectedTint(opacity: number) {
-  return (
-    c.selected +
-    Math.round(opacity * 255)
-      .toString(16)
-      .padStart(2, '0')
-  );
+/** A `#rrggbb` color with the given opacity, as `#rrggbbaa`. */
+function withOpacity(color: string, opacity: number) {
+  if (!/^#[\da-f]{6}$/i.test(color)) throw new Error(`Use a #rrggbb color, not ${color}.`);
+  const alpha = Math.round(opacity * 255);
+  return color + alpha.toString(16).padStart(2, '0');
 }
 
 const cardStyles = {
@@ -33,8 +28,8 @@ const cardStyles = {
     titleWeight: '700',
   },
   match: {
-    rest: selectedTint(0.3),
-    pressed: selectedTint(0.48),
+    rest: withOpacity(c.selected, 0.3),
+    pressed: withOpacity(c.selected, 0.48),
     border: c.selected,
     titleColor: c.text,
     titleWeight: '600',
@@ -48,8 +43,8 @@ type ShownSuggestion = AmountSuggestion & {
 };
 
 type Props = {
-  scope: CategoryScope & { account: Account };
-  /** The loaded Categories of the scope. A card is shown only for one of them. */
+  scope: CategoryScope;
+  /** The loaded Categories of the scope. The row shows a card only for one of them. */
   categories: ManagedCategory[];
   keypadText: string;
   open: boolean;
@@ -57,8 +52,8 @@ type Props = {
 };
 
 /**
- * A row of cards above the amount keypad keys. While the history loads, or if it fails to
- * load, the row is not shown and the keypad works as usual.
+ * A row of cards above the keys of the amount keypad. While the history loads, or if it fails
+ * to load, the screen does not show the row, and the keypad works as usual.
  */
 export function AmountSuggestions(props: Props) {
   return (
@@ -68,14 +63,9 @@ export function AmountSuggestions(props: Props) {
   );
 }
 
-function SuggestionRow({
-  scope: { type, account, day },
-  categories,
-  keypadText,
-  open,
-  onSelect,
-}: Props) {
-  const { data: history } = useSuspenseQuery(categoryEvidenceQuery(type, account.currencyCode));
+function SuggestionRow({ scope, categories, keypadText, open, onSelect }: Props) {
+  const { data: history } = useSuspenseQuery(categoryEvidenceQuery(scope));
+  const { account, day } = scope;
   const suggestions = useMemo((): ShownSuggestion[] => {
     const byId = new Map(categories.map((category) => [category.id, category]));
     const known = history.filter((row) => byId.has(row.categoryId));

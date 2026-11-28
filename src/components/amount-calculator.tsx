@@ -30,7 +30,7 @@ const labels: Record<string, string> = {
 };
 const c = theme.colors;
 
-/** The keypad and the parts that open with it slide for 220 ms and follow reduced motion. */
+/** The keypad motion from ADR 0005. Parts that open with the keypad use it too. */
 export const keypadTiming = {
   duration: 220,
   easing: Easing.out(Easing.cubic),

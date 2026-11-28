@@ -305,6 +305,9 @@ test('a failed history read shows unranked Categories and no cards, and saving s
   await amount(['1', '2'], false);
   expectCards([]);
   await press('Done');
+  const [first, second] = screen.getAllByRole('button', { name: /^(Food|Travel)$/ });
+  expect(first).toHaveAccessibleName('Food');
+  expect(second).toHaveAccessibleName('Travel');
   await press('Travel');
   await press('Save expense');
   expect(addQuickTransaction).toHaveBeenCalledWith(

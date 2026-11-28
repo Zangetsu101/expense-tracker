@@ -1,5 +1,6 @@
 import { creditCardBills } from '@/lib/credit-cards';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { Account } from '@/lib/database';
 import { listCategoriesByRecentUse, type CategoryType } from '@/lib/categories';
 import { listPeople, listLendingTotals, type Person } from '@/lib/lending';
 import { listCategoryEvidence } from '@/lib/category-prediction-history';
@@ -13,11 +14,26 @@ export function cardBillsQuery(today: number) {
   });
 }
 
-export function categoryEvidenceQuery(type: 'EXPENSE' | 'INCOME', currency: string) {
+/** The Category type, Account and day that past Transactions are compared with. */
+export type CategoryScope = { type: CategoryType; account: Account; day: number };
+
+/** Past Transactions of the type in the Currency of the Account. */
+export function categoryEvidenceQuery({ type, account }: Pick<CategoryScope, 'type' | 'account'>) {
+  const currency = account.currencyCode;
   return queryOptions({
     queryKey: [...quickAddKey, 'category-evidence', type, currency],
     queryFn: () => listCategoryEvidence(type, currency),
   });
+}
+
+/**
+ * Starts the read of past Transactions during render, like `usePrefetchQuery`, but only for a
+ * scope. The Category ranking and the amount suggestions then wait for the same read.
+ */
+export function usePrefetchCategoryEvidence(scope: CategoryScope | undefined) {
+  const client = useQueryClient();
+  const options = scope && categoryEvidenceQuery(scope);
+  if (options && !client.getQueryState(options.queryKey)) void client.prefetchQuery(options);
 }
 
 export function categoriesQuery(type: CategoryType) {
