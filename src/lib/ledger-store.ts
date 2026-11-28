@@ -109,18 +109,22 @@ async function insertLegs(tx: Writer, id: number, legs: ReturnType<typeof toLegs
     );
 }
 
+async function assertAllowedAccount(tx: Reader, transaction: NewTransaction) {
+  if (
+    transaction.kind === 'TRANSFER' ||
+    transaction.kind === 'VALUATION' ||
+    transaction.kind === 'WRITE_OFF'
+  )
+    return;
+  const investment = await tx.getFirstAsync('SELECT 1 FROM investments WHERE accountId = ?', [
+    transaction.accountId,
+  ]);
+  if (investment) throw new Error('Choose a regular Account or Credit Card.');
+}
+
 /** Saves a new Transaction with its legs, and returns its id. */
 export async function insertTransaction(tx: Writer, transaction: NewTransaction): Promise<number> {
-  if (
-    transaction.kind !== 'TRANSFER' &&
-    transaction.kind !== 'VALUATION' &&
-    transaction.kind !== 'WRITE_OFF'
-  ) {
-    const investment = await tx.getFirstAsync('SELECT 1 FROM investments WHERE accountId = ?', [
-      transaction.accountId,
-    ]);
-    if (investment) throw new Error('Choose a regular Account or Credit Card.');
-  }
+  await assertAllowedAccount(tx, transaction);
   const legs = toLegs(transaction, await currencies(tx, transaction));
   const row = toTransactionRow(transaction);
   const result = await tx.runAsync(
@@ -136,6 +140,7 @@ export async function insertTransaction(tx: Writer, transaction: NewTransaction)
  * updates them in place, because a split or reimbursed Expense must keep its legs.
  */
 export async function updateTransaction(tx: Writer, transaction: Transaction) {
+  await assertAllowedAccount(tx, transaction);
   const legs = toLegs(transaction, await currencies(tx, transaction));
   const row = toTransactionRow(transaction);
   const result = await tx.runAsync(

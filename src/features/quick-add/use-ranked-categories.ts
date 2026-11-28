@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Account } from '@/lib/database';
 import type { CategoryType, ManagedCategory } from '@/lib/categories';
 import { rankCategoryIds } from '@/lib/category-prediction';
-import { categoryEvidenceQuery } from './queries.ts';
+import { categoryEvidenceQuery } from '@/features/transaction-form/queries.ts';
 
 export function useRankedCategories(
   categories: ManagedCategory[] | undefined,

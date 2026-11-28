@@ -9,3 +9,7 @@ Split shares are not lending entries. They do not change Person balances from AD
 You cannot delete an Expense that has linked reimbursements. Delete the reimbursements first. Without this rule, a reimbursement would lose its link and count as Income with no Category.
 
 The accepted UI is recorded in the prototype for shared reimbursements. This ADR covers Add only. Recording reimbursements and changing splits from Edit come later.
+
+## Update
+
+Receipt Edit now supports changes to split shares and links between reimbursements and Expenses. A person with a linked reimbursement must stay in the split. The share amount can change, and the form warns if the person paid more than the new share. Removing the link makes the reimbursement Income and requires an Income Category.

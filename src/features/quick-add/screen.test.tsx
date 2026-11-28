@@ -17,7 +17,7 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { expenseReimbursements, expensesForReimbursement } from '@/features/home/read-home';
 import type { ListRow } from '@/features/home/list';
-import { categoriesQuery, peopleQuery } from './queries';
+import { categoriesQuery, peopleQuery } from '@/features/transaction-form/queries';
 import QuickAdd from './screen';
 
 let mockParams: {
@@ -529,7 +529,7 @@ function openWithChoices(people: Awaited<ReturnType<typeof listPeople>>) {
   return open(client);
 }
 
-test('adds a split with fixed shares and allows shares above the account movement', async () => {
+test('splits evenly on request and preserves explicit shares as the expense amount changes', async () => {
   const { amount, press } = await openWithChoices([
     { id: 1, name: 'Rafi' },
     { id: 2, name: 'Nabila' },
@@ -541,18 +541,22 @@ test('adds a split with fixed shares and allows shares above the account movemen
   await press('Split with people');
   await press('Rafi');
   await press('Nabila');
+  expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('0.00');
+  await press('Split evenly');
+  expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('10.00');
+  await amount(['2', '0']);
   expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('10.00');
   await fireEvent.changeText(screen.getByLabelText('Share for Rafi'), '40');
   expect(screen.getByText(/The shares are .* more than the expense/)).toBeOnTheScreen();
-  expect(screen.getByLabelText('Share for Nabila')).toHaveDisplayValue('0.00');
+  expect(screen.getByLabelText('Share for Nabila')).toHaveDisplayValue('10.00');
   await press('Save expense');
   expect(addQuickTransaction).toHaveBeenCalledWith(
     expect.objectContaining({
       type: 'EXPENSE',
-      amountMinor: 3000,
+      amountMinor: 2000,
       shares: [
         { personId: 1, amountMinor: 4000 },
-        { personId: 2, amountMinor: 0 },
+        { personId: 2, amountMinor: 1000 },
       ],
     }),
     '',
@@ -575,11 +579,11 @@ test('creating a person in Split lets the user edit shares while pending and sav
   expect(pendingChip).toBeEnabled();
   expect(pendingChip).toBeBusy();
   expect(button('Save expense')).toBeDisabled();
-  expect(screen.getByLabelText('Share for Sara')).toHaveDisplayValue('10.00');
+  expect(screen.getByLabelText('Share for Sara')).toHaveDisplayValue('0.00');
 
   await fireEvent.changeText(screen.getByLabelText('Share for Sara'), '12');
   await type('Note', 'Dinner split');
-  expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('9.00');
+  expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('0.00');
   expect(button('Save expense')).toBeDisabled();
 
   await type('Find or add a person', 'Tariq');
@@ -601,7 +605,7 @@ test('creating a person in Split lets the user edit shares while pending and sav
       amountMinor: 3000,
       note: 'Dinner split',
       shares: [
-        { personId: 1, amountMinor: 900 },
+        { personId: 1, amountMinor: 0 },
         { personId: 2, amountMinor: 1200 },
       ],
     }),

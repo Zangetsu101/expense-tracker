@@ -24,6 +24,8 @@ type AmountInputSlots = {
   keypad: ReactNode;
   dismiss: () => void;
   editing: boolean;
+  validationError: string;
+  validationAlert: ReactNode;
 };
 
 export function useAmountInputDraft(initialAmount = '', initiallyOpen = true) {
@@ -103,6 +105,10 @@ export function ControlledAmountInput({
     return () => subscription.remove();
   }, [calculatorOpen]);
   const symbol = amountSymbol(currency);
+  const validationError =
+    !calculatorOpen && !validAmount
+      ? 'Enter a positive amount with at most two decimal places.'
+      : '';
   const input = (
     <View style={{ gap: 6 }}>
       <Text
@@ -134,13 +140,14 @@ export function ControlledAmountInput({
           </Text>
         </Pressable>
       </View>
-      {!calculatorOpen && !!amount && !validAmount && (
-        <Text accessibilityRole="alert" style={{ color: c.warning }}>
-          Enter a positive amount with at most two decimal places.
-        </Text>
-      )}
     </View>
   );
+  const validationAlert =
+    !!amount && !!validationError ? (
+      <Text accessibilityRole="alert" style={{ color: c.warning }}>
+        {validationError}
+      </Text>
+    ) : null;
   const keypad = (
     <AmountCalculator
       open={calculatorOpen && !deferKeypad}
@@ -150,5 +157,12 @@ export function ControlledAmountInput({
       onDone={dismiss}
     />
   );
-  return children({ input, keypad, dismiss, editing: calculatorOpen });
+  return children({
+    input,
+    keypad,
+    dismiss,
+    editing: calculatorOpen,
+    validationError,
+    validationAlert,
+  });
 }

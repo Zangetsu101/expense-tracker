@@ -65,22 +65,26 @@ export function ChoicesSection<T, K extends QueryKey>({
   options,
   label,
   pending,
+  selection,
   children,
 }: {
   options: UseSuspenseQueryOptions<T, Error, T, K>;
   label: string;
   pending: ReactNode;
+  selection?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
   return (
     <QueryBoundary
       pending={
         <View accessibilityLabel={`Loading ${label}`} style={{ gap: 10 }}>
+          {selection}
           {pending}
         </View>
       }
       error={(retry) => (
         <View style={{ gap: 10 }}>
+          {selection}
           <ChoicesError label={label} retry={retry} />
         </View>
       )}

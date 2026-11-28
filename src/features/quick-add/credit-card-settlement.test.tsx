@@ -11,7 +11,7 @@ import { renderWithQueries } from '@/test/render-with-queries';
 import QuickAdd from './screen';
 import { createQueryClient } from '@/lib/query-client';
 import { accountsQuery } from '@/lib/account-queries';
-import { cardBillsQuery, categoriesQuery } from './queries';
+import { cardBillsQuery, categoriesQuery } from '@/features/transaction-form/queries';
 
 let mockParams: { mode?: string; accountId?: string; toId?: string; amountMinor?: string } = {};
 

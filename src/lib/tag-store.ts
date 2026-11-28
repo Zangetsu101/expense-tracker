@@ -33,6 +33,21 @@ export function parseQuickAddTags(text: string): string[] {
   return names;
 }
 
+export function formatTagText(tags: readonly { name: string }[]): string {
+  return tags.map(({ name }) => name).join(', ');
+}
+
+export function parseChangedTagText(
+  original: readonly { name: string }[],
+  tagText: string | undefined,
+): { changed: boolean; names: string[] } {
+  const changed = tagText !== undefined && tagText !== formatTagText(original);
+  return {
+    changed,
+    names: changed && tagText.trim() ? parseQuickAddTags(tagText) : [],
+  };
+}
+
 export async function addTransactionTags(
   tx: Pick<SQLite.SQLiteDatabase, 'getFirstAsync' | 'runAsync'>,
   transactionId: number,
@@ -45,4 +60,21 @@ export async function addTransactionTags(
       tagId,
     ]);
   }
+}
+
+export function readTransactionTags(db: Pick<SQLite.SQLiteDatabase, 'getAllAsync'>, id: number) {
+  return db.getAllAsync<{ id: number; name: string }>(
+    `SELECT tags.id, tags.name FROM tags
+    JOIN transaction_tags tt ON tt.tagId = tags.id WHERE tt.transactionId = ? ORDER BY tags.id`,
+    [id],
+  );
+}
+
+export async function replaceTransactionTags(
+  db: Pick<SQLite.SQLiteDatabase, 'getFirstAsync' | 'runAsync'>,
+  id: number,
+  names: string[],
+) {
+  await db.runAsync('DELETE FROM transaction_tags WHERE transactionId = ?', [id]);
+  await addTransactionTags(db, id, names);
 }
