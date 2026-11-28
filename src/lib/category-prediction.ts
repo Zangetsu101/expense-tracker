@@ -3,6 +3,7 @@ export type CategoryEvidence = {
   accountId: number;
   amountMinor: number;
   day: number;
+  note: string | null;
 };
 
 export function categoryContribution(
@@ -13,7 +14,12 @@ export function categoryContribution(
 ) {
   const distance = Math.abs(row.amountMinor - amountMinor) / Math.max(row.amountMinor, amountMinor);
   const affinity = distance === 0 ? 8 : 3 * Math.max(0, 1 - distance / 0.1);
-  return 2 ** (-(day - row.day) / 90) * (row.accountId === accountId ? 2 : 1) * (1 + affinity);
+  return evidenceWeight(row, accountId, day) * (1 + affinity);
+}
+
+/** Recent history and history from the same Account count more. */
+export function evidenceWeight(row: CategoryEvidence, accountId: number, day: number) {
+  return 2 ** (-(day - row.day) / 90) * (row.accountId === accountId ? 2 : 1);
 }
 
 // Input order supplies the existing recent-first fallback, including score ties.

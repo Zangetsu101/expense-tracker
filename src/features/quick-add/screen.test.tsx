@@ -163,7 +163,7 @@ test('ranking changes after Done and saving requires choosing a category', async
   jest
     .mocked(listCategoryEvidence)
     .mockResolvedValue([
-      { categoryId: 4, accountId: 1, amountMinor: 1200, day: epochDay(new Date()) },
+      { categoryId: 4, accountId: 1, amountMinor: 1200, day: epochDay(new Date()), note: null },
     ]);
   const { amount, press, type } = await open();
   await screen.findByRole('button', { name: 'Food' });
@@ -192,6 +192,77 @@ test('ranking changes after Done and saving requires choosing a category', async
   );
   expect(router.back).toHaveBeenCalled();
 });
+
+const today = () => epochDay(new Date());
+const suggestionCards = () =>
+  screen.queryAllByRole('button', { name: /^Fill / }).map((x) => x.props.accessibilityLabel);
+
+test('a completion card fills the amount, Category and note and closes the keypad', async () => {
+  const taxi = { categoryId: 4, accountId: 1, amountMinor: 450004, day: today(), note: 'Taxi' };
+  jest.mocked(listCategoryEvidence).mockResolvedValue([taxi, taxi]);
+  const { amount, press } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+  expect(suggestionCards()).toEqual([]);
+
+  await amount(['4', '5'], false);
+  expect(suggestionCards()).toEqual(['Fill $4,500.04, Travel, Taxi']);
+  await press('Fill $4,500.04, Travel, Taxi');
+
+  expect(button('Amount')).toHaveAccessibilityValue({ text: '4500.04' });
+  expect(screen.queryByRole('button', { name: 'Hide amount keypad' })).toBeNull();
+  expect(suggestionCards()).toEqual([]);
+  expect(screen.getByText('Selected: Travel')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Note')).toHaveDisplayValue('Taxi');
+  await press('Save expense');
+  expect(addQuickTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ amountMinor: 450004, categoryId: 4, note: 'Taxi' }),
+    '',
+  );
+});
+
+test('a match card keeps the typed amount and a typed note; a calculation hides the cards until equals', async () => {
+  jest.mocked(listCategoryEvidence).mockResolvedValue([
+    { categoryId: 3, accountId: 1, amountMinor: 1200, day: today(), note: null },
+    { categoryId: 4, accountId: 1, amountMinor: 12050, day: today(), note: null },
+  ]);
+  const { amount, press, type } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+  await type('Note', 'Dinner');
+
+  await amount(['1', '2'], false);
+  expect(suggestionCards()).toEqual(['Fill Food, no note', 'Fill $120.50, Travel']);
+  await press('Add');
+  await press('0');
+  expect(suggestionCards()).toEqual([]);
+  await press('Equals');
+  expect(suggestionCards()).toEqual(['Fill Food, no note']);
+  await press('Fill Food, no note');
+
+  expect(button('Amount')).toHaveAccessibilityValue({ text: '12.00' });
+  expect(screen.getByLabelText('Note')).toHaveDisplayValue('Dinner');
+  await press('Save expense');
+  expect(addQuickTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ amountMinor: 1200, categoryId: 3, note: 'Dinner' }),
+    '',
+  );
+});
+
+test('Transfer mode offers no amount suggestions', async () => {
+  jest
+    .mocked(listCategoryEvidence)
+    .mockResolvedValue([
+      { categoryId: 3, accountId: 1, amountMinor: 1200, day: today(), note: null },
+    ]);
+  const { amount, mode } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+  await amount(['1', '2'], false);
+  expect(suggestionCards()).toEqual(['Fill Food, no note']);
+
+  await mode('Transfer');
+  await amount(['1', '2'], false);
+  expect(suggestionCards()).toEqual([]);
+});
+
 test.each([undefined, '99'])(
   'an absent or missing Home account (%s) requires an explicit choice',
   async (accountId) => {

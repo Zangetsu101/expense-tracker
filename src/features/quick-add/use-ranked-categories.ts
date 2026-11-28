@@ -14,7 +14,7 @@ export function useRankedCategories(
 ) {
   const evidence = useQuery({
     ...categoryEvidenceQuery(type ?? 'EXPENSE', account?.currencyCode ?? ''),
-    enabled: !!type && !!account && !!amountMinor,
+    enabled: !!type && !!account,
   });
   return useMemo(() => {
     if (!categories || !account || !evidence.data || !amountMinor) return undefined;

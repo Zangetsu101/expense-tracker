@@ -36,6 +36,8 @@ import type { LendingTotal } from '@/lib/lending-totals';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
 import { useRankedCategories } from './use-ranked-categories.ts';
+import { AmountSuggestions, useAmountSuggestions } from './amount-suggestions.tsx';
+import type { AmountSuggestion } from '@/lib/amount-suggestions';
 import { QuickAddDate } from '@/components/quick-add-date';
 import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
 import {
@@ -250,6 +252,13 @@ function QuickAddForm() {
     amountMinor,
     epochDay(date),
   );
+  const suggestions = useAmountSuggestions(
+    reimbursement ? undefined : categoryMode,
+    account,
+    categoryRead.data,
+    amountDraft.entry.amount,
+    epochDay(date),
+  );
   const destinations = accounts.filter((item) => item.id !== accountId);
   const incoming =
     mode === 'INCOME' ||
@@ -357,6 +366,13 @@ function QuickAddForm() {
     if (owing.length === 1) selectPayer(owing[0].personId, owing[0].leftMinor);
     else selectPayer(expense.shares.length ? undefined : null);
     setError('');
+  }
+
+  function fillSuggestion({ amountMinor, categoryId, note }: AmountSuggestion) {
+    amountDraft.reset((amountMinor / 100).toFixed(2), false);
+    setAmountMinor(amountMinor);
+    if (categoryMode) setCategoryIds((ids) => ({ ...ids, [categoryMode]: categoryId }));
+    if (note) setNote(note);
   }
 
   function save() {
@@ -845,6 +861,14 @@ function QuickAddForm() {
               />
             </View>
           </ScrollView>
+          {account && (
+            <AmountSuggestions
+              suggestions={suggestions}
+              currency={account.currencyCode}
+              open={editing && !deferKeypad && !saving}
+              onSelect={fillSuggestion}
+            />
+          )}
           {keypad}
         </KeyboardAvoidingView>
       )}

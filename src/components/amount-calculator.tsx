@@ -30,6 +30,16 @@ const labels: Record<string, string> = {
 };
 const c = theme.colors;
 
+/** The haptic of a keypad key. A failure does not interrupt entry. */
+export function keypadFeedback() {
+  if (process.env.EXPO_OS !== 'android' && process.env.EXPO_OS !== 'ios') return;
+  const effect =
+    process.env.EXPO_OS === 'android'
+      ? Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Keyboard_Tap)
+      : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  void effect.catch(() => {});
+}
+
 export function AmountCalculator({
   error,
   onKey,
@@ -56,14 +66,6 @@ export function AmountCalculator({
     });
   }, [open, contentHeight, height]);
   const panelStyle = useAnimatedStyle(() => ({ height: height.value }));
-  function feedback() {
-    if (process.env.EXPO_OS !== 'android' && process.env.EXPO_OS !== 'ios') return;
-    const effect =
-      process.env.EXPO_OS === 'android'
-        ? Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Keyboard_Tap)
-        : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    void effect.catch(() => {});
-  }
   return (
     <Animated.View
       style={[{ overflow: 'hidden' }, panelStyle]}
@@ -97,12 +99,17 @@ export function AmountCalculator({
             <View key={index} style={{ flexDirection: 'row', gap: 6 }}>
               {row.map((key) => {
                 if (key === 'Done')
-                  return <DoneKey key={key} onFeedback={feedback} onDone={onDone} />;
+                  return <DoneKey key={key} onFeedback={keypadFeedback} onDone={onDone} />;
                 if (key === '⌫')
                   return (
-                    <BackspaceKey key={key} onFeedback={feedback} onKey={onKey} enabled={open} />
+                    <BackspaceKey
+                      key={key}
+                      onFeedback={keypadFeedback}
+                      onKey={onKey}
+                      enabled={open}
+                    />
                   );
-                return <Key key={key} label={key} onFeedback={feedback} onKey={onKey} />;
+                return <Key key={key} label={key} onFeedback={keypadFeedback} onKey={onKey} />;
               })}
             </View>
           ))}

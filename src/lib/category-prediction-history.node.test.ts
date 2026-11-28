@@ -30,15 +30,15 @@ after(() => {
 const { listCategoryEvidence } = await import('./category-prediction-history.ts');
 test('history isolates type and Currency and excludes linked lending', async () => {
   db.exec(`CREATE TABLE categories(id, type, name);
-    CREATE TABLE transactions(id, kind, categoryId, date);
+    CREATE TABLE transactions(id, kind, categoryId, date, note);
     CREATE TABLE legs(transactionId, accountId, personId, currencyCode, amountMinor);
     INSERT INTO categories VALUES(1,'EXPENSE','Food'),(2,'EXPENSE','Transport'),(3,'INCOME','Salary');
     INSERT INTO transactions VALUES
-    (1,'EXPENSE',1,1),
-    (2,'EXPENSE',1,1),
-    (3,'LENDING',1,1),
-    (5,'EXPENSE',2,1),
-    (6,'INCOME',3,1);
+    (1,'EXPENSE',1,1,NULL),
+    (2,'EXPENSE',1,1,NULL),
+    (3,'LENDING',1,1,NULL),
+    (5,'EXPENSE',2,1,NULL),
+    (6,'INCOME',3,1,NULL);
     INSERT INTO legs VALUES
     (1,1,NULL,'BDT',-100),
     (2,2,NULL,'USD',-100),
@@ -52,6 +52,22 @@ test('history isolates type and Currency and excludes linked lending', async () 
     [
       [1, 1, 100],
       [2, 1, 100],
+    ],
+  );
+});
+test('history includes the note of each Transaction', async () => {
+  db.exec(`INSERT INTO transactions VALUES
+    (7,'EXPENSE',1,2,'Shwapno'),
+    (8,'EXPENSE',1,3,NULL);
+    INSERT INTO legs VALUES
+    (7,1,NULL,'EUR',-500),
+    (8,1,NULL,'EUR',-700);`);
+  const rows = await listCategoryEvidence('EXPENSE', 'EUR');
+  assert.deepEqual(
+    rows.map((r) => [r.amountMinor, r.day, r.note]),
+    [
+      [500, 2, 'Shwapno'],
+      [700, 3, null],
     ],
   );
 });
