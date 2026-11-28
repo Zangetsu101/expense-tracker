@@ -3,7 +3,15 @@ export type CategoryEvidence = {
   accountId: number;
   amountMinor: number;
   day: number;
+  note: string | null;
 };
+
+/** The weight of a past amount that equals the typed amount. */
+export const exactAmountWeight = 9;
+/** A past amount nearer than this part of the larger amount is a nearby amount. */
+export const nearbyAmountLimit = 0.1;
+/** The weight of a past amount just next to the typed amount. It falls to 1 at the nearby limit. */
+const nearbyAmountWeight = 4;
 
 export function categoryContribution(
   row: CategoryEvidence,
@@ -12,8 +20,16 @@ export function categoryContribution(
   day: number,
 ) {
   const distance = Math.abs(row.amountMinor - amountMinor) / Math.max(row.amountMinor, amountMinor);
-  const affinity = distance === 0 ? 8 : 3 * Math.max(0, 1 - distance / 0.1);
-  return 2 ** (-(day - row.day) / 90) * (row.accountId === accountId ? 2 : 1) * (1 + affinity);
+  const amountWeight =
+    distance === 0
+      ? exactAmountWeight
+      : 1 + (nearbyAmountWeight - 1) * Math.max(0, 1 - distance / nearbyAmountLimit);
+  return evidenceWeight(row, accountId, day) * amountWeight;
+}
+
+/** Recent history and history from the same Account count more. */
+export function evidenceWeight(row: CategoryEvidence, accountId: number, day: number) {
+  return 2 ** (-(day - row.day) / 90) * (row.accountId === accountId ? 2 : 1);
 }
 
 // Input order supplies the existing recent-first fallback, including score ties.

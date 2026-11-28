@@ -4,13 +4,14 @@ import { Text, View } from 'react-native';
 import { AccountChoices, AccountChoicesSkeleton } from '@/components/entry-choices';
 import { FormInput, JoinedChoice } from '@/components/form-controls';
 import { QuickAddDate } from '@/components/quick-add-date';
-import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
+import { CategoryChoicesSkeleton } from '@/components/quick-select-category';
 import { accountsQuery } from '@/lib/account-queries';
 import type { Account } from '@/lib/database';
 import type { LendingAction } from '@/lib/ledger';
 import { theme } from '@/theme';
 import { ChoicesSection } from './choices-section';
-import { categoriesQuery } from './queries';
+import { categoriesQuery, type CategoryScope } from './queries';
+import { RankedCategoryChoices } from './ranked-category-choices';
 import { TransferBillChoices } from './transfer-bill-choices';
 
 const c = theme.colors;
@@ -145,14 +146,17 @@ export function CategoryBlock({
   kind,
   selectedId,
   selectedName,
-  orderedIds,
+  scope,
+  amountMinor,
   disabled,
   onSelect,
 }: {
   kind: 'EXPENSE' | 'INCOME';
   selectedId?: number;
   selectedName?: string | null;
-  orderedIds?: number[];
+  /** With a scope, the Categories of similar past amounts come first. */
+  scope?: CategoryScope;
+  amountMinor?: number;
   disabled: boolean;
   onSelect: (id: number) => void;
 }) {
@@ -166,9 +170,10 @@ export function CategoryBlock({
       label={`${label} categories`}
     >
       {(categories) => (
-        <QuickSelectCategory
+        <RankedCategoryChoices
+          scope={scope}
+          amountMinor={amountMinor}
           categories={categories}
-          orderedIds={orderedIds}
           selectedId={selectedId}
           disabled={disabled}
           emptyMessage={`Create an ${label} category in Settings before saving.`}

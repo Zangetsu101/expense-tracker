@@ -1,3 +1,13 @@
+/** The amount as the amount keypad shows it, such as `4500.00`. */
+export function formatAmountMinor(minor: number): string {
+  return (minor / 100).toFixed(2);
+}
+
+/** The keypad text in minor units, rounded. Text that is not a number gives `NaN`. */
+export function roundAmountMinor(text: string): number {
+  return Math.round(Number(text) * 100);
+}
+
 export function parsePositiveAmountMinor(value: string): number {
   const match = /^(?:0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value.trim());
   if (!match) throw new Error('Enter a positive amount with at most two decimal places.');

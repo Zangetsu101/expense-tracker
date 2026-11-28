@@ -5,6 +5,8 @@ import {
   peopleQuery,
   includeCreatedPerson,
   nextPersonId,
+  usePrefetchCategoryEvidence,
+  type CategoryScope,
 } from '@/features/transaction-form/queries';
 import { accountsQuery } from '@/lib/account-queries';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
@@ -27,6 +29,7 @@ import {
   View,
 } from 'react-native';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
+import { formatAmountMinor } from '@/lib/amount';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
@@ -34,7 +37,8 @@ import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@
 import type { LendingTotal } from '@/lib/lending-totals';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
-import { useRankedCategories } from './use-ranked-categories.ts';
+import { AmountSuggestions } from './amount-suggestions.tsx';
+import type { AmountSuggestion } from '@/lib/amount-suggestions';
 import { Disclosure, FormButton, JoinedChoice } from '@/components/form-controls';
 import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
 import { ChoicesSection } from '@/features/transaction-form/choices-section';
@@ -157,7 +161,7 @@ function QuickAddForm() {
     return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;
   });
   const amountDraft = useAmountInputDraft(
-    preset === undefined ? '' : (preset / 100).toFixed(2),
+    preset === undefined ? '' : formatAmountMinor(preset),
     preset === undefined,
   );
   const [deferKeypad, setDeferKeypad] = useState(preset === undefined);
@@ -246,13 +250,11 @@ function QuickAddForm() {
     splitCurrency,
   });
   const person = shownPeople.find((item) => item.id === personId);
-  const orderedCategoryIds = useRankedCategories(
-    categoryRead.data,
-    categoryMode,
-    account,
-    amountMinor,
-    epochDay(date),
-  );
+  const categoryScope: CategoryScope | undefined =
+    categoryMode && account && !reimbursement
+      ? { type: categoryMode, account, day: epochDay(date) }
+      : undefined;
+  usePrefetchCategoryEvidence(categoryScope);
   const destinations = accounts.filter((item) => item.id !== accountId);
   const incoming = isIncomingMovement(mode, action);
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
@@ -345,7 +347,7 @@ function QuickAddForm() {
   function selectPayer(id: number | null | undefined, left?: number) {
     setPayer(id);
     if (left === undefined) return;
-    amountDraft.reset((left / 100).toFixed(2), false);
+    amountDraft.reset(formatAmountMinor(left), false);
     setAmountMinor(left || undefined);
   }
 
@@ -358,6 +360,13 @@ function QuickAddForm() {
     const { payer: defaultPayer, leftMinor } = defaultReimbursementPayer(expense.shares);
     selectPayer(defaultPayer, leftMinor);
     setError('');
+  }
+
+  function fillSuggestion({ amountMinor, categoryId, note }: AmountSuggestion) {
+    amountDraft.reset(formatAmountMinor(amountMinor), false);
+    setAmountMinor(amountMinor);
+    if (categoryMode) setCategoryIds((ids) => ({ ...ids, [categoryMode]: categoryId }));
+    if (note) setNote(note);
   }
 
   function save() {
@@ -502,7 +511,7 @@ function QuickAddForm() {
                 onChange={(value) => {
                   if (mode === 'TRANSFER' && value !== 'TRANSFER') {
                     amountDraft.reset(
-                      amountMinor === undefined ? '' : (amountMinor / 100).toFixed(2),
+                      amountMinor === undefined ? '' : formatAmountMinor(amountMinor),
                       amountMinor === undefined,
                     );
                     setPreset(undefined);
@@ -644,7 +653,8 @@ function QuickAddForm() {
               {categoryMode && !reimbursement && (
                 <CategoryBlock
                   kind={categoryMode}
-                  orderedIds={orderedCategoryIds}
+                  scope={categoryScope}
+                  amountMinor={amountMinor}
                   selectedId={categoryIds[categoryMode]}
                   disabled={saving}
                   onSelect={(id) => setCategoryIds((ids) => ({ ...ids, [categoryMode]: id }))}
@@ -711,6 +721,21 @@ function QuickAddForm() {
               />
             </View>
           </ScrollView>
+          {/*
+            The row does not suspend on the Categories. When the Accounts, the Categories and
+            this row suspend together on thrown promises, React 19.3 can retry them without end:
+            https://github.com/react/react/issues/37556
+            Remove this check when React fixes that issue.
+          */}
+          {categoryScope && categoryRead.data && (
+            <AmountSuggestions
+              scope={categoryScope}
+              categories={categoryRead.data}
+              keypadText={amountDraft.entry.amount}
+              open={editing && !deferKeypad && !saving}
+              onSelect={fillSuggestion}
+            />
+          )}
           {keypad}
         </KeyboardAvoidingView>
       )}
