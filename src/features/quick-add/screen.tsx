@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { categoriesQuery, peopleQuery, includeCreatedPerson, nextPersonId } from './queries.ts';
+import { usePrefetchQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  categoriesQuery,
+  categoryEvidenceQuery,
+  peopleQuery,
+  includeCreatedPerson,
+  nextPersonId,
+} from './queries.ts';
 import { accountsQuery } from '@/lib/account-queries';
 import { ChoicesSection, layoutTransition, PeopleChoicesSkeleton } from './view.tsx';
 import { ExpenseLink, type LinkableExpense } from './expense-link';
@@ -28,6 +34,7 @@ import {
 } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { epochDay } from '@/lib/database';
+import { formatAmountMinor } from '@/lib/amount';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
@@ -35,8 +42,8 @@ import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@
 import type { LendingTotal } from '@/lib/lending-totals';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
-import { useRankedCategories } from './use-ranked-categories.ts';
-import { AmountSuggestions, useAmountSuggestions } from './amount-suggestions.tsx';
+import { RankedCategoryChoices } from './ranked-category-choices.tsx';
+import { AmountSuggestions } from './amount-suggestions.tsx';
 import type { AmountSuggestion } from '@/lib/amount-suggestions';
 import { QuickAddDate } from '@/components/quick-add-date';
 import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
@@ -164,7 +171,7 @@ function QuickAddForm() {
     return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;
   });
   const amountDraft = useAmountInputDraft(
-    preset === undefined ? '' : (preset / 100).toFixed(2),
+    preset === undefined ? '' : formatAmountMinor(preset),
     preset === undefined,
   );
   const [deferKeypad, setDeferKeypad] = useState(preset === undefined);
@@ -245,20 +252,8 @@ function QuickAddForm() {
     (!accountCurrency || item.currencyCode === accountCurrency);
   const account = accounts.find((item) => item.id === accountId && canUseSource(item));
   const person = shownPeople.find((item) => item.id === personId);
-  const orderedCategoryIds = useRankedCategories(
-    categoryRead.data,
-    categoryMode,
-    account,
-    amountMinor,
-    epochDay(date),
-  );
-  const suggestions = useAmountSuggestions(
-    reimbursement ? undefined : categoryMode,
-    account,
-    categoryRead.data,
-    amountDraft.entry.amount,
-    epochDay(date),
-  );
+  // Start the read here, so that the Category choices and the amount suggestions wait for one read.
+  usePrefetchQuery(categoryEvidenceQuery(categoryMode ?? 'EXPENSE', account?.currencyCode ?? ''));
   const destinations = accounts.filter((item) => item.id !== accountId);
   const incoming =
     mode === 'INCOME' ||
@@ -355,7 +350,7 @@ function QuickAddForm() {
   function selectPayer(id: number | null | undefined, left?: number) {
     setPayer(id);
     if (left === undefined) return;
-    amountDraft.reset((left / 100).toFixed(2), false);
+    amountDraft.reset(formatAmountMinor(left), false);
     setAmountMinor(left || undefined);
   }
 
@@ -369,7 +364,7 @@ function QuickAddForm() {
   }
 
   function fillSuggestion({ amountMinor, categoryId, note }: AmountSuggestion) {
-    amountDraft.reset((amountMinor / 100).toFixed(2), false);
+    amountDraft.reset(formatAmountMinor(amountMinor), false);
     setAmountMinor(amountMinor);
     if (categoryMode) setCategoryIds((ids) => ({ ...ids, [categoryMode]: categoryId }));
     if (note) setNote(note);
@@ -511,7 +506,7 @@ function QuickAddForm() {
                 onChange={(value) => {
                   if (mode === 'TRANSFER' && value !== 'TRANSFER') {
                     amountDraft.reset(
-                      amountMinor === undefined ? '' : (amountMinor / 100).toFixed(2),
+                      amountMinor === undefined ? '' : formatAmountMinor(amountMinor),
                       amountMinor === undefined,
                     );
                     setPreset(undefined);
@@ -803,9 +798,10 @@ function QuickAddForm() {
                   label={`${categoryMode === 'EXPENSE' ? 'expense' : 'income'} categories`}
                 >
                   {(readyCategories) => (
-                    <QuickSelectCategory
+                    <RankedCategoryChoices
+                      scope={{ type: categoryMode, account, day: epochDay(date) }}
+                      amountMinor={amountMinor}
                       categories={readyCategories}
-                      orderedIds={orderedCategoryIds}
                       selectedId={categoryIds[categoryMode]}
                       disabled={saving}
                       emptyMessage={`Create an ${categoryMode === 'EXPENSE' ? 'expense' : 'income'} category in Settings before saving.`}
@@ -861,10 +857,11 @@ function QuickAddForm() {
               />
             </View>
           </ScrollView>
-          {account && (
+          {categoryMode && account && categoryRead.data && !reimbursement && (
             <AmountSuggestions
-              suggestions={suggestions}
-              currency={account.currencyCode}
+              scope={{ type: categoryMode, account, day: epochDay(date) }}
+              categories={categoryRead.data}
+              keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}
               onSelect={fillSuggestion}
             />

@@ -30,6 +30,13 @@ const labels: Record<string, string> = {
 };
 const c = theme.colors;
 
+/** The keypad and the parts that open with it slide for 220 ms and follow reduced motion. */
+export const keypadTiming = {
+  duration: 220,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+
 /** The haptic of a keypad key. A failure does not interrupt entry. */
 export function keypadFeedback() {
   if (process.env.EXPO_OS !== 'android' && process.env.EXPO_OS !== 'ios') return;
@@ -59,11 +66,7 @@ export function AmountCalculator({
   const height = useSharedValue(0);
   useEffect(() => {
     if (open && contentHeight === 0) return;
-    height.value = withTiming(open ? contentHeight : 0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      reduceMotion: ReduceMotion.System,
-    });
+    height.value = withTiming(open ? contentHeight : 0, keypadTiming);
   }, [open, contentHeight, height]);
   const panelStyle = useAnimatedStyle(() => ({ height: height.value }));
   return (

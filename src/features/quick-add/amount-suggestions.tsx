@@ -1,78 +1,101 @@
 import { useEffect, useMemo } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions } from 'react-native';
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { useQuery } from '@tanstack/react-query';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import type { Account } from '@/lib/database';
-import type { ManagedCategory } from '@/lib/categories';
+import { categoryDisplayEmoji, type ManagedCategory } from '@/lib/categories';
 import { suggestAmounts, type AmountSuggestion } from '@/lib/amount-suggestions';
 import { formatBalance } from '@/lib/transaction-format';
-import { keypadFeedback } from '@/components/amount-calculator';
+import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
+import { QueryBoundary } from '@/components/query-error-boundary';
 import { theme } from '@/theme';
 import { categoryEvidenceQuery } from './queries.ts';
+import type { CategoryScope } from './ranked-category-choices.tsx';
 
 const c = theme.colors;
-/** A completion card uses the raised surface. A match uses a muted tint of the selected color. */
-const cardColors = {
-  completion: [c.raised, c.line],
-  match: ['rgba(82, 118, 108, 0.3)', 'rgba(82, 118, 108, 0.48)'],
-} as const;
 
-/** Past Transactions that the typed amount starts, equals or is near. */
-export function useAmountSuggestions(
-  type: 'EXPENSE' | 'INCOME' | undefined,
-  account: Account | undefined,
-  categories: ManagedCategory[] | undefined,
-  typed: string,
-  day: number,
-) {
-  const evidence = useQuery({
-    ...categoryEvidenceQuery(type ?? 'EXPENSE', account?.currencyCode ?? ''),
-    enabled: !!type && !!account,
-  });
-  return useMemo(() => {
-    if (!type || !account || !categories || !evidence.data) return [];
-    const byId = new Map(categories.map((category) => [category.id, category]));
-    const history = evidence.data.filter((row) => byId.has(row.categoryId));
-    return suggestAmounts(history, typed, account.id, day).map((suggestion) => ({
-      ...suggestion,
-      category: byId.get(suggestion.categoryId)!,
-    }));
-  }, [type, account, categories, evidence.data, typed, day]);
+/** `theme.colors.selected` with the given opacity. */
+function selectedTint(opacity: number) {
+  return (
+    c.selected +
+    Math.round(opacity * 255)
+      .toString(16)
+      .padStart(2, '0')
+  );
 }
 
-/** A row of suggestion cards that opens above the amount keypad keys. */
-export function AmountSuggestions({
-  suggestions,
-  currency,
-  open,
-  onSelect,
-}: {
-  suggestions: ReturnType<typeof useAmountSuggestions>;
-  currency: string;
+const cardStyles = {
+  completion: {
+    rest: c.raised,
+    pressed: c.line,
+    border: c.line,
+    titleColor: c.accent,
+    titleWeight: '700',
+  },
+  match: {
+    rest: selectedTint(0.3),
+    pressed: selectedTint(0.48),
+    border: c.selected,
+    titleColor: c.text,
+    titleWeight: '600',
+  },
+} as const;
+
+/** A suggestion with the Category and the emoji that its card shows. */
+type ShownSuggestion = AmountSuggestion & {
+  category: ManagedCategory;
+  emoji: string | null;
+};
+
+type Props = {
+  scope: CategoryScope & { account: Account };
+  /** The loaded Categories of the scope. A card is shown only for one of them. */
+  categories: ManagedCategory[];
+  keypadText: string;
   open: boolean;
   onSelect: (suggestion: AmountSuggestion) => void;
-}) {
+};
+
+/**
+ * A row of cards above the amount keypad keys. While the history loads, or if it fails to
+ * load, the row is not shown and the keypad works as usual.
+ */
+export function AmountSuggestions(props: Props) {
+  return (
+    <QueryBoundary pending={null} error={() => null}>
+      <SuggestionRow {...props} />
+    </QueryBoundary>
+  );
+}
+
+function SuggestionRow({
+  scope: { type, account, day },
+  categories,
+  keypadText,
+  open,
+  onSelect,
+}: Props) {
+  const { data: history } = useSuspenseQuery(categoryEvidenceQuery(type, account.currencyCode));
+  const suggestions = useMemo((): ShownSuggestion[] => {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const known = history.filter((row) => byId.has(row.categoryId));
+    return suggestAmounts(known, keypadText, account.id, day).map((suggestion) => {
+      const category = byId.get(suggestion.categoryId)!;
+      const parent = category.parentId == null ? undefined : byId.get(category.parentId);
+      return { ...suggestion, category, emoji: categoryDisplayEmoji(category, parent) };
+    });
+  }, [categories, history, keypadText, account.id, day]);
   const { fontScale } = useWindowDimensions();
   const cardHeight = Math.round(14 + 30 * fontScale);
   const shown = open && suggestions.length > 0;
   const height = useSharedValue(0);
   useEffect(() => {
-    height.value = withTiming(shown ? cardHeight + 14 : 0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      reduceMotion: ReduceMotion.System,
-    });
+    height.value = withTiming(shown ? cardHeight + 14 : 0, keypadTiming);
   }, [shown, cardHeight, height]);
-  const stripStyle = useAnimatedStyle(() => ({ height: height.value }));
+  const rowStyle = useAnimatedStyle(() => ({ height: height.value }));
   return (
     <Animated.View
-      style={[{ overflow: 'hidden', backgroundColor: c.root }, stripStyle]}
+      style={[{ overflow: 'hidden', backgroundColor: c.root }, rowStyle]}
       pointerEvents={shown ? 'auto' : 'none'}
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
@@ -85,65 +108,97 @@ export function AmountSuggestions({
         contentContainerStyle={{ alignItems: 'center', gap: 7, padding: 7 }}
       >
         {shown &&
-          suggestions.map((suggestion) => {
-            const { category } = suggestion;
-            const name = [category.emoji, category.name].filter(Boolean).join(' ');
-            const amount = formatBalance(suggestion.amountMinor, currency);
-            const completion = suggestion.kind === 'completion';
-            const top = completion ? amount : name;
-            const bottom = completion
-              ? [name, suggestion.note].filter(Boolean).join(' · ')
-              : suggestion.note || 'No note';
-            const label = completion
-              ? `Fill ${[amount, category.name, suggestion.note].filter(Boolean).join(', ')}`
-              : `Fill ${category.name}, ${suggestion.note || 'no note'}`;
-            return (
-              <Pressable
-                key={`${suggestion.kind}:${suggestion.amountMinor}:${category.id}:${suggestion.note}`}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                onPressIn={keypadFeedback}
-                onPress={() => onSelect(suggestion)}
-                style={({ pressed }) => ({
-                  height: cardHeight,
-                  minWidth: 114,
-                  maxWidth: 192,
-                  paddingHorizontal: 10,
-                  justifyContent: 'center',
-                  gap: 2,
-                  borderRadius: 11,
-                  borderWidth: 1,
-                  borderColor: completion ? c.line : c.selected,
-                  backgroundColor: cardColors[suggestion.kind][pressed ? 1 : 0],
-                })}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: completion ? c.accent : c.text,
-                    fontSize: 13,
-                    lineHeight: 17,
-                    fontWeight: completion ? '700' : '600',
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {top}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: c.muted,
-                    fontSize: 12,
-                    lineHeight: 15,
-                    fontStyle: completion || suggestion.note ? 'normal' : 'italic',
-                  }}
-                >
-                  {bottom}
-                </Text>
-              </Pressable>
-            );
-          })}
+          suggestions.map((suggestion) => (
+            <SuggestionCard
+              key={`${suggestion.kind}:${suggestion.amountMinor}:${suggestion.categoryId}:${suggestion.note}`}
+              suggestion={suggestion}
+              currency={account.currencyCode}
+              height={cardHeight}
+              onSelect={onSelect}
+            />
+          ))}
       </ScrollView>
     </Animated.View>
+  );
+}
+
+/**
+ * A completion card shows the past amount over the Category and note.
+ * A match card shows the Category over the note.
+ */
+function cardText({ kind, amountMinor, category, emoji, note }: ShownSuggestion, currency: string) {
+  const name = [emoji, category.name].filter(Boolean).join(' ');
+  if (kind === 'match')
+    return {
+      title: name,
+      detail: note || 'No note',
+      noteMissing: !note,
+      label: `Fill ${category.name}, ${note || 'no note'}`,
+    };
+  const amount = formatBalance(amountMinor, currency);
+  return {
+    title: amount,
+    detail: [name, note].filter(Boolean).join(' · '),
+    noteMissing: false,
+    label: `Fill ${[amount, category.name, note].filter(Boolean).join(', ')}`,
+  };
+}
+
+function SuggestionCard({
+  suggestion,
+  currency,
+  height,
+  onSelect,
+}: {
+  suggestion: ShownSuggestion;
+  currency: string;
+  height: number;
+  onSelect: (suggestion: AmountSuggestion) => void;
+}) {
+  const { title, detail, noteMissing, label } = cardText(suggestion, currency);
+  const style = cardStyles[suggestion.kind];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPressIn={keypadFeedback}
+      onPress={() => onSelect(suggestion)}
+      style={({ pressed }) => ({
+        height,
+        minWidth: 114,
+        maxWidth: 192,
+        paddingHorizontal: 10,
+        justifyContent: 'center',
+        gap: 2,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: style.border,
+        backgroundColor: pressed ? style.pressed : style.rest,
+      })}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          color: style.titleColor,
+          fontSize: 13,
+          lineHeight: 17,
+          fontWeight: style.titleWeight,
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {title}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={{
+          color: c.muted,
+          fontSize: 12,
+          lineHeight: 15,
+          fontStyle: noteMissing ? 'italic' : 'normal',
+        }}
+      >
+        {detail}
+      </Text>
+    </Pressable>
   );
 }

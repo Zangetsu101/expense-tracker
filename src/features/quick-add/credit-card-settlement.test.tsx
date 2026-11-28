@@ -54,7 +54,10 @@ jest.mock('@/lib/database', () => ({
 jest.mock('@/lib/credit-cards', () => ({ creditCardBills: jest.fn() }));
 jest.mock('@/lib/transfer-rate-store', () => ({ loadFirstTransferRate: jest.fn() }));
 jest.mock('@/lib/transfers', () => ({ addTransfer: jest.fn() }));
-jest.mock('@/lib/categories', () => ({ listCategoriesByRecentUse: jest.fn(async () => []) }));
+jest.mock('@/lib/categories', () => ({
+  ...jest.requireActual<typeof import('@/lib/categories')>('@/lib/categories'),
+  listCategoriesByRecentUse: jest.fn(async () => []),
+}));
 jest.mock('@/lib/lending', () => ({
   listPeople: jest.fn(),
   listLendingTotals: jest.fn(),

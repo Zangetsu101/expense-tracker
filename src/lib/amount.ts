@@ -1,3 +1,8 @@
+/** The amount as the amount keypad shows it, such as `4500.00`. */
+export function formatAmountMinor(minor: number): string {
+  return (minor / 100).toFixed(2);
+}
+
 export function parsePositiveAmountMinor(value: string): number {
   const match = /^(?:0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value.trim());
   if (!match) throw new Error('Enter a positive amount with at most two decimal places.');

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { suggestAmounts } from './amount-suggestions.ts';
+import { suggestAmounts, type AmountSuggestion } from './amount-suggestions.ts';
+import type { CategoryEvidence } from './category-prediction.ts';
 
 const day = 1000;
-const row = (amountMinor, categoryId, note = null, extra = {}) => ({
+const row = (
+  amountMinor: number,
+  categoryId: number,
+  note: string | null = null,
+  extra: Partial<CategoryEvidence> = {},
+): CategoryEvidence => ({
   categoryId,
   accountId: 1,
   amountMinor,
@@ -45,7 +51,8 @@ test('suggestions group by Category and repeated note; a one-off note joins the 
   ]);
 });
 
-const categoryOrder = (suggestions) => suggestions.map((item) => item.categoryId);
+const categoryOrder = (suggestions: AmountSuggestion[]) =>
+  suggestions.map((item) => item.categoryId);
 
 test('one score ranks exact, completion and nearby matches, so a habit can come first', () => {
   const exact = row(15000, 1);
@@ -76,8 +83,7 @@ test('no suggestions without a positive typed number or while a calculation is o
     assert.deepEqual(suggestAmounts(history, amount, 1, day), [], amount);
 });
 
-// The equals key always leaves two decimals, so no past amount extends its result.
-test('an equals result offers exact and nearby matches but no completions', () => {
+test('an equals result has two decimals, so it offers exact and nearby matches but no completions', () => {
   const history = [row(14500, 1), row(14000, 2), row(145000, 3)];
   assert.deepEqual(categoryOrder(suggestAmounts(history, '145.00', 1, day)), [1, 2]);
 });
@@ -93,7 +99,7 @@ test('at most five suggestions, best first', () => {
   assert.deepEqual(categoryOrder(suggestAmounts(history, '150', 1, day)), [6, 5, 4, 3, 2]);
 });
 
-test('a typed decimal point completes past amounts with paisa', () => {
+test('a typed decimal point completes past amounts with a fractional part', () => {
   assert.deepEqual(suggestAmounts([row(1250, 1)], '12.', 1, day), [
     { kind: 'completion', amountMinor: 1250, categoryId: 1, note: '' },
   ]);

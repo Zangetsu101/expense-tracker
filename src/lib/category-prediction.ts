@@ -6,6 +6,11 @@ export type CategoryEvidence = {
   note: string | null;
 };
 
+/** The weight of a past amount that equals the typed amount. */
+export const exactAmountWeight = 9;
+/** The weight of a past amount just next to the typed amount. It falls to 1 at a distance of 10%. */
+export const nearbyAmountWeight = 4;
+
 export function categoryContribution(
   row: CategoryEvidence,
   amountMinor: number,
@@ -13,8 +18,11 @@ export function categoryContribution(
   day: number,
 ) {
   const distance = Math.abs(row.amountMinor - amountMinor) / Math.max(row.amountMinor, amountMinor);
-  const affinity = distance === 0 ? 8 : 3 * Math.max(0, 1 - distance / 0.1);
-  return evidenceWeight(row, accountId, day) * (1 + affinity);
+  const amountWeight =
+    distance === 0
+      ? exactAmountWeight
+      : 1 + (nearbyAmountWeight - 1) * Math.max(0, 1 - distance / 0.1);
+  return evidenceWeight(row, accountId, day) * amountWeight;
 }
 
 /** Recent history and history from the same Account count more. */

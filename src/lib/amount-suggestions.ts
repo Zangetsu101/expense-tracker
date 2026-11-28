@@ -1,8 +1,10 @@
 import {
   categoryContribution,
   evidenceWeight,
+  exactAmountWeight,
   type CategoryEvidence,
 } from './category-prediction.ts';
+import { formatAmountMinor } from './amount.ts';
 
 export type AmountSuggestion = {
   kind: 'completion' | 'match';
@@ -12,21 +14,24 @@ export type AmountSuggestion = {
 };
 
 /**
- * A completion counts less than an exact amount (9) and more than a nearby one (1 to 4).
- * Three past completions therefore come before one past exact amount.
+ * Halfway between a third and a half of an exact amount. Three past completions
+ * therefore come before one past exact amount, and two do not.
  */
-const completionStrength = 3.5;
+const completionWeight = (exactAmountWeight / 3 + exactAmountWeight / 2) / 2;
+
+/** Digits and a decimal point only. An operator or a sign shows a calculation. */
+function isPlainAmount(keypadText: string) {
+  return /^[\d.]+$/.test(keypadText);
+}
 
 export function suggestAmounts(
   history: CategoryEvidence[],
-  /** The text in the amount keypad. */
-  typed: string,
+  keypadText: string,
   accountId: number,
   day: number,
 ): AmountSuggestion[] {
-  // Operators or a sign mean that the keypad holds a calculation, not an amount.
-  if (!/^[\d.]+$/.test(typed)) return [];
-  const typedMinor = Math.round(Number(typed) * 100);
+  if (!isPlainAmount(keypadText)) return [];
+  const typedMinor = Math.round(Number(keypadText) * 100);
   if (!(typedMinor > 0)) return [];
   history = history.filter((row) => row.day <= day);
   const noteCounts = new Map<string, number>();
@@ -42,9 +47,9 @@ export function suggestAmounts(
     const distance = Math.abs(amountMinor - typedMinor) / Math.max(amountMinor, typedMinor);
     let suggestion: AmountSuggestion;
     let score: number;
-    if (distance !== 0 && (amountMinor / 100).toFixed(2).startsWith(typed)) {
+    if (distance !== 0 && formatAmountMinor(amountMinor).startsWith(keypadText)) {
       suggestion = { kind: 'completion', amountMinor, categoryId, note };
-      score = completionStrength * evidenceWeight(row, accountId, day);
+      score = completionWeight * evidenceWeight(row, accountId, day);
     } else if (distance < 0.1) {
       suggestion = { kind: 'match', amountMinor: typedMinor, categoryId, note };
       score = categoryContribution(row, typedMinor, accountId, day);
