@@ -4,7 +4,7 @@ import { database } from './database';
 import { addTransactionTags, parseQuickAddTags } from './tag-store';
 import { lendingTotals, type LendingTotal } from './lending-totals.ts';
 import { insertTransaction, lendingEntryRows, updateTransaction } from './ledger-store.ts';
-import type { LendingAction, NewTransaction } from './ledger.ts';
+import type { Lending, LendingAction, NewTransaction } from './ledger.ts';
 
 export type LendingKind =
   'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY' | 'WRITE_OFF_LENT' | 'WRITE_OFF_BORROWED';
@@ -20,6 +20,7 @@ export type LendingInput = {
   currencyCode?: string;
   confirmOverpayment?: boolean;
   tagText?: string;
+  original?: WriteOffEntry;
 };
 /** A lending Transaction or a Write-off. The id is the id of the Transaction. */
 export type LendingEntry = {
@@ -138,18 +139,24 @@ export async function listPeopleWithLendingTotals(): Promise<PersonWithTotals[]>
   }));
 }
 
-export async function linkedAmountWarnings(db: DB, transactionId: number, amountMinor: number) {
-  const link = await db.getFirstAsync<{ personId: number }>(
-    "SELECT personId FROM legs WHERE transactionId = ? AND personId IS NOT NULL AND EXISTS (SELECT 1 FROM transactions WHERE id = ? AND kind = 'LENDING')",
-    [transactionId, transactionId],
+export async function lendingEditWarnings(db: DB, edit: Lending) {
+  const rows = await entries(db);
+  const original = rows.find((entry) => entry.id === edit.id);
+  if (!original) throw new Error('Entry not found.');
+  const account = await db.getFirstAsync<{ currencyCode: string }>(
+    'SELECT currencyCode FROM accounts WHERE id=?',
+    [edit.accountId],
   );
-  if (!link) return [];
-  const rows = await entries(db, { personId: link.personId });
-  const row = rows.find((entry) => entry.transactionId === transactionId);
-  if (!row || row.amountMinor === amountMinor) return [];
+  if (!account) throw new Error('Account not found.');
+  const next = {
+    ...original,
+    ...edit,
+    kind: edit.action,
+    currencyCode: account.currencyCode,
+  };
   return warnings(
     rows,
-    rows.map((entry) => (entry === row ? { ...entry, amountMinor } : entry)),
+    rows.map((entry) => (entry === original ? next : entry)),
   );
 }
 
@@ -188,6 +195,26 @@ export async function saveLendingEntry(input: LendingInput): Promise<LendingResu
     if (input.id !== undefined && !original) throw new Error('Entry not found.');
     if (original && writeoff(original.kind) !== writeoff(input.kind))
       throw new Error('Cannot convert a money movement into a write-off.');
+    if (input.original) {
+      const snapshot = input.original;
+      if (
+        !original ||
+        original.id !== snapshot.id ||
+        original.personId !== snapshot.personId ||
+        original.kind !== snapshot.kind ||
+        original.currencyCode !== snapshot.currencyCode ||
+        original.amountMinor !== snapshot.amountMinor ||
+        original.date !== snapshot.date ||
+        original.note !== snapshot.note
+      )
+        throw new Error('Transaction was changed or removed. Reload before saving.');
+      if (
+        input.personId !== snapshot.personId ||
+        input.kind !== snapshot.kind ||
+        input.currencyCode !== snapshot.currencyCode
+      )
+        throw new Error('Person, Direction and Currency are fixed for this write-off.');
+    }
     let currencyCode = input.currencyCode?.trim().toUpperCase();
     if (!writeoff(input.kind)) {
       positive(input.accountId ?? 0);

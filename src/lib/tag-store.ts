@@ -46,3 +46,20 @@ export async function addTransactionTags(
     ]);
   }
 }
+
+export function readTransactionTags(db: Pick<SQLite.SQLiteDatabase, 'getAllAsync'>, id: number) {
+  return db.getAllAsync<{ id: number; name: string }>(
+    `SELECT tags.id, tags.name FROM tags
+    JOIN transaction_tags tt ON tt.tagId = tags.id WHERE tt.transactionId = ? ORDER BY tags.id`,
+    [id],
+  );
+}
+
+export async function replaceTransactionTags(
+  db: Pick<SQLite.SQLiteDatabase, 'getFirstAsync' | 'runAsync'>,
+  id: number,
+  names: string[],
+) {
+  await db.runAsync('DELETE FROM transaction_tags WHERE transactionId = ?', [id]);
+  await addTransactionTags(db, id, names);
+}

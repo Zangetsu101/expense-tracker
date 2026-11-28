@@ -6,6 +6,7 @@ import type { Account } from '@/lib/database';
 import {
   applyTransferAmount,
   formatTransferRate,
+  savedTransferRate,
   type TransferAmounts,
   type TransferField,
 } from '@/lib/transfer-amounts';
@@ -62,11 +63,29 @@ export function TransferAmountInput({
   children: (slots: AmountSlots) => ReactNode;
 }) {
   const cross = !!source && !!destination && source.currencyCode !== destination.currencyCode;
+  const [savedPair] = useState(() =>
+    editingTransfer && cross && initialPaid && initialReceived
+      ? {
+          from: source!.id,
+          to: destination!.id,
+          ...savedTransferRate({
+            paid: initialPaid,
+            received: initialReceived,
+            source: source!.currencyCode,
+            destination: destination!.currencyCode,
+          }),
+        }
+      : undefined,
+  );
+  const savedRate =
+    savedPair && savedPair.from === source?.id && savedPair.to === destination?.id
+      ? savedPair
+      : undefined;
   const rateSession = useId();
   const rateRead = useQuery({
     queryKey: ['transfer-rate', rateSession, source?.currencyCode, destination?.currencyCode],
     queryFn: () => loadFirstTransferRate(source!.currencyCode, destination!.currencyCode),
-    enabled: cross,
+    enabled: cross && !savedRate,
     staleTime: Infinity,
   });
   const [directions, setDirections] = useState<Record<string, { base: string; quote: string }>>({});
@@ -111,7 +130,8 @@ export function TransferAmountInput({
       const first = rateRead.data;
       const key = [source!.currencyCode, destination!.currencyCode].sort().join('/');
       const direction = directions[key] ??
-        first ?? { base: destination!.currencyCode, quote: source!.currencyCode };
+        first ??
+        savedRate ?? { base: destination!.currencyCode, quote: source!.currencyCode };
       if (first && !directions[key])
         setDirections({ ...directions, [key]: { base: direction.base, quote: direction.quote } });
       const pairChanged =
@@ -151,7 +171,7 @@ export function TransferAmountInput({
       setFocus(null);
     setEntry({ amount: '', evaluated: false, error: '' });
   }
-  const ready = !cross || !!rateRead.data;
+  const ready = !cross || !!savedRate || !!rateRead.data;
   useEffect(() => {
     onChange(ready ? state.pay : undefined, cross ? state.receive : undefined);
   }, [state, ready, cross, onChange]);
@@ -292,8 +312,10 @@ export function TransferAmountInput({
         disabled={disabled || !ready}
         onPress={() => select('pay')}
       />
-      {cross && rateRead.isPending && <Text style={{ color: c.muted }}>Loading rate…</Text>}
-      {cross && rateRead.isError && (
+      {cross && !savedRate && rateRead.isPending && (
+        <Text style={{ color: c.muted }}>Loading rate…</Text>
+      )}
+      {cross && !savedRate && rateRead.isError && (
         <Pressable accessibilityRole="button" onPress={() => void rateRead.refetch()}>
           <Text style={{ color: c.warning }}>Could not load rate. Retry</Text>
         </Pressable>

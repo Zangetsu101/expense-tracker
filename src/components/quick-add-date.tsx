@@ -1,3 +1,4 @@
+import { epochDay } from '@/lib/database';
 import { theme } from '@/theme';
 import { useState } from 'react';
 import NativeDatePicker from '@expo/ui/community/datetime-picker';
@@ -57,19 +58,26 @@ export function QuickAddDate({
   value: selected,
   onChange,
   disabled = false,
+  minimumDate,
+  maximumDate,
 }: {
   value: Date;
   onChange: (date: Date) => void;
+  minimumDate?: Date;
+  maximumDate?: Date;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const today = day();
+  const latest = maximumDate && epochDay(maximumDate) < epochDay(today) ? maximumDate : today;
+  const allowed = (date: Date) =>
+    epochDay(date) <= epochDay(latest) && (!minimumDate || epochDay(date) >= epochDay(minimumDate));
   const isToday = sameDate(selected, today);
   const isYesterday = sameDate(selected, day(-1));
   const isCustomDate = !isToday && !isYesterday;
   const select = (date: Date) => {
     const local = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
-    if (local.getTime() > day().getTime()) return;
+    if (!allowed(local)) return;
     onChange(local);
     setOpen(false);
   };
@@ -79,13 +87,13 @@ export function QuickAddDate({
         <Choice
           title="Today"
           selected={isToday}
-          disabled={disabled}
+          disabled={disabled || !allowed(today)}
           onPress={() => select(today)}
         />
         <Choice
           title="Yesterday"
           selected={isYesterday}
-          disabled={disabled}
+          disabled={disabled || !allowed(day(-1))}
           onPress={() => select(day(-1))}
         />
         <Choice
@@ -105,9 +113,10 @@ export function QuickAddDate({
         <View style={{ backgroundColor: panel, borderRadius: 18, padding: 12 }}>
           <Text style={{ color: muted, paddingBottom: 8 }}>Pick a past date</Text>
           <NativeDatePicker
-            value={selected}
+            value={allowed(selected) ? selected : latest}
             mode="date"
-            maximumDate={today}
+            minimumDate={minimumDate}
+            maximumDate={latest}
             display={process.env.EXPO_OS === 'ios' ? 'inline' : 'default'}
             presentation={process.env.EXPO_OS === 'android' ? 'dialog' : 'inline'}
             accentColor={accent}

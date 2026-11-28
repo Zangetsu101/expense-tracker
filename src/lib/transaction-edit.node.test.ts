@@ -69,7 +69,7 @@ registerHooks({
       return {
         format: 'module',
         source:
-          'export const database = async () => globalThis.__transactionEditTestDb; export const epochDay = () => 0;',
+          'export const database = async () => globalThis.__transactionEditTestDb; export const epochDay = (date) => Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);',
         shortCircuit: true,
       };
     if (url.endsWith('.ts')) {
@@ -370,5 +370,123 @@ test('an amount edit of a split expense updates its leg in place', async () => {
     assert.equal(legId(), before);
   } finally {
     sqlite.exec('DELETE FROM transactions WHERE id = 80; DELETE FROM people WHERE id = 80;');
+  }
+});
+
+test('links Income to an Expense and requires a Category when removing the link', async () => {
+  sqlite.exec("INSERT INTO categories (id, name, type) VALUES (20, 'Salary', 'INCOME')");
+  addTransaction(sqlite, {
+    id: 20,
+    type: 'INCOME',
+    amountMinor: 100,
+    date: 20001,
+    accountId: 2,
+    categoryId: 20,
+  });
+  try {
+    const income = await loadEditableTransaction(20);
+    await saveTransactionEdit(income, '', false, '', [], 100, {
+      reimbursement: { expenseId: 1, personId: null },
+    });
+    const reimbursement = await loadEditableTransaction(20);
+    assert.equal(reimbursement.kind, 'REIMBURSEMENT');
+    assert.equal(reimbursement.categoryId, null);
+    await assert.rejects(
+      saveTransactionEdit(reimbursement, '', false, '', [], 100, { reimbursement: null }),
+      /income category/i,
+    );
+    await saveTransactionEdit(reimbursement, '', false, '', [], 100, {
+      reimbursement: null,
+      categoryId: 20,
+    });
+    const unlinked = await loadEditableTransaction(20);
+    assert.equal(unlinked.kind, 'INCOME');
+    assert.equal(unlinked.categoryId, 20);
+  } finally {
+    sqlite.exec('DELETE FROM transactions WHERE id = 20');
+  }
+});
+
+test('keeps reimbursed people in a split, allows a smaller share and rejects a stale split', async () => {
+  lend(30);
+  addTransaction(sqlite, {
+    id: 31,
+    type: 'EXPENSE',
+    amountMinor: 1000,
+    date: 20000,
+    accountId: 1,
+    categoryId: 1,
+  });
+  sqlite.exec('INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (31, 1, 400)');
+  addTransaction(sqlite, {
+    id: 32,
+    type: 'INCOME',
+    amountMinor: 300,
+    date: 20001,
+    accountId: 2,
+    reimburses: { expenseId: 31, personId: 1 },
+  });
+  try {
+    const expense = await loadEditableTransaction(31);
+    await assert.rejects(
+      saveTransactionEdit(expense, '', false, '', [], 1000, { shares: [] }),
+      /linked reimbursements/,
+    );
+    await saveTransactionEdit(expense, '', false, '', [], 1000, {
+      shares: [{ personId: 1, amountMinor: 200 }],
+    });
+    const edited = await loadEditableTransaction(31);
+    assert.equal(edited.shares[0].amountMinor, 200);
+    assert.equal(edited.payments[0].transactionId, 32);
+    await assert.rejects(saveTransactionEdit(expense, 'Stale note', false, ''), /changed/);
+    await assert.rejects(
+      saveTransactionEdit(edited, '', false, '', [], 1000, { date: 20002 }),
+      /earliest linked reimbursement/,
+    );
+  } finally {
+    sqlite.exec(
+      'DELETE FROM transactions WHERE id = 32; DELETE FROM transactions WHERE id IN (30, 31)',
+    );
+  }
+});
+
+test('changing a lending action warns about credit for both the old and new people', async () => {
+  lend(40);
+  sqlite.exec("INSERT INTO people VALUES (2, 'Sara')");
+  addTransaction(sqlite, {
+    id: 41,
+    type: 'INCOME',
+    amountMinor: 200,
+    date: 20001,
+    accountId: 2,
+    lending: { personId: 1, kind: 'RECEIVE_REPAYMENT' },
+  });
+  try {
+    const original = await loadEditableTransaction(40);
+    const edit = { personId: 2, action: 'REPAY', accountId: 2, date: 20001 };
+    const result = await saveTransactionEdit(original, 'Moved', false, 'Loan', [], 300, edit);
+    assert.deepEqual(
+      result.warnings
+        .map(({ personId, direction, overpaidMinor }) => [personId, direction, overpaidMinor])
+        .sort(),
+      [
+        [1, 'LENT', 200],
+        [2, 'BORROWED', 300],
+      ],
+    );
+    assert.equal((await loadEditableTransaction(40)).personId, 1);
+    await saveTransactionEdit(original, 'Moved', false, 'Loan', [], 300, {
+      ...edit,
+      confirmOverpayment: true,
+    });
+    const updated = await loadEditableTransaction(40);
+    assert.equal(updated.kind, 'LENDING');
+    assert.equal(updated.lendingKind, 'REPAY');
+    assert.equal(updated.personId, 2);
+    assert.equal(updated.accountId, 2);
+    assert.equal(updated.date, 20001);
+    assert.equal(updated.tags[0].name, 'Loan');
+  } finally {
+    sqlite.exec('DELETE FROM transactions WHERE id IN (40, 41); DELETE FROM people WHERE id = 2');
   }
 });

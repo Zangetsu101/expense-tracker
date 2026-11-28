@@ -1,36 +1,19 @@
-import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight, useNavigation, usePreventRemove } from 'expo-router/react-navigation';
-import {
-  Alert,
-  BackHandler,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, BackHandler, KeyboardAvoidingView, Pressable, Text, View } from 'react-native';
 import { TransactionReceipt, TransferReceipt } from '@/components/transaction-receipt';
 import { ExpenseReimbursementPanels, ReimbursedExpense } from '@/components/reimbursement-receipt';
-import { TransferFormSection, type TransferDraft } from './transfer-edit';
-import { dateFromEpochDay, epochDay } from '@/lib/database';
-import { deleteLendingEntry, type WriteOffEntry } from '@/lib/lending';
-import { WriteOffForm } from '@/features/lending/write-off-form';
+import { EditForm } from './edit-form';
+import { deleteLendingEntry } from '@/lib/lending';
 import { writeWithOverpaidCreditCheck } from '@/features/lending/view';
-import { FormButton } from '@/components/form-controls';
 import { deleteTransaction } from '@/lib/transaction-delete';
-import { saveTransferEdit, type EditableTransfer } from '@/lib/transfers';
+import type { EditableTransfer } from '@/lib/transfers';
 import { theme } from '@/theme';
 import { receiptQuery, writeOffReceiptQuery, type Receipt } from './queries.ts';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import {
-  EditTransactionScreen,
-  NotFound,
-  ReceiptError,
-  ReceiptRefreshAlert,
-  ReceiptSkeleton,
-} from './view.tsx';
+import { NotFound, ReceiptError, ReceiptRefreshAlert, ReceiptSkeleton } from './view.tsx';
 
 function PostedTransactionReceipt({
   transaction,
@@ -209,56 +192,6 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   };
   if (!editing && !data) return <NotFound />;
   const canEdit = !isFetching && !error;
-  let title = 'Receipt';
-  let body: ReactNode = null;
-  if (snapshot?.type === 'TRANSFER') {
-    title = 'Edit transfer';
-    body = (
-      <EditTransferScreen
-        transfer={snapshot}
-        deleting={deleting || closing}
-        onDirtyChange={setDirty}
-        onSavingChange={onSavingChange}
-        onCancel={() => confirmDiscard(exitEditing)}
-        onDelete={confirmDelete}
-        onSaved={onSaved}
-      />
-    );
-  } else if (snapshot?.type === 'WRITE_OFF') {
-    title = 'Edit write-off';
-    body = (
-      <WriteOffEditor
-        id={id}
-        writeOff={snapshot}
-        disabled={deleting || closing}
-        onDirtyChange={setDirty}
-        onSavingChange={onSavingChange}
-        onDelete={confirmDelete}
-        onSaved={onSaved}
-      />
-    );
-  } else if (snapshot) {
-    title = 'Edit transaction';
-    body = (
-      <EditTransactionScreen
-        transaction={snapshot}
-        deleting={deleting || closing}
-        onDirtyChange={setDirty}
-        onSavingChange={onSavingChange}
-        onCancel={() => confirmDiscard(exitEditing)}
-        onDelete={confirmDelete}
-        onSaved={onSaved}
-      />
-    );
-  } else if (data) {
-    body = (
-      <ReceiptView
-        receipt={data}
-        showRefreshAlert={!!error && !isFetching}
-        onRetry={() => void refetch()}
-      />
-    );
-  }
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
@@ -266,86 +199,50 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
       behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={headerHeight}
     >
-      <Stack.Screen
-        options={{
-          title,
-          headerStyle: { backgroundColor: theme.colors.background },
-          headerTintColor: theme.colors.text,
-          gestureEnabled: !editing,
-          headerLeft: editing
-            ? () => (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  accessibilityState={{ disabled: saving }}
-                  onPress={() => confirmDiscard(exitEditing)}
-                  style={{ paddingVertical: 12, marginRight: theme.spacing.lg }}
-                >
-                  <Text style={{ color: theme.colors.accent }}>Cancel</Text>
-                </Pressable>
-              )
-            : undefined,
-          headerRight: !editing
-            ? () => (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!canEdit}
-                  accessibilityState={{ disabled: !canEdit }}
-                  onPress={() => setSnapshot(data ?? undefined)}
-                  style={{ opacity: canEdit ? 1 : 0.45 }}
-                >
-                  <Text style={{ color: theme.colors.accent, fontSize: 16, fontWeight: '600' }}>
-                    Edit
-                  </Text>
-                </Pressable>
-              )
-            : undefined,
-        }}
-      />
-      {body}
+      {snapshot ? (
+        <EditForm
+          receipt={snapshot}
+          deleting={deleting || closing}
+          onDirtyChange={setDirty}
+          onSavingChange={onSavingChange}
+          onCancel={() => confirmDiscard(exitEditing)}
+          onDelete={confirmDelete}
+          onSaved={onSaved}
+        />
+      ) : (
+        data && (
+          <>
+            <Stack.Screen
+              options={{
+                title: 'Receipt',
+                headerStyle: { backgroundColor: theme.colors.background },
+                headerTintColor: theme.colors.text,
+                gestureEnabled: true,
+                headerLeft: undefined,
+                headerRight: () => (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!canEdit}
+                    accessibilityState={{ disabled: !canEdit }}
+                    onPress={() => setSnapshot(data)}
+                    style={{ opacity: canEdit ? 1 : 0.45 }}
+                  >
+                    <Text style={{ color: theme.colors.accent, fontSize: 16, fontWeight: '600' }}>
+                      Edit
+                    </Text>
+                  </Pressable>
+                ),
+              }}
+            />
+            <ReceiptView
+              receipt={data}
+              showRefreshAlert={!!error && !isFetching}
+              onRetry={() => void refetch()}
+            />
+          </>
+        )
+      )}
     </KeyboardAvoidingView>
-  );
-}
-
-function WriteOffEditor({
-  id,
-  writeOff,
-  disabled,
-  onDirtyChange,
-  onSavingChange,
-  onDelete,
-  onSaved,
-}: {
-  id: number;
-  writeOff: WriteOffEntry;
-  disabled: boolean;
-  onDirtyChange: (dirty: boolean) => void;
-  onSavingChange: (saving: boolean) => void;
-  onDelete: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: theme.colors.background }}
-      contentContainerStyle={{ padding: 20 }}
-      keyboardShouldPersistTaps="handled"
-    >
-      <WriteOffForm
-        id={id}
-        personId={writeOff.personId}
-        kind={writeOff.kind}
-        currency={writeOff.currencyCode}
-        initialAmount={writeOff.amountMinor}
-        initialDate={writeOff.date}
-        initialNote={writeOff.note ?? ''}
-        onDirtyChange={onDirtyChange}
-        onSavingChange={onSavingChange}
-        disabled={disabled}
-        onSaved={onSaved}
-      >
-        <FormButton label="Delete write-off" variant="danger" onPress={onDelete} />
-      </WriteOffForm>
-    </ScrollView>
   );
 }
 
@@ -367,78 +264,6 @@ function ReceiptView({
         <PostedTransactionReceipt key={receipt.id} transaction={receipt} />
       )}
     </View>
-  );
-}
-
-function EditTransferScreen({
-  transfer,
-  deleting,
-  onDirtyChange,
-  onSavingChange,
-  onCancel,
-  onDelete,
-  onSaved,
-}: {
-  transfer: EditableTransfer;
-  deleting: boolean;
-  onDirtyChange: (dirty: boolean) => void;
-  onSavingChange: (saving: boolean) => void;
-  onCancel: () => void;
-  onDelete: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const [committed, setCommitted] = useState(false);
-  const [initial] = useState(() => ({
-    fromId: transfer.fromAccountId,
-    toId: transfer.toAccountId,
-    amountMinor: transfer.amountMinor,
-    receivedAmountMinor:
-      transfer.receivedAmountMinor ??
-      (transfer.currencyCode !== transfer.destinationCurrencyCode ? transfer.amountMinor : null),
-    note: transfer.note ?? '',
-    date: dateFromEpochDay(transfer.date),
-  }));
-  const dirtyChange = useCallback(
-    (dirty: boolean) => onDirtyChange(dirty && !committed),
-    [onDirtyChange, committed],
-  );
-  const submit = async ({
-    amountMinor,
-    receivedAmountMinor,
-    fromAccountId,
-    toAccountId,
-    note,
-    date,
-  }: TransferDraft) => {
-    onSavingChange(true);
-    try {
-      if (!committed) {
-        await saveTransferEdit(transfer, {
-          amountMinor,
-          receivedAmountMinor,
-          fromAccountId,
-          toAccountId,
-          note,
-          date: epochDay(date),
-        });
-        setCommitted(true);
-      }
-      await onSaved();
-    } finally {
-      onSavingChange(false);
-    }
-  };
-  return (
-    <TransferFormSection
-      initial={initial}
-      fieldsLocked={committed || deleting}
-      deleting={deleting}
-      submitLabel={committed ? 'Retry receipt' : 'Save changes'}
-      onSubmit={submit}
-      onDirtyChange={dirtyChange}
-      onCancel={onCancel}
-      onDelete={onDelete}
-    />
   );
 }
 

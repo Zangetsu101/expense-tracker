@@ -191,6 +191,7 @@ export function ExpenseLink({
   onSelectExpense,
   onSelectPayer,
   onRemove,
+  editing = false,
 }: {
   expense: LinkableExpense | null;
   payer: number | null | undefined;
@@ -199,6 +200,7 @@ export function ExpenseLink({
   onSelectExpense: (expense: LinkableExpense) => void;
   onSelectPayer: (personId: number | null, left?: number) => void;
   onRemove: () => void;
+  editing?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
   const row = expense?.row;
@@ -242,7 +244,9 @@ export function ExpenseLink({
             onPress={onRemove}
             style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}
           >
-            <Text style={{ color: c.accent }}>Remove link</Text>
+            <Text style={{ color: c.accent }}>
+              {editing ? 'Remove link (convert to Income)' : 'Remove link'}
+            </Text>
           </Pressable>
           {expense.shares.length ? (
             <>
@@ -277,11 +281,11 @@ export function ExpenseLink({
           ) : (
             <Text style={{ color: c.muted }}>Not split · this is a refund</Text>
           )}
-          <Text style={{ color: c.muted, fontSize: 12 }}>
-            {row.excludeFromReport
-              ? 'Excluded from reports, like the linked expense.'
-              : 'Uses the expense’s Category in reports.'}
-          </Text>
+          {!row.excludeFromReport && (
+            <Text style={{ color: c.muted, fontSize: 12 }}>
+              Uses the expense’s Category in reports.
+            </Text>
+          )}
         </>
       ) : (
         <Disclosure label="Link to expense" disabled={disabled} onPress={() => setPicking(true)} />

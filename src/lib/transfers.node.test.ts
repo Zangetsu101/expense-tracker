@@ -134,7 +134,7 @@ function insertTransfer() {
   });
 }
 
-test('loads a transfer with both account names and nothing else', async () => {
+test('loads a Transfer with both Account names and tags', async () => {
   const id = insertTransfer();
   const expense = addTransaction(sqlite, {
     type: 'EXPENSE',
@@ -156,6 +156,7 @@ test('loads a transfer with both account names and nothing else', async () => {
       currencyCode: 'BDT',
       destinationCurrencyCode: 'BDT',
       receivedAmountMinor: null,
+      tags: [],
       note: 'move',
     },
   );
@@ -319,4 +320,31 @@ test('a Transfer stores the paid and received amounts independently, and stale r
         note: null,
       }),
     );
+});
+
+test('loads Transfer tags, saves changes to them and rejects a stale tag edit', async () => {
+  await addTransfer({
+    amountMinor: 200,
+    fromAccountId: 1,
+    toAccountId: 2,
+    note: null,
+    tagText: 'Shared',
+  });
+  const { id } = sqlite.prepare('SELECT MAX(id) AS id FROM transactions').get();
+  try {
+    const original = await loadTransfer(id);
+    assert.deepEqual(
+      original.tags.map((tag) => tag.name),
+      ['Shared'],
+    );
+    await saveTransferEdit(original, { ...original, tagText: 'Trip' });
+    const edited = await loadTransfer(id);
+    assert.deepEqual(
+      edited.tags.map((tag) => tag.name),
+      ['Trip'],
+    );
+    await assert.rejects(saveTransferEdit(original, { ...original, tagText: '' }), /changed/);
+  } finally {
+    sqlite.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+  }
 });

@@ -306,6 +306,7 @@ export function TransferReceipt({ transfer: row }: { transfer: EditableTransfer 
         </View>
       </View>
       <TransactionReceipt.Note note={row.note} />
+      <TransactionReceipt.Tags tags={row.tags} />
     </TransactionReceipt>
   );
 }

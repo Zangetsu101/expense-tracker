@@ -1,32 +1,24 @@
 import { useCallback, useOptimistic, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { categoriesQuery, peopleQuery, includeCreatedPerson, nextPersonId } from './queries.ts';
+import {
+  categoriesQuery,
+  peopleQuery,
+  includeCreatedPerson,
+  nextPersonId,
+} from '@/features/transaction-form/queries';
 import { accountsQuery } from '@/lib/account-queries';
-import { ChoicesSection, layoutTransition, PeopleChoicesSkeleton } from './view.tsx';
-import { ExpenseLink, type LinkableExpense } from './expense-link';
+import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
   removeSplitPerson,
   SplitExpense,
   withPendingPerson,
-  type ShownPerson,
+  splitDraftShares,
   type SplitDraft,
-} from './split-expense';
-import { splitShares } from '@/lib/reimbursements';
-import { TransferBillChoices } from './transfer-bill-choices.tsx';
+} from '@/features/transaction-form/split-expense';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight, useNavigation, usePreventRemove } from 'expo-router/react-navigation';
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import Animated from 'react-native-reanimated';
-import { epochDay } from '@/lib/database';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
+import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';
@@ -34,19 +26,21 @@ import type { LendingTotal } from '@/lib/lending-totals';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
 import { useRankedCategories } from './use-ranked-categories.ts';
-import { QuickAddDate } from '@/components/quick-add-date';
-import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
+import { Disclosure, FormButton, JoinedChoice } from '@/components/form-controls';
 import {
-  AccountChoices,
-  AccountChoicesSkeleton,
-  personBalanceSummary,
-} from '@/components/entry-choices';
-import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
+  AccountBlock,
+  CategoryBlock,
+  DetailsBlock,
+  LendingActions,
+  ReportExclusion,
+  principalActions,
+  repaymentActions,
+} from '@/features/transaction-form/blocks';
+import { PersonBlock } from '@/features/transaction-form/person-block';
+import { LineItemsBlock, parseItems, type ItemDraft } from '@/features/transaction-form/line-items';
 import { parseRouteId } from '@/lib/account-selection';
-import { useClippedChips } from '@/components/use-clipped-chips';
-import { pressableOpacity, theme } from '@/theme';
+import { theme } from '@/theme';
 
-const AnimatedFormButton = Animated.createAnimatedComponent(FormButton);
 const c = theme.colors;
 type Mode = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'PERSON';
 type PersonAction = Extract<LendingKind, 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY'>;
@@ -56,28 +50,6 @@ const modes = [
   { value: 'TRANSFER', label: 'Transfer' },
   { value: 'PERSON', label: 'Person' },
 ] as const;
-const principalActions = [
-  { value: 'LEND', label: 'Lend' },
-  { value: 'BORROW', label: 'Borrow' },
-] as const;
-const repaymentActions = [
-  { value: 'RECEIVE_REPAYMENT', label: 'They paid back' },
-  { value: 'REPAY', label: 'I paid back' },
-] as const;
-
-function Label({ children }: { children: string }) {
-  return <Text style={{ color: c.muted, fontSize: 12 }}>{children}</Text>;
-}
-
-function AccountSelectionSkeleton({ label }: { label: string }) {
-  return (
-    <View style={{ gap: 10 }}>
-      <Label>{label}</Label>
-      <AccountChoicesSkeleton />
-    </View>
-  );
-}
-
 function CancelAction({ disabled = false }: { disabled?: boolean }) {
   return (
     <Pressable
@@ -184,18 +156,17 @@ function QuickAddForm() {
   }>({});
   const routePersonId = parseRouteId(params.personId);
   const [personId, setPersonId] = useState(routePersonId);
-  const [query, setQuery] = useState('');
-  const { fontScale } = useWindowDimensions();
-  const personChipHeight = 20 + 36 * fontScale;
-  const peopleMaxHeight = personChipHeight * 2 + 8;
-  const peopleClipping = useClippedChips(peopleMaxHeight);
+  const [personSearch, setPersonSearch] = useState('');
   const [action, setAction] = useState<PersonAction>(() => initialAction ?? 'LEND');
-  const [split, setSplit] = useState<SplitDraft>({ people: [], fixed: {} });
+  const [split, setSplit] = useState<SplitDraft>({ people: [], amounts: {} });
   const [linked, setLinked] = useState<LinkableExpense | null>(null);
   const [payer, setPayer] = useState<number | null>();
   const reimbursement = mode === 'INCOME' ? linked : null;
   const [note, setNote] = useState('');
   const [tags, setTags] = useState('');
+  const [items, setItems] = useState<ItemDraft[]>([]);
+  const [excluded, setExcluded] = useState(false);
+  const [moreOptions, setMoreOptions] = useState(false);
   const [date, setDate] = useState(() => new Date());
   const [saving, setSaving] = useState(false);
   const [creatingPerson, startCreatingPerson] = useTransition();
@@ -229,7 +200,6 @@ function QuickAddForm() {
     mode === 'INCOME' ||
     (mode === 'PERSON' && (action === 'BORROW' || action === 'RECEIVE_REPAYMENT'));
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
-  const search = query.trim().toLocaleLowerCase();
   const destination = destinations.find((item) => item.id === toId);
   const destinationLabel = `To ${destination?.name ?? 'another account'}`;
   const cross =
@@ -271,7 +241,7 @@ function QuickAddForm() {
     const person: Person = { id: nextPersonId(people), name: trimmed };
     if (target === 'PERSON') {
       setPersonId(person.id);
-      setQuery('');
+      setPersonSearch('');
     } else {
       setSplit((current) => ({ ...current, people: [...current.people, person] }));
     }
@@ -298,6 +268,9 @@ function QuickAddForm() {
 
   function selectExpense(expense: LinkableExpense) {
     setLinked(expense);
+    setDate((current) =>
+      epochDay(current) < expense.row.date ? dateFromEpochDay(expense.row.date) : current,
+    );
     if (account && account.currencyCode !== expense.row.currencyCode) setAccountId(undefined);
     const owing = expense.shares.filter((share) => share.leftMinor > 0);
     if (owing.length === 1) selectPayer(owing[0].personId, owing[0].leftMinor);
@@ -350,12 +323,10 @@ function QuickAddForm() {
             }),
             ...(mode === 'EXPENSE' &&
               split.people.length > 0 && {
-                shares: splitShares(
-                  amountMinor,
-                  split.people.map((item) => item.id),
-                  split.fixed,
-                ).shares,
+                shares: splitDraftShares(split),
               }),
+            ...(excluded && { excludeFromReport: true }),
+            ...(!reimbursement && items.length > 0 && { lineItems: parseItems(items) }),
             date,
             note: note.trim() || null,
           },
@@ -427,223 +398,61 @@ function QuickAddForm() {
                     setPreset(undefined);
                   }
                   setMode(value);
+                  setMoreOptions(false);
                   setError('');
                 }}
               />
-              <ChoicesSection
-                key="accounts"
-                options={accountsQuery()}
-                label="accounts"
-                pending={
-                  <>
-                    <AccountSelectionSkeleton label={accountLabel} />
-                    {mode === 'TRANSFER' && <AccountSelectionSkeleton label={destinationLabel} />}
-                  </>
+              <AccountBlock
+                incoming={incoming}
+                account={{
+                  id: accountId,
+                  label: accountLabel,
+                  onSelect: ({ id }) => {
+                    setAccountId(id);
+                    setToId((current) => (current !== id ? current : undefined));
+                    setError('');
+                  },
+                }}
+                destination={
+                  mode === 'TRANSFER'
+                    ? { id: toId, label: destinationLabel, onSelect: ({ id }) => setToId(id) }
+                    : undefined
                 }
-              >
-                {(readyAccounts) => (
-                  <View style={{ gap: 10 }}>
-                    <View
-                      accessibilityLabel={incoming ? 'Destination account' : 'Source account'}
-                      style={{ gap: 10 }}
-                    >
-                      <Label>{accountLabel}</Label>
-                      <AccountChoices
-                        accounts={
-                          accountCurrency
-                            ? readyAccounts.filter((item) => item.currencyCode === accountCurrency)
-                            : readyAccounts
-                        }
-                        selectedId={accountId}
-                        disabled={saving}
-                        onSelect={(id) => {
-                          setAccountId(id);
-                          setToId((current) => (current !== id ? current : undefined));
-                          setError('');
-                        }}
-                      />
-                      {!readyAccounts.some(
-                        (item) => !accountCurrency || item.currencyCode === accountCurrency,
-                      ) && (
-                        <Text style={{ color: c.muted }}>
-                          {accountCurrency
-                            ? `Create a ${accountCurrency} account in Accounts to add this entry.`
-                            : 'Create an account in the Accounts tab before adding a transaction.'}
-                        </Text>
-                      )}
-                    </View>
-                    {mode === 'TRANSFER' && (
-                      <View accessibilityLabel="Transfer destination" style={{ gap: 10 }}>
-                        <Label>{destinationLabel}</Label>
-                        <AccountChoices
-                          accounts={destinations}
-                          selectedId={toId}
-                          disabled={saving}
-                          onSelect={setToId}
-                        />
-                        {'applyReceivedPreset' in amountActions && (
-                          <TransferBillChoices
-                            destination={destination}
-                            disabled={saving}
-                            onPreset={amountActions.applyReceivedPreset}
-                          />
-                        )}
-                        {!destinations.length && (
-                          <Text style={{ color: c.muted }}>
-                            No other account. Create one in Accounts or choose a different source.
-                          </Text>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                )}
-              </ChoicesSection>
+                currency={accountCurrency}
+                currencyReason={
+                  reimbursement
+                    ? `Accounts in ${accountCurrency} match the linked expense.`
+                    : undefined
+                }
+                disabled={saving}
+                onPreset={
+                  'applyReceivedPreset' in amountActions
+                    ? amountActions.applyReceivedPreset
+                    : undefined
+                }
+              />
               {mode === 'PERSON' && (
-                <View key="person" style={{ gap: 18 }}>
-                  <View style={{ gap: 10 }}>
-                    <Label>{`With ${person?.name ?? 'a person'}`}</Label>
-                    <FormInput
-                      accessibilityLabel="Search people"
-                      placeholder="Find or add a person"
-                      value={query}
-                      onChangeText={setQuery}
-                      editable={!saving}
-                    />
-                  </View>
-                  <ChoicesSection
-                    options={peopleQuery()}
-                    label="people"
-                    pending={<PeopleChoicesSkeleton />}
-                  >
-                    {(readyPeople) => {
-                      const matches = shownPeople.filter((item) =>
-                        item.name.toLocaleLowerCase().includes(search),
-                      );
-                      const canCreatePerson =
-                        !!search &&
-                        !shownPeople.some((item) => item.name.toLocaleLowerCase() === search);
-                      const personChip = (item: ShownPerson) => {
-                        const selected = item.id === personId;
-                        const isPending = !!item.pending;
-                        return (
-                          <Animated.View
-                            key={item.id}
-                            layout={layoutTransition}
-                            style={{ maxWidth: '100%' }}
-                            onLayout={peopleClipping.onLayout(item.id)}
-                          >
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={item.name}
-                              accessibilityState={{ selected, disabled: saving, busy: isPending }}
-                              {...peopleClipping.accessibilityProps(item.id, saving)}
-                              onPress={() => setPersonId(item.id)}
-                              style={({ pressed }) => ({
-                                paddingHorizontal: 14,
-                                paddingVertical: 8,
-                                height: personChipHeight,
-                                maxWidth: '100%',
-                                borderRadius: 14,
-                                backgroundColor: selected ? c.selected : c.surface,
-                                opacity: pressableOpacity(
-                                  { disabled: saving, pressed: pressed || isPending },
-                                  { disabled: 0.45, pressed: 0.7 },
-                                ),
-                                gap: 4,
-                              })}
-                            >
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <Text
-                                  numberOfLines={1}
-                                  style={{
-                                    color: c.text,
-                                    fontSize: 15,
-                                    lineHeight: 20,
-                                    fontWeight: selected ? '700' : '500',
-                                    flexShrink: 1,
-                                  }}
-                                >
-                                  {item.name}
-                                </Text>
-                                {isPending && (
-                                  <ActivityIndicator
-                                    size="small"
-                                    color={selected ? c.onSelected : c.muted}
-                                  />
-                                )}
-                              </View>
-                              <Text
-                                numberOfLines={1}
-                                style={{
-                                  color: selected ? c.onSelected : c.muted,
-                                  fontSize: 12,
-                                  lineHeight: 16,
-                                }}
-                              >
-                                {personBalanceSummary(
-                                  readyPeople.totals,
-                                  item.id,
-                                  account?.currencyCode ?? '',
-                                )}
-                              </Text>
-                            </Pressable>
-                          </Animated.View>
-                        );
-                      };
-                      return (
-                        <View style={{ gap: 10 }}>
-                          <Animated.View
-                            layout={layoutTransition}
-                            style={{
-                              maxHeight: peopleMaxHeight,
-                              overflow: 'hidden',
-                              flexDirection: 'row',
-                              flexWrap: 'wrap',
-                              gap: 8,
-                            }}
-                          >
-                            {matches.map(personChip)}
-                          </Animated.View>
-                          {!matches.length && (
-                            <Text style={{ color: c.muted }}>
-                              {search
-                                ? 'No matching people.'
-                                : 'No saved people. Enter a name to add one.'}
-                            </Text>
-                          )}
-                          {canCreatePerson && (
-                            <AnimatedFormButton
-                              layout={layoutTransition}
-                              label={`Add “${query.trim()}”`}
-                              variant="secondary"
-                              disabled={writePending}
-                              onPress={() => addPerson(query, 'PERSON')}
-                            />
-                          )}
-                        </View>
-                      );
-                    }}
-                  </ChoicesSection>
-                  <View style={{ gap: 10 }}>
-                    <Label>What happened</Label>
-                    <JoinedChoice<PersonAction>
-                      value={action}
-                      options={principalActions}
-                      disabled={saving}
-                      onChange={setAction}
-                    />
-                    <JoinedChoice<PersonAction>
-                      value={action}
-                      options={repaymentActions}
-                      disabled={saving}
-                      onChange={setAction}
-                    />
-                  </View>
-                  <Text style={{ color: c.muted }}>
-                    {incoming ? 'Money into' : 'Money out of'}{' '}
-                    {account?.name ?? 'the selected account'}. Excluded from spending reports.
-                  </Text>
-                </View>
+                <>
+                  <PersonBlock
+                    name={person?.name}
+                    personId={personId}
+                    people={shownPeople}
+                    query={personSearch}
+                    onQuery={setPersonSearch}
+                    currency={account?.currencyCode}
+                    disabled={saving}
+                    writePending={writePending}
+                    onSelect={({ id }) => setPersonId(id)}
+                    onAddPerson={(name) => addPerson(name, 'PERSON')}
+                  />
+                  <LendingActions
+                    action={action}
+                    incoming={incoming}
+                    account={account}
+                    disabled={saving}
+                    onChange={setAction}
+                  />
+                </>
               )}
               {mode === 'INCOME' && (
                 <ExpenseLink
@@ -662,23 +471,13 @@ function QuickAddForm() {
                 />
               )}
               {categoryMode && !reimbursement && (
-                <ChoicesSection
-                  key={categoryMode}
-                  pending={<CategoryChoicesSkeleton />}
-                  options={categoriesQuery(categoryMode)}
-                  label={`${categoryMode === 'EXPENSE' ? 'expense' : 'income'} categories`}
-                >
-                  {(readyCategories) => (
-                    <QuickSelectCategory
-                      categories={readyCategories}
-                      orderedIds={orderedCategoryIds}
-                      selectedId={categoryIds[categoryMode]}
-                      disabled={saving}
-                      emptyMessage={`Create an ${categoryMode === 'EXPENSE' ? 'expense' : 'income'} category in Settings before saving.`}
-                      onSelect={(id) => setCategoryIds((ids) => ({ ...ids, [categoryMode]: id }))}
-                    />
-                  )}
-                </ChoicesSection>
+                <CategoryBlock
+                  kind={categoryMode}
+                  orderedIds={orderedCategoryIds}
+                  selectedId={categoryIds[categoryMode]}
+                  disabled={saving}
+                  onSelect={(id) => setCategoryIds((ids) => ({ ...ids, [categoryMode]: id }))}
+                />
               )}
               {mode === 'EXPENSE' && (
                 <SplitExpense
@@ -692,25 +491,39 @@ function QuickAddForm() {
                   onAddPerson={(name) => addPerson(name, 'SPLIT')}
                 />
               )}
-              <Animated.View key="details" style={{ gap: 12 }}>
-                <Label>Note · optional</Label>
-                <FormInput
-                  accessibilityLabel="Note"
-                  placeholder="Add a note"
-                  value={note}
-                  onChangeText={setNote}
-                  editable={!saving}
-                />
-                <Label>Tags · optional</Label>
-                <FormInput
-                  accessibilityLabel="Tags, separated by commas"
-                  placeholder="Comma-separated tags"
-                  value={tags}
-                  onChangeText={setTags}
-                  editable={!saving}
-                />
-                <QuickAddDate value={date} onChange={setDate} disabled={saving} />
-              </Animated.View>
+              <DetailsBlock
+                date={date}
+                note={note}
+                tags={tags}
+                disabled={saving}
+                minimumDate={reimbursement ? dateFromEpochDay(reimbursement.row.date) : undefined}
+                onDate={setDate}
+                onNote={setNote}
+                onTags={setTags}
+              />
+              {categoryMode && (
+                <View style={{ gap: 12 }}>
+                  <Disclosure
+                    label="More options"
+                    expanded={moreOptions}
+                    disabled={saving}
+                    onPress={() => setMoreOptions(!moreOptions)}
+                  />
+                  {moreOptions && (
+                    <>
+                      {!reimbursement && (
+                        <LineItemsBlock items={items} setItems={setItems} disabled={saving} />
+                      )}
+                      <ReportExclusion
+                        excluded={excluded}
+                        inherited={!!reimbursement?.row.excludeFromReport}
+                        disabled={saving}
+                        onChange={setExcluded}
+                      />
+                    </>
+                  )}
+                </View>
+              )}
               {!!error && (
                 <Text key="error" selectable accessibilityRole="alert" style={{ color: c.warning }}>
                   {error}

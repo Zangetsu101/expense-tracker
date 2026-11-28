@@ -1,15 +1,23 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { notifyDataChanged } from './data-changes.ts';
-import { linkedAmountWarnings, type LendingResult } from './lending.ts';
-import { database } from './database';
+import { lendingEditWarnings, type LendingResult } from './lending.ts';
+import { database, epochDay } from './database';
 import type { LendingLabel } from './transaction-format';
-import { parseQuickAddTags } from './quick-add-tags';
-import { findOrCreateTag } from './tag-store';
-import { accountTransactions, loadTransaction, updateTransaction } from './ledger-store.ts';
-import type { Transaction } from './ledger.ts';
+import { parseQuickAddTags, readTransactionTags, replaceTransactionTags } from './tag-store';
+import { accountTransactions, updateTransaction } from './ledger-store.ts';
+import { insertLineItems, readLineItems, validateLineItems, type LineItem } from './line-items.ts';
+import type { LendingAction, ReimbursementRow, Transaction } from './ledger.ts';
+import { validateReimbursement, type SplitShare } from './reimbursements.ts';
+
+export type { LineItem } from './line-items.ts';
+type ReimbursementLink = Omit<ReimbursementRow, 'transactionId'>;
+type Payment = ReimbursementRow & { date: number; amountMinor: number };
+type Reader = Pick<SQLiteDatabase, 'getAllAsync' | 'getFirstAsync'>;
 
 export type EditableTransaction = LendingLabel & {
   id: number;
   type: 'EXPENSE' | 'INCOME';
+  kind: 'EXPENSE' | 'INCOME' | 'REIMBURSEMENT' | 'LENDING';
   amountMinor: number;
   date: number;
   accountId: number;
@@ -23,12 +31,12 @@ export type EditableTransaction = LendingLabel & {
   reportExclusionLocked: number;
   tags: { id: number; name: string }[];
   lineItems: LineItem[];
+  shares: (SplitShare & { name: string })[];
+  payments: Payment[];
+  reimbursement: ReimbursementLink | null;
 };
 
-export type LineItem = { id?: number; name: string; amountMinor: number; quantity: number | null };
-
-// Lending is never in reports, so its report exclusion is locked.
-const editableRead = `SELECT t.id, t.type, t.amountMinor, t.date, t.accountId, t.categoryId,
+const editableRead = `SELECT t.id, t.type, t.kind, t.amountMinor, t.date, t.accountId, t.categoryId,
   a.name AS accountName, a.currencyCode, c.name AS categoryName, t.note, t.excludeFromReport,
   t.personId, t.lendingKind, person.name AS personName,
   CASE WHEN t.kind = 'LENDING' THEN 1 ELSE 0 END AS reportExclusionLocked
@@ -36,41 +44,41 @@ const editableRead = `SELECT t.id, t.type, t.amountMinor, t.date, t.accountId, t
   LEFT JOIN categories c ON c.id = t.categoryId
   LEFT JOIN people person ON person.id = t.personId
   WHERE t.id = ? AND t.type IN ('EXPENSE', 'INCOME')`;
-type EditableRow = Omit<EditableTransaction, 'tags' | 'lineItems'>;
+type EditableRow = Omit<
+  EditableTransaction,
+  'tags' | 'lineItems' | 'shares' | 'payments' | 'reimbursement'
+>;
 
-/** The Transaction with a new amount, note and report exclusion. */
-function edited(
-  transaction: Transaction,
-  amountMinor: number,
-  note: string | null,
-  excludeFromReport: boolean,
-): Transaction {
-  switch (transaction.kind) {
-    case 'EXPENSE':
-    case 'INCOME':
-    case 'REIMBURSEMENT':
-      return { ...transaction, amountMinor, note, excludeFromReport };
-    case 'LENDING':
-      return { ...transaction, amountMinor, note };
-    default:
-      throw new Error('Transfers cannot be edited here.');
-  }
-}
-
-function validateLineItems(items: LineItem[]) {
-  const ids = new Set<number>();
-  for (const item of items) {
-    if (item.id !== undefined) {
-      if (!Number.isSafeInteger(item.id) || item.id <= 0 || ids.has(item.id))
-        throw new Error('Invalid line item ID.');
-      ids.add(item.id);
-    }
-    if (!item.name.trim()) throw new Error('Line item name is required.');
-    if (!Number.isSafeInteger(item.amountMinor))
-      throw new Error('Line item amount must be a safe integer.');
-    if (item.quantity !== null && (!Number.isFinite(item.quantity) || item.quantity <= 0))
-      throw new Error('Line item quantity must be positive and finite.');
-  }
+async function readEditable(db: Reader, id: number): Promise<EditableTransaction | null> {
+  const row = await db.getFirstAsync<EditableRow>(editableRead, [id]);
+  if (!row) return null;
+  const [tags, lineItems, shares, payments, reimbursement] = await Promise.all([
+    readTransactionTags(db, id),
+    readLineItems(db, id),
+    row.kind === 'EXPENSE'
+      ? db.getAllAsync<SplitShare & { name: string }>(
+          `SELECT s.personId, s.amountMinor, p.name FROM split_shares s
+           JOIN people p ON p.id = s.personId WHERE s.expenseId = ? ORDER BY s.personId`,
+          [id],
+        )
+      : [],
+    row.kind === 'EXPENSE'
+      ? db.getAllAsync<Payment>(
+          `SELECT r.transactionId, r.expenseId, r.personId, t.date, l.amountMinor
+           FROM reimbursements r JOIN transactions t ON t.id = r.transactionId
+           JOIN legs l ON l.transactionId = t.id AND l.accountId IS NOT NULL
+           WHERE r.expenseId = ? ORDER BY r.transactionId`,
+          [id],
+        )
+      : [],
+    row.kind === 'REIMBURSEMENT'
+      ? db.getFirstAsync<ReimbursementLink>(
+          'SELECT expenseId, personId FROM reimbursements WHERE transactionId = ?',
+          [id],
+        )
+      : null,
+  ]);
+  return { ...row, tags, lineItems, shares, payments, reimbursement };
 }
 
 function validId(id: number) {
@@ -79,19 +87,132 @@ function validId(id: number) {
 
 export async function loadEditableTransaction(id: number): Promise<EditableTransaction | null> {
   validId(id);
-  const db = await database();
-  const row = await db.getFirstAsync<EditableRow>(editableRead, [id]);
-  if (!row) return null;
-  const tags = await db.getAllAsync<{ id: number; name: string }>(
-    `SELECT tags.id, tags.name FROM tags
-    JOIN transaction_tags tt ON tt.tagId = tags.id WHERE tt.transactionId = ? ORDER BY tags.id`,
-    [id],
+  return readEditable(await database(), id);
+}
+
+type EditOptions = {
+  confirmOverpayment?: boolean;
+  accountId?: number;
+  categoryId?: number | null;
+  date?: number;
+  shares?: SplitShare[];
+  reimbursement?: ReimbursementLink | null;
+  personId?: number;
+  action?: LendingAction;
+};
+
+function sameRows(a: unknown, b: unknown) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function matchesSnapshot(current: EditableTransaction, original: EditableTransaction) {
+  return (
+    current.kind === original.kind &&
+    current.amountMinor === original.amountMinor &&
+    current.date === original.date &&
+    current.accountId === original.accountId &&
+    current.categoryId === original.categoryId &&
+    current.note === original.note &&
+    current.excludeFromReport === original.excludeFromReport &&
+    current.personId === original.personId &&
+    current.lendingKind === original.lendingKind &&
+    sameRows(current.tags, original.tags) &&
+    sameRows(current.lineItems, original.lineItems) &&
+    current.shares.length === original.shares.length &&
+    current.shares.every(
+      ({ personId, amountMinor }, index) =>
+        personId === original.shares[index].personId &&
+        amountMinor === original.shares[index].amountMinor,
+    ) &&
+    sameRows(current.payments, original.payments) &&
+    sameRows(current.reimbursement, original.reimbursement)
   );
-  const lineItems = await db.getAllAsync<Required<LineItem>>(
-    'SELECT id, name, amountMinor, quantity FROM line_items WHERE transactionId = ? ORDER BY id',
-    [id],
+}
+
+async function editTransaction(
+  db: Reader,
+  original: EditableTransaction,
+  amountMinor: number,
+  note: string,
+  excludeFromReport: boolean,
+  options: EditOptions,
+): Promise<Transaction> {
+  const date = options.date ?? original.date;
+  if (
+    date !== original.date &&
+    (!Number.isSafeInteger(date) || date < 0 || date > epochDay(new Date()))
+  )
+    throw new Error('Choose today or a past date.');
+  const common = {
+    id: original.id,
+    amountMinor,
+    note: note.trim() || null,
+    date,
+    accountId: options.accountId ?? original.accountId,
+  };
+  if (original.kind === 'LENDING') {
+    return {
+      ...common,
+      kind: 'LENDING',
+      personId: options.personId ?? original.personId!,
+      action: options.action ?? (original.lendingKind as LendingAction),
+    };
+  }
+  const link = options.reimbursement === undefined ? original.reimbursement : options.reimbursement;
+  if (link) {
+    if (original.kind === 'EXPENSE') throw new Error('An expense cannot become a reimbursement.');
+    await validateReimbursement(db, common.accountId, date, link);
+    return { ...common, kind: 'REIMBURSEMENT', excludeFromReport, ...link };
+  }
+  const kind = original.kind === 'EXPENSE' ? 'EXPENSE' : 'INCOME';
+  const categoryId = options.categoryId === undefined ? original.categoryId : options.categoryId;
+  if (
+    (categoryId !== original.categoryId || original.kind === 'REIMBURSEMENT') &&
+    (categoryId === null ||
+      !(await db.getFirstAsync('SELECT id FROM categories WHERE id = ? AND type = ?', [
+        categoryId,
+        kind,
+      ])))
+  )
+    throw new Error(
+      kind === 'INCOME' ? 'Choose an income category.' : 'Choose an expense category.',
+    );
+  if (original.payments.some((payment) => payment.date < date))
+    throw new Error('Choose a date on or before the earliest linked reimbursement.');
+  return { ...common, kind, categoryId, excludeFromReport };
+}
+
+async function saveShares(
+  tx: Pick<SQLiteDatabase, 'runAsync'>,
+  original: EditableTransaction,
+  shares: SplitShare[],
+) {
+  const previous = new Map(
+    original.shares.map(({ personId, amountMinor }) => [personId, amountMinor]),
   );
-  return { ...row, tags, lineItems };
+  const ids = new Set<number>();
+  for (const { personId, amountMinor } of shares) {
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 0 || ids.has(personId))
+      throw new Error('Enter a valid share amount for each person.');
+    ids.add(personId);
+    if (previous.get(personId) === amountMinor) continue;
+    const result = await tx.runAsync(
+      `INSERT INTO split_shares (expenseId, personId, amountMinor)
+       SELECT ?, id, ? FROM people WHERE id = ?
+       ON CONFLICT(expenseId, personId) DO UPDATE SET amountMinor = excluded.amountMinor`,
+      [original.id, amountMinor, personId],
+    );
+    if (result.changes !== 1) throw new Error('A person in the split could not be found.');
+  }
+  for (const { personId } of original.shares) {
+    if (ids.has(personId)) continue;
+    if (original.payments.some((payment) => payment.personId === personId))
+      throw new Error('Remove the linked reimbursements before removing this person.');
+    await tx.runAsync('DELETE FROM split_shares WHERE expenseId = ? AND personId = ?', [
+      original.id,
+      personId,
+    ]);
+  }
 }
 
 export async function saveTransactionEdit(
@@ -101,7 +222,7 @@ export async function saveTransactionEdit(
   tagText: string,
   lineItems: LineItem[] = original.lineItems,
   amountMinor: number = original.amountMinor,
-  options: { confirmOverpayment?: boolean } = {},
+  options: EditOptions = {},
 ): Promise<Extract<LendingResult, { status: 'confirmation_required' }> | void> {
   validId(original.id);
   if (original.type !== 'EXPENSE' && original.type !== 'INCOME')
@@ -112,91 +233,51 @@ export async function saveTransactionEdit(
   const originalIds = new Set(original.lineItems.map((item) => item.id));
   if (lineItems.some((item) => item.id !== undefined && !originalIds.has(item.id)))
     throw new Error('Unknown line item ID.');
-  const names = tagText.trim() ? parseQuickAddTags(tagText) : [];
+  const tagsChanged = tagText !== original.tags.map(({ name }) => name).join(', ');
+  const names = tagsChanged && tagText.trim() ? parseQuickAddTags(tagText) : [];
   const db = await database();
   let outcome: Extract<LendingResult, { status: 'confirmation_required' }> | undefined;
   await db.withExclusiveTransactionAsync(async (tx) => {
-    if (amountMinor !== original.amountMinor && !options.confirmOverpayment) {
-      const warnings = await linkedAmountWarnings(tx, original.id, amountMinor);
+    const current = await readEditable(tx, original.id);
+    if (!current || !matchesSnapshot(current, original))
+      throw new Error('Transaction was changed or removed. Reload before saving.');
+    const transaction = await editTransaction(
+      tx,
+      current,
+      amountMinor,
+      note,
+      excludeFromReport,
+      options,
+    );
+    if (
+      transaction.kind === 'LENDING' &&
+      !options.confirmOverpayment &&
+      (transaction.personId !== current.personId ||
+        transaction.action !== current.lendingKind ||
+        transaction.accountId !== current.accountId ||
+        transaction.amountMinor !== current.amountMinor)
+    ) {
+      const warnings = await lendingEditWarnings(tx, transaction);
       if (warnings.length) {
         outcome = { status: 'confirmation_required', warnings };
         return;
       }
     }
-    const current = await tx.getAllAsync<{ id: number; name: string }>(
-      `SELECT tags.id, tags.name FROM tags
-      JOIN transaction_tags tt ON tt.tagId = tags.id WHERE tt.transactionId = ? ORDER BY tags.id`,
-      [original.id],
-    );
-    if (
-      current.length !== original.tags.length ||
-      current.some((tag, index) => tag.id !== original.tags[index].id)
-    ) {
-      throw new Error('Transaction was changed or removed. Reload before saving.');
+    if (current.reimbursement) {
+      await tx.runAsync('DELETE FROM reimbursements WHERE transactionId = ?', [original.id]);
     }
-    const currentItems = await tx.getAllAsync<Required<LineItem>>(
-      'SELECT id, name, amountMinor, quantity FROM line_items WHERE transactionId = ? ORDER BY id',
-      [original.id],
-    );
-    if (
-      currentItems.length !== original.lineItems.length ||
-      currentItems.some((item, index) => {
-        const previous = original.lineItems[index];
-        return (
-          item.id !== previous.id ||
-          item.name !== previous.name ||
-          item.amountMinor !== previous.amountMinor ||
-          item.quantity !== previous.quantity
-        );
-      })
-    )
-      throw new Error('Transaction was changed or removed. Reload before saving.');
-    const [row, transaction] = await Promise.all([
-      tx.getFirstAsync<EditableRow>(editableRead, [original.id]),
-      loadTransaction(tx, original.id),
-    ]);
-    if (
-      !row ||
-      !transaction ||
-      row.type !== original.type ||
-      row.amountMinor !== original.amountMinor ||
-      row.date !== original.date ||
-      row.accountId !== original.accountId ||
-      row.categoryId !== original.categoryId ||
-      row.note !== original.note ||
-      row.excludeFromReport !== original.excludeFromReport ||
-      row.personId !== (original.personId ?? null) ||
-      row.lendingKind !== (original.lendingKind ?? null)
-    )
-      throw new Error('Transaction was changed or removed. Reload before saving.');
-    await updateTransaction(
-      tx,
-      edited(transaction, amountMinor, note.trim() || null, excludeFromReport),
-    );
-    const ids: number[] = [];
-    for (const name of names) {
-      ids.push(await findOrCreateTag(tx, name));
+    await updateTransaction(tx, transaction);
+    if (transaction.kind === 'REIMBURSEMENT') {
+      await tx.runAsync(
+        'INSERT INTO reimbursements (transactionId, expenseId, personId) VALUES (?, ?, ?)',
+        [original.id, transaction.expenseId, transaction.personId],
+      );
     }
-    await tx.runAsync('DELETE FROM transaction_tags WHERE transactionId = ?', [original.id]);
-    for (const tagId of ids)
-      await tx.runAsync('INSERT INTO transaction_tags (transactionId, tagId) VALUES (?, ?)', [
-        original.id,
-        tagId,
-      ]);
+    if (transaction.kind === 'EXPENSE' && options.shares)
+      await saveShares(tx, current, options.shares);
+    if (tagsChanged) await replaceTransactionTags(tx, original.id, names);
     await tx.runAsync('DELETE FROM line_items WHERE transactionId = ?', [original.id]);
-    // Reinsert retained IDs before auto-assigning IDs to new Line Items.
-    for (const item of lineItems.filter((entry) => entry.id !== undefined)) {
-      await tx.runAsync(
-        'INSERT INTO line_items (id, transactionId, name, amountMinor, quantity) VALUES (?, ?, ?, ?, ?)',
-        [item.id!, original.id, item.name.trim(), item.amountMinor, item.quantity],
-      );
-    }
-    for (const item of lineItems.filter((entry) => entry.id === undefined)) {
-      await tx.runAsync(
-        'INSERT INTO line_items (transactionId, name, amountMinor, quantity) VALUES (?, ?, ?, ?)',
-        [original.id, item.name.trim(), item.amountMinor, item.quantity],
-      );
-    }
+    await insertLineItems(tx, original.id, lineItems);
   });
   if (!outcome) notifyDataChanged();
   return outcome;

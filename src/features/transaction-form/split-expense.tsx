@@ -1,16 +1,23 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Text, View } from 'react-native';
 import { ChoiceChip } from '@/components/entry-choices';
-import { Disclosure, FormInput } from '@/components/form-controls';
+import { Disclosure, FormButton, FormInput } from '@/components/form-controls';
 import type { Person } from '@/lib/lending';
-import { formatBalance, formatMoney } from '@/lib/transaction-format';
-import { splitShares } from '@/lib/reimbursements';
+import { formatBalance } from '@/lib/transaction-format';
+import { evenSplitShares } from '@/lib/reimbursements';
 import { theme } from '@/theme';
-import { ChoicesSection, PeopleChoicesSkeleton } from './view';
+import { ChoicesSection, PeopleChoicesSkeleton } from './choices-section';
 import { peopleQuery } from './queries';
 
 const c = theme.colors;
-export type SplitDraft = { people: Person[]; fixed: Partial<Record<number, number>> };
+export type SplitDraft = { people: Person[]; amounts: Partial<Record<number, number>> };
+
+export function splitDraftShares(draft: SplitDraft) {
+  return draft.people.map(({ id }) => ({
+    personId: id,
+    amountMinor: draft.amounts[id] ?? 0,
+  }));
+}
 
 export type ShownPerson = Person & { pending?: true };
 
@@ -23,26 +30,24 @@ export function withPendingPerson(people: readonly ShownPerson[], person: Person
 
 export function removeSplitPerson(draft: SplitDraft, personId: number): SplitDraft {
   const hasPerson = draft.people.some((person) => person.id === personId);
-  const hasFixed = draft.fixed[personId] !== undefined;
-  if (!hasPerson && !hasFixed) return draft;
-  const fixed = { ...draft.fixed };
-  delete fixed[personId];
+  const hasAmount = draft.amounts[personId] !== undefined;
+  if (!hasPerson && !hasAmount) return draft;
+  const amounts = { ...draft.amounts };
+  delete amounts[personId];
   return {
+    amounts,
     people: draft.people.filter((person) => person.id !== personId),
-    fixed,
   };
 }
 
 function ShareField({
   name,
   amount,
-  fixed,
   disabled,
   onChange,
 }: {
   name: string;
   amount: number;
-  fixed: boolean;
   disabled: boolean;
   onChange: (amount: number) => void;
 }) {
@@ -65,7 +70,7 @@ function ShareField({
         setEditing(value);
         onChange(minor);
       }}
-      style={{ minWidth: 96, textAlign: 'right', borderColor: fixed ? c.accent : c.line }}
+      style={{ minWidth: 96, textAlign: 'right', borderColor: c.line }}
     />
   );
 }
@@ -78,31 +83,37 @@ export function SplitExpense({
   people,
   onChange,
   onAddPerson,
+  paid,
 }: {
   draft: SplitDraft;
   amount: number;
   currency?: string;
   disabled: boolean;
-  people: ShownPerson[];
+  people?: ShownPerson[];
   onChange: Dispatch<SetStateAction<SplitDraft>>;
-  onAddPerson: (name: string) => void;
+  onAddPerson?: (name: string) => void;
+  paid?: ReadonlyMap<number, number>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(draft.people.length > 0);
   const [search, setSearch] = useState('');
-  const { shares, yours } = splitShares(
-    amount,
-    draft.people.map((person) => person.id),
-    draft.fixed,
-  );
+  const shares = splitDraftShares(draft);
+  const yours = amount - shares.reduce((total, share) => total + share.amountMinor, 0);
   const money = (minor: number) => formatBalance(minor, currency ?? 'BDT');
   const needle = search.trim().toLocaleLowerCase();
-  const pendingId = people.find((person) => person.pending)?.id;
+  const pendingId = people?.find((person) => person.pending)?.id;
   function toggle(person: Person) {
+    if (paid?.has(person.id)) {
+      Alert.alert(
+        'Person has linked reimbursements',
+        'Remove the links before removing this person.',
+      );
+      return;
+    }
     onChange((current) => {
-      const fixed = { ...current.fixed };
-      delete fixed[person.id];
+      const amounts = { ...current.amounts };
+      delete amounts[person.id];
       return {
-        fixed,
+        amounts,
         people: current.people.some(({ id }) => id === person.id)
           ? current.people.filter(({ id }) => id !== person.id)
           : [...current.people, person],
@@ -125,8 +136,8 @@ export function SplitExpense({
       {open && (
         <>
           <FormInput
-            accessibilityLabel="Find or add a person"
-            placeholder="Find or add a person"
+            accessibilityLabel={onAddPerson ? 'Find or add a person' : 'Find a person'}
+            placeholder={onAddPerson ? 'Find or add a person' : 'Find a person'}
             value={search}
             onChangeText={setSearch}
             editable={!disabled}
@@ -136,37 +147,58 @@ export function SplitExpense({
             label="people"
             pending={<PeopleChoicesSkeleton />}
           >
-            {() => (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {people
-                  .filter((person) => person.name.toLocaleLowerCase().includes(needle))
-                  .map((person) => (
-                    <ChoiceChip
-                      key={person.id}
-                      label={person.name}
-                      disabled={disabled}
-                      pending={person.pending}
-                      selected={draft.people.some(({ id }) => id === person.id)}
-                      onPress={() => toggle({ id: person.id, name: person.name })}
-                    />
-                  ))}
-                {!!needle &&
-                  !people.some((person) => person.name.toLocaleLowerCase() === needle) && (
-                    <ChoiceChip
-                      label={`Add “${search.trim()}”`}
-                      disabled={disabled || pendingId !== undefined}
-                      onPress={() => {
-                        onAddPerson(search);
-                        setSearch('');
-                      }}
-                    />
-                  )}
-              </View>
-            )}
+            {(data) => {
+              const choices: ShownPerson[] = people ?? data.people;
+              return (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {choices
+                    .filter((person) => person.name.toLocaleLowerCase().includes(needle))
+                    .map((person) => (
+                      <ChoiceChip
+                        key={person.id}
+                        label={person.name}
+                        detail={paid?.has(person.id) ? 'Locked' : undefined}
+                        disabled={disabled}
+                        pending={person.pending}
+                        selected={draft.people.some(({ id }) => id === person.id)}
+                        onPress={() => toggle({ id: person.id, name: person.name })}
+                      />
+                    ))}
+                  {onAddPerson &&
+                    !!needle &&
+                    !choices.some((person) => person.name.toLocaleLowerCase() === needle) && (
+                      <ChoiceChip
+                        label={`Add “${search.trim()}”`}
+                        disabled={disabled || pendingId !== undefined}
+                        onPress={() => {
+                          onAddPerson(search);
+                          setSearch('');
+                        }}
+                      />
+                    )}
+                </View>
+              );
+            }}
           </ChoicesSection>
           {draft.people.length ? (
             <>
-              <Text style={{ color: c.muted, fontSize: 12 }}>Shares</Text>
+              <FormButton
+                label="Split evenly"
+                variant="secondary"
+                disabled={disabled}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  onChange((current) => ({
+                    ...current,
+                    amounts: Object.fromEntries(
+                      evenSplitShares(
+                        amount,
+                        current.people.map(({ id }) => id),
+                      ).map(({ personId, amountMinor }) => [personId, amountMinor]),
+                    ),
+                  }));
+                }}
+              />
               <View style={{ backgroundColor: c.surface, paddingHorizontal: 14, borderRadius: 14 }}>
                 {shares.map((share, index) => {
                   const person = draft.people[index];
@@ -199,11 +231,13 @@ export function SplitExpense({
                         name={person.name}
                         amount={share.amountMinor}
                         disabled={disabled}
-                        fixed={draft.fixed[share.personId] !== undefined}
                         onChange={(minor) =>
                           onChange((current) =>
                             current.people.some((item) => item.id === share.personId)
-                              ? { ...current, fixed: { ...current.fixed, [share.personId]: minor } }
+                              ? {
+                                  ...current,
+                                  amounts: { ...current.amounts, [share.personId]: minor },
+                                }
                               : current,
                           )
                         }
@@ -227,10 +261,17 @@ export function SplitExpense({
                   The shares are {money(-yours)} more than the expense.
                 </Text>
               )}
-              <Text style={{ color: c.muted, fontSize: 12 }}>
-                Even at first. Type a share to fix it. The others share the rest. Your Account still
-                shows {formatMoney('EXPENSE', amount, currency ?? 'BDT')}.
-              </Text>
+              {shares.map(({ personId, amountMinor }, index) => {
+                const reimbursed = paid?.get(personId) ?? 0;
+                return (
+                  reimbursed > amountMinor && (
+                    <Text key={personId} accessibilityRole="alert" style={{ color: c.warning }}>
+                      {draft.people[index].name} already paid {money(reimbursed)}. This is{' '}
+                      {money(reimbursed - amountMinor)} more than their share.
+                    </Text>
+                  )
+                );
+              })}
             </>
           ) : (
             <Text style={{ color: c.muted }}>Pick people to split with.</Text>

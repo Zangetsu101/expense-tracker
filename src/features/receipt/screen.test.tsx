@@ -3,10 +3,12 @@ import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-lib
 import { Alert, BackHandler, Pressable } from 'react-native';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { listCategoriesByRecentUse, type ManagedCategory } from '@/lib/categories';
 import { listAccounts, type Account } from '@/lib/database';
 import { notifyDataChanged } from '@/lib/data-changes';
 import {
   deleteLendingEntry,
+  listPeople,
   loadLendingEntry,
   saveLendingEntry,
   type LendingEntry,
@@ -74,9 +76,12 @@ jest.mock('@/lib/database', () => {
 });
 jest.mock('@/lib/lending', () => ({
   loadLendingEntry: jest.fn(),
+  listPeople: jest.fn(async () => []),
+  listLendingTotals: jest.fn(async () => []),
   saveLendingEntry: jest.fn(),
   deleteLendingEntry: jest.fn(),
 }));
+jest.mock('@/lib/categories', () => ({ listCategoriesByRecentUse: jest.fn(async () => []) }));
 jest.mock('@/features/home/read-home', () => ({ reimbursementReceipt: jest.fn() }));
 jest.mock('@/lib/transaction-edit', () => ({
   loadEditableTransaction: jest.fn(),
@@ -150,6 +155,10 @@ jest.mock('@expo/ui', () => {
 const transaction: EditableTransaction = {
   id: 1,
   type: 'EXPENSE',
+  kind: 'EXPENSE',
+  shares: [],
+  payments: [],
+  reimbursement: null,
   amountMinor: 1000,
   currencyCode: 'USD',
   date: 20000,
@@ -176,6 +185,7 @@ const transfer: EditableTransfer = {
   toAccountName: 'Bank',
   currencyCode: 'USD',
   note: 'move',
+  tags: [],
 };
 const accounts: Account[] = [
   { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0 },
@@ -230,6 +240,8 @@ beforeEach(() => {
   jest.mocked(loadEditableTransaction).mockResolvedValue(transaction);
   jest.mocked(loadTransfer).mockResolvedValue(null);
   jest.mocked(listAccounts).mockResolvedValue(accounts);
+  jest.mocked(listCategoriesByRecentUse).mockReset().mockResolvedValue([]);
+  jest.mocked(listPeople).mockReset().mockResolvedValue([]);
   mockHeader = {};
   hardwareBack = undefined;
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -264,7 +276,6 @@ test('first load shows a skeleton, then the receipt with Edit', async () => {
 
 const noteInput = () => screen.getByLabelText('Note');
 const headerCancel = () => screen.getAllByRole('button', { name: 'Cancel' })[0];
-const bottomCancel = () => screen.getAllByRole('button', { name: 'Cancel' }).at(-1)!;
 const preventRemove = () => jest.mocked(usePreventRemove).mock.calls.at(-1)!;
 
 async function chooseAlert(label: string) {
@@ -361,7 +372,7 @@ describe('reads', () => {
     await waitFor(() => expect(loadEditableTransaction).toHaveBeenCalledTimes(2));
 
     expect(noteInput()).toHaveDisplayValue('draft');
-    expect(mockHeader.title).toBe('Edit transaction');
+    expect(mockHeader.title).toBe('Edit expense');
   });
 
   test('a receipt change during a pending read shows the new receipt, not a late old result', async () => {
@@ -424,7 +435,7 @@ describe('Transaction edit', () => {
     const user = userEvent.setup();
     await renderScreen();
     await openEditor(user);
-    await user.type(screen.getByLabelText('Tags'), 'food');
+    await user.type(screen.getByLabelText('Tags, separated by commas'), 'food');
 
     expect(preventRemove()[0]).toBe(true);
     await act(async () => preventRemove()[1]!({ data: { action: { type: 'GO_BACK' } }, repeat }));
@@ -437,7 +448,7 @@ describe('Transaction edit', () => {
     const user = userEvent.setup();
     await renderScreen();
     await openEditor(user);
-    await user.press(bottomCancel());
+    await user.press(headerCancel());
 
     expect(alert).not.toHaveBeenCalled();
     expect(mockHeader.title).toBe('Receipt');
@@ -451,9 +462,9 @@ describe('Transaction edit', () => {
     await user.type(noteInput(), 'draft');
 
     jest.mocked(loadEditableTransaction).mockRejectedValue(new Error('Reload failed'));
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Error: Reload failed')).toBeOnTheScreen();
+    expect(await screen.findByText(/Saved, but could not reload the receipt/)).toBeOnTheScreen();
     expect(noteInput()).toHaveDisplayValue('draft');
     expect(noteInput()).not.toBeEnabled();
     expect(preventRemove()[0]).toBe(false);
@@ -465,7 +476,7 @@ describe('Transaction edit', () => {
     expect(mockHeader.title).toBe('Receipt');
   });
 
-  for (const exit of ['header', 'back', 'bottom'] as const) {
+  for (const exit of ['header', 'back'] as const) {
     test(`after a committed save and a failed read, an exit by ${exit} shows the cached receipt with a refresh alert`, async () => {
       const user = userEvent.setup();
       jest.mocked(saveTransactionEdit).mockResolvedValue(undefined);
@@ -473,12 +484,11 @@ describe('Transaction edit', () => {
       await openEditor(user);
       await user.type(noteInput(), 'saved note');
       jest.mocked(loadEditableTransaction).mockRejectedValue(new Error('Reload failed'));
-      await user.press(screen.getByRole('button', { name: 'Save changes' }));
-      await screen.findByText('Error: Reload failed');
+      await user.press(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/Saved, but could not reload the receipt/);
 
       if (exit === 'header') await user.press(headerCancel());
-      else if (exit === 'back') await pressHardwareBack();
-      else await user.press(bottomCancel());
+      else await pressHardwareBack();
 
       expect(alert).not.toHaveBeenCalled();
       expect(mockHeader.title).toBe('Receipt');
@@ -504,7 +514,7 @@ describe('Transaction edit', () => {
     await user.type(noteInput(), 'draft');
     const save = Promise.withResolvers<void>();
     jest.mocked(saveTransactionEdit).mockReturnValue(save.promise);
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
     expect(preventRemove()[0]).toBe(true);
     await pressHardwareBack();
@@ -520,7 +530,7 @@ describe('Transaction edit', () => {
     const reload = Promise.withResolvers<EditableTransaction | null>();
     jest.mocked(saveTransactionEdit).mockResolvedValue(undefined);
     jest.mocked(loadEditableTransaction).mockReturnValue(reload.promise);
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
     await pressHardwareBack();
     expect(alert).not.toHaveBeenCalled();
 
@@ -534,22 +544,23 @@ describe('Transaction edit', () => {
     jest.mocked(saveTransactionEdit).mockResolvedValue(undefined);
     await renderScreen();
     await openEditor(user);
+    await user.press(screen.getByRole('button', { name: 'Line items' }));
     await user.press(screen.getByRole('button', { name: 'Add line item' }));
     await user.type(screen.getByLabelText('Line item 1 name'), 'Discount');
     await user.type(screen.getByLabelText('Line item 1 amount'), 'bad');
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     expect(saveTransactionEdit).not.toHaveBeenCalled();
-    expect(mockHeader.title).toBe('Edit transaction');
+    expect(mockHeader.title).toBe('Edit expense');
     await user.clear(screen.getByLabelText('Line item 1 amount'));
     await user.type(screen.getByLabelText('Line item 1 amount'), '-1.25');
     await user.type(screen.getByLabelText('Line item 1 quantity'), '2');
     await user.press(screen.getByRole('button', { name: 'Add line item' }));
     await user.type(screen.getByLabelText('Line item 2 name'), 'Free');
     await user.type(screen.getByLabelText('Line item 2 amount'), '0');
-    await user.type(screen.getByLabelText('Tags'), 'food, weekly');
+    await user.type(screen.getByLabelText('Tags, separated by commas'), 'food, weekly');
     await fireEvent(screen.getByLabelText('Exclude from reports'), 'valueChange', true);
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
     const saved = jest.mocked(saveTransactionEdit).mock.calls[0];
     expect(saved[0]).toEqual(transaction);
@@ -574,14 +585,14 @@ describe('Transaction edit', () => {
     for (const key of ['Clear calculation', '0', 'Done'])
       await user.press(screen.getByRole('button', { name: key }));
     expect(screen.getByText(/positive amount/)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     await user.press(amount());
     for (const key of ['Clear calculation', '1', '2', '.', '5', 'Done'])
       await user.press(screen.getByRole('button', { name: key }));
 
     expect(amount()).toHaveAccessibilityValue({ text: '12.50' });
     expect(preventRemove()[0]).toBe(true);
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
     expect(jest.mocked(saveTransactionEdit).mock.calls[0][5]).toBe(1250);
   });
 
@@ -589,7 +600,9 @@ describe('Transaction edit', () => {
     const user = userEvent.setup();
     const linked = {
       ...transaction,
+      kind: 'LENDING' as const,
       lendingKind: 'LEND' as const,
+      excludeFromReport: 1,
       personId: 7,
       personName: 'Sam',
       reportExclusionLocked: 1,
@@ -620,20 +633,36 @@ describe('Transaction edit', () => {
       params: { id: 7, name: 'Sam' },
     });
     await openEditor(user);
-    expect(screen.getByLabelText('Exclude from reports')).toBeDisabled();
+    expect(screen.queryByLabelText('Exclude from reports')).not.toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Amount' }));
     for (const key of ['Clear calculation', '5', 'Done'])
       await user.press(screen.getByRole('button', { name: key }));
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Overpayment warning');
     expect(saveTransactionEdit).toHaveBeenCalledTimes(1);
-    expect(saveTransactionEdit).toHaveBeenLastCalledWith(linked, '', true, '', [], 500, {
-      confirmOverpayment: false,
-    });
+    expect(saveTransactionEdit).toHaveBeenLastCalledWith(
+      linked,
+      '',
+      true,
+      '',
+      [],
+      500,
+      expect.objectContaining({
+        confirmOverpayment: false,
+      }),
+    );
     await chooseAlert('Save anyway');
-    expect(saveTransactionEdit).toHaveBeenLastCalledWith(linked, '', true, '', [], 500, {
-      confirmOverpayment: true,
-    });
+    expect(saveTransactionEdit).toHaveBeenLastCalledWith(
+      linked,
+      '',
+      true,
+      '',
+      [],
+      500,
+      expect.objectContaining({
+        confirmOverpayment: true,
+      }),
+    );
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 });
@@ -779,7 +808,7 @@ describe('Transfer', () => {
     );
     await user.press(screen.getByRole('button', { name: 'Use 2 January 2024' }));
     jest.mocked(loadTransfer).mockResolvedValue({ ...transfer, amountMinor: 750, note: 'rent' });
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
     expect(saveTransferEdit).toHaveBeenCalledWith(transfer, {
       amountMinor: 750,
@@ -788,6 +817,7 @@ describe('Transfer', () => {
       toAccountId: 1,
       note: 'rent',
       date: Math.floor(Date.UTC(2024, 0, 2) / 86400000),
+      tagText: '',
     });
     expect(await screen.findByText('rent')).toBeOnTheScreen();
     expect(mockHeader.title).toBe('Receipt');
@@ -800,9 +830,9 @@ describe('Transfer', () => {
     await openEditor(user);
     await editTransferAmount(user, '9');
     jest.mocked(loadTransfer).mockRejectedValue(new Error('Reload failed'));
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Reload failed')).toBeOnTheScreen();
+    expect(await screen.findByText(/Saved, but could not reload the receipt/)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Use 2 January 2024' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Amount' })).not.toBeEnabled();
     jest.mocked(loadTransfer).mockResolvedValue({ ...transfer, amountMinor: 900, note: 'nine' });
@@ -829,7 +859,7 @@ describe('Transfer', () => {
     await renderScreen();
     await openEditor(user);
     await screen.findByRole('button', { name: 'Amount' });
-    await user.press(bottomCancel());
+    await user.press(headerCancel());
     expect(alert).not.toHaveBeenCalled();
     expect(mockHeader.title).toBe('Receipt');
 
@@ -859,9 +889,9 @@ describe('Transfer', () => {
     await renderScreen();
     await openEditor(user);
     await editTransferAmount(user, '9');
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Save failed')).toBeOnTheScreen();
+    expect(await screen.findByText('Error: Save failed')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Use 2 January 2024' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Amount' })).toHaveAccessibilityValue({
       text: '9.00',
@@ -918,11 +948,10 @@ describe('Write-off', () => {
     await renderScreen('1', 'write-off');
     await openEditor(user);
     expect(mockHeader.title).toBe('Edit write-off');
-    await user.clear(screen.getByLabelText('Amount'));
-    await user.type(screen.getByLabelText('Amount'), '7');
+    await editTransferAmount(user, '7');
     await user.type(noteInput(), ' in full');
     jest.mocked(loadLendingEntry).mockResolvedValue({ ...writeOff, amountMinor: 700 });
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await user.press(screen.getByRole('button', { name: 'Save' }));
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Overpayment warning');
     expect(saveLendingEntry).toHaveBeenCalledTimes(1);
@@ -930,6 +959,7 @@ describe('Write-off', () => {
 
     const draft = {
       id: 1,
+      original: { ...writeOff, type: 'WRITE_OFF' },
       personId: 7,
       kind: 'WRITE_OFF_LENT',
       currencyCode: 'USD',
@@ -952,15 +982,16 @@ describe('Write-off', () => {
       .mockResolvedValue({ status: 'confirmation_required', warnings: [overpaid] });
     await renderScreen('1', 'write-off');
     await openEditor(user);
-    await user.clear(screen.getByLabelText('Amount'));
-    await user.type(screen.getByLabelText('Amount'), '7');
-    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    await editTransferAmount(user, '7');
+    await user.press(screen.getByRole('button', { name: 'Save' }));
     await chooseAlert('Cancel');
 
     expect(saveLendingEntry).toHaveBeenCalledTimes(1);
     expect(mockHeader.title).toBe('Edit write-off');
-    expect(screen.getByLabelText('Amount')).toHaveDisplayValue('7');
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Amount' })).toHaveAccessibilityValue({
+      text: '7.00',
+    });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   test('Delete asks first, confirms overpaid credit, deletes the write-off and closes', async () => {
@@ -1029,7 +1060,7 @@ test('a cross-Currency receipt derives its rate and edit treats both saved amoun
   });
   jest.mocked(saveTransferEdit).mockResolvedValue(undefined);
   jest.mocked(loadTransfer).mockResolvedValue({ ...saved, amountMinor: 250 });
-  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  await user.press(screen.getByRole('button', { name: 'Save' }));
   expect(saveTransferEdit).toHaveBeenCalledWith(
     saved,
     expect.objectContaining({ amountMinor: 250, receivedAmountMinor: 1000 }),
@@ -1043,13 +1074,13 @@ test('Transfer Account loading retries after failure', async () => {
   jest.mocked(listAccounts).mockRejectedValueOnce(new Error('Accounts unavailable'));
   await renderScreen();
   await openEditor(user);
-  await user.press(await screen.findByRole('button', { name: 'Could not load accounts. Retry' }));
+  await user.press(await screen.findByRole('button', { name: 'Retry accounts' }));
   expect(await screen.findByRole('button', { name: 'Amount' })).toHaveAccessibilityValue({
     text: '5.00',
   });
 });
 
-test('Transfer Account refresh locks Save, keeps the draft on failure and can retry', async () => {
+test('Transfer Account refresh keeps Save and the draft available and can retry', async () => {
   const user = userEvent.setup();
   jest.mocked(loadEditableTransaction).mockResolvedValue(null);
   jest.mocked(loadTransfer).mockResolvedValue(transfer);
@@ -1061,20 +1092,16 @@ test('Transfer Account refresh locks Save, keeps the draft on failure and can re
   const refresh = Promise.withResolvers<Account[]>();
   jest.mocked(listAccounts).mockReturnValueOnce(refresh.promise);
   await act(async () => notifyDataChanged());
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   await act(async () => refresh.reject(new Error('Refresh failed')));
-  expect(
-    await screen.findByRole('button', { name: 'Could not refresh accounts. Retry' }),
-  ).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Retry accounts' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Amount' })).toHaveAccessibilityValue({ text: '9.00' });
   expect(noteInput()).toHaveDisplayValue('Keep draft');
-  await user.press(screen.getByRole('button', { name: 'Could not refresh accounts. Retry' }));
+  await user.press(screen.getByRole('button', { name: 'Retry accounts' }));
   await waitFor(() =>
-    expect(
-      screen.queryByRole('button', { name: 'Could not refresh accounts. Retry' }),
-    ).not.toBeOnTheScreen(),
+    expect(screen.queryByRole('button', { name: 'Retry accounts' })).not.toBeOnTheScreen(),
   );
-  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
 test('opening and closing a rounded rate leaves both saved amounts unchanged', async () => {
@@ -1101,7 +1128,7 @@ test('opening and closing a rounded rate leaves both saved amounts unchanged', a
   expect(screen.getByRole('button', { name: 'Card receives' })).toHaveAccessibilityValue({
     text: '1000000.01',
   });
-  await user.press(bottomCancel());
+  await user.press(headerCancel());
   expect(alert).not.toHaveBeenCalled();
 });
 
@@ -1197,3 +1224,94 @@ test.each([0, 1])(
     });
   },
 );
+
+test('a failed Account picker keeps the Expense draft and the Category picker usable', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listAccounts).mockRejectedValueOnce(new Error('Accounts unavailable'));
+  const category: ManagedCategory = {
+    id: 4,
+    name: 'Travel',
+    type: 'EXPENSE',
+    emoji: null,
+    parentId: null,
+    parentName: null,
+  };
+  jest.mocked(listCategoriesByRecentUse).mockResolvedValue([category]);
+  await renderScreen();
+  await openEditor(user);
+  await user.press(await screen.findByRole('button', { name: 'Travel' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await user.type(noteInput(), 'Trip');
+  await user.press(await screen.findByRole('button', { name: 'Retry accounts' }));
+  expect(
+    await screen.findByRole('button', { name: 'Cash, USD', selected: true }),
+  ).toBeOnTheScreen();
+  expect(noteInput()).toHaveDisplayValue('Trip');
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]).toMatchObject({
+    accountId: 1,
+    categoryId: 4,
+  });
+});
+
+test('a reimbursed split locks the person chip but lets the user reduce the share', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listPeople).mockResolvedValue([{ id: 7, name: 'Rafi' }]);
+  jest.mocked(loadEditableTransaction).mockResolvedValue({
+    ...transaction,
+    shares: [{ personId: 7, name: 'Rafi', amountMinor: 400 }],
+    payments: [{ transactionId: 2, expenseId: 1, personId: 7, date: 20001, amountMinor: 300 }],
+  });
+  await renderScreen();
+  await openEditor(user);
+  await user.press(await screen.findByRole('button', { name: 'Rafi, Locked', selected: true }));
+  expect(alert.mock.calls.at(-1)?.[0]).toBe('Person has linked reimbursements');
+  await fireEvent.changeText(screen.getByLabelText('Share for Rafi'), '2');
+  expect(screen.getByText(/Rafi already paid/)).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]?.shares).toEqual([
+    { personId: 7, amountMinor: 200 },
+  ]);
+});
+
+test('unlinking an excluded reimbursement requires an Income Category', async () => {
+  const user = userEvent.setup();
+  jest.mocked(loadEditableTransaction).mockResolvedValue({
+    ...transaction,
+    id: 2,
+    type: 'INCOME',
+    kind: 'REIMBURSEMENT',
+    categoryId: null,
+    categoryName: null,
+    reimbursement: { expenseId: 1, personId: null },
+  });
+  jest.mocked(reimbursementReceipt).mockResolvedValue({
+    shares: [],
+    payments: [],
+    expense: listRow({ excludeFromReport: 1 }),
+    payer: null,
+  });
+  jest
+    .mocked(listCategoriesByRecentUse)
+    .mockResolvedValue([
+      { id: 5, name: 'Salary', type: 'INCOME', emoji: null, parentId: null, parentName: null },
+    ]);
+  await renderScreen('2');
+  await openEditor(user);
+  expect(mockHeader.title).toBe('Edit reimbursement');
+  const reportSwitch = screen.getByLabelText('Exclude from reports');
+  expect(reportSwitch).toBeDisabled();
+  expect(reportSwitch.props.value).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Remove link (convert to Income)' }));
+  expect(mockHeader.title).toBe('Edit income');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await user.press(await screen.findByRole('button', { name: 'Salary' }));
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]).toMatchObject({
+    categoryId: 5,
+    reimbursement: null,
+  });
+});

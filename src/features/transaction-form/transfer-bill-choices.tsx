@@ -4,7 +4,7 @@ import { epochDay } from '@/lib/database';
 import { formatBalance } from '@/lib/transaction-format';
 import { Skeleton } from '@/components/loading';
 import { FormButton } from '@/components/form-controls';
-import { ChoicesSection } from './view.tsx';
+import { ChoicesSection } from './choices-section.tsx';
 import { cardBillsQuery } from './queries.ts';
 
 export function TransferBillChoices({

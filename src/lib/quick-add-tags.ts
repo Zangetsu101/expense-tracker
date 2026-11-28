@@ -1,6 +1,7 @@
 import { notifyDataChanged } from './data-changes.ts';
 import { database, epochDay } from './database';
-import type { SplitShare } from './reimbursements.ts';
+import { validateReimbursement, type SplitShare } from './reimbursements.ts';
+import { insertLineItems, validateLineItems, type LineItem } from './line-items.ts';
 import { addTransactionTags, parseQuickAddTags } from './tag-store';
 import { insertTransaction } from './ledger-store.ts';
 export { MAX_QUICK_ADD_TAGS, parseQuickAddTags } from './tag-store';
@@ -12,6 +13,8 @@ type QuickAddInput = {
   categoryId: number | null;
   shares?: SplitShare[];
   reimbursement?: { expenseId: number; personId: number | null };
+  lineItems?: Omit<LineItem, 'id'>[];
+  excludeFromReport?: boolean;
   date: Date;
   note: string | null;
 };
@@ -23,32 +26,16 @@ export async function addQuickTransaction(input: QuickAddInput, tagText: string)
   if (date > epochDay(new Date()) || !Number.isFinite(input.date.getTime()))
     throw new Error('Choose today or a past date.');
   const tags = tagText.trim() ? parseQuickAddTags(tagText) : [];
+  const items = input.reimbursement ? [] : (input.lineItems ?? []);
+  validateLineItems(items);
   const db = await database();
   let id = 0;
   await db.withExclusiveTransactionAsync(async (tx) => {
     if (input.shares?.length && input.type !== 'EXPENSE')
       throw new Error('Only an expense can be split.');
     if (input.reimbursement) {
-      const { expenseId, personId } = input.reimbursement;
-      const expense = await tx.getFirstAsync<{ date: number }>(
-        `SELECT e.date FROM transactions e
-         JOIN legs original ON original.transactionId = e.id AND original.accountId IS NOT NULL
-         JOIN accounts destination ON destination.id = ?
-         WHERE e.id = ? AND e.kind = 'EXPENSE' AND original.currencyCode = destination.currencyCode`,
-        [input.accountId, expenseId],
-      );
-      if (input.type !== 'INCOME' || !expense)
-        throw new Error('Choose an expense in the same currency as the destination account.');
-      if (date < expense.date)
-        throw new Error('Choose a reimbursement date on or after the expense.');
-      if (
-        personId !== null &&
-        !(await tx.getFirstAsync(
-          'SELECT 1 FROM split_shares WHERE expenseId = ? AND personId = ?',
-          [expenseId, personId],
-        ))
-      )
-        throw new Error('Choose a person from the expense split.');
+      if (input.type !== 'INCOME') throw new Error('Only incoming money can reimburse an expense.');
+      await validateReimbursement(tx, input.accountId, date, input.reimbursement);
     }
     const common = { date, note: input.note, accountId: input.accountId };
     id = await insertTransaction(
@@ -58,7 +45,7 @@ export async function addQuickTransaction(input: QuickAddInput, tagText: string)
             ...common,
             kind: 'REIMBURSEMENT',
             amountMinor: input.amountMinor,
-            excludeFromReport: false,
+            excludeFromReport: input.excludeFromReport ?? false,
             ...input.reimbursement,
           }
         : {
@@ -66,7 +53,7 @@ export async function addQuickTransaction(input: QuickAddInput, tagText: string)
             kind: input.type,
             amountMinor: input.amountMinor,
             categoryId: input.categoryId,
-            excludeFromReport: false,
+            excludeFromReport: input.excludeFromReport ?? false,
           },
     );
     for (const share of input.shares ?? []) {
@@ -85,6 +72,7 @@ export async function addQuickTransaction(input: QuickAddInput, tagText: string)
       );
     }
     await addTransactionTags(tx, id, tags);
+    await insertLineItems(tx, id, items);
   });
   notifyDataChanged({ id, date, accountIds: [input.accountId] });
 }
