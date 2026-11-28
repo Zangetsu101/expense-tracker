@@ -131,13 +131,34 @@ test('editing changes the amount of both an Expense and a lending Transaction', 
     note: 'typo',
   });
   const original = await loadEditableTransaction(10);
-  await assert.rejects(saveTransactionEdit(original, 'typo', false, '', [], 0), /positive amount/);
-  await saveTransactionEdit(original, 'fixed', false, '', [], 1250);
+  await assert.rejects(
+    saveTransactionEdit(original, {
+      note: 'typo',
+      excludeFromReport: false,
+      tagText: '',
+      lineItems: [],
+      amountMinor: 0,
+    }),
+    /positive amount/,
+  );
+  await saveTransactionEdit(original, {
+    note: 'fixed',
+    excludeFromReport: false,
+    tagText: '',
+    lineItems: [],
+    amountMinor: 1250,
+  });
   const edited = await loadEditableTransaction(10);
   assert.equal(edited.amountMinor, 1250);
   assert.equal(edited.note, 'fixed');
   await assert.rejects(
-    saveTransactionEdit(original, 'stale', false, '', [], 900),
+    saveTransactionEdit(original, {
+      note: 'stale',
+      excludeFromReport: false,
+      tagText: '',
+      lineItems: [],
+      amountMinor: 900,
+    }),
     /changed or removed/,
   );
 
@@ -151,14 +172,23 @@ test('editing changes the amount of both an Expense and a lending Transaction', 
   });
   const transactionId = (await lending.listLendingEntries(person.id))[0].transactionId;
   const linked = await loadEditableTransaction(transactionId);
-  await saveTransactionEdit(linked, '', false, '', [], 600);
+  await saveTransactionEdit(linked, {
+    note: '',
+    excludeFromReport: false,
+    tagText: '',
+    lineItems: [],
+    amountMinor: 600,
+  });
   const updated = await loadEditableTransaction(transactionId);
   assert.equal(updated.amountMinor, 600);
   assert.equal(updated.excludeFromReport, 1);
   assert.equal((await lending.listLendingEntries(person.id))[0].amountMinor, 600);
 
   await assert.rejects(
-    saveTransactionEdit({ ...updated, lendingKind: null, personId: null }, '', true, '', [], 700),
+    saveTransactionEdit(
+      { ...updated, lendingKind: null, personId: null },
+      { note: '', excludeFromReport: true, tagText: '', lineItems: [], amountMinor: 700 },
+    ),
     /changed or removed/,
   );
 });

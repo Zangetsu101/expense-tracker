@@ -142,15 +142,19 @@ export type ShareProgress = {
   leftMinor: number;
 };
 
+function readShares(db: Awaited<ReturnType<typeof database>>, expenseId: number) {
+  return db.getAllAsync<ShareProgress>(
+    `SELECT s.personId, s.amountMinor, s.paidMinor, s.leftMinor, p.name
+     FROM split_share_progress s
+     JOIN people p ON p.id = s.personId WHERE s.expenseId = ? ORDER BY p.name, p.id`,
+    [expenseId],
+  );
+}
+
 export async function expenseReimbursements(expenseId: number) {
   const db = await database();
   const [shares, payments] = await Promise.all([
-    db.getAllAsync<ShareProgress>(
-      `SELECT s.personId, s.amountMinor, s.paidMinor, s.leftMinor, p.name
-       FROM split_share_progress s
-       JOIN people p ON p.id = s.personId WHERE s.expenseId = ? ORDER BY p.name, p.id`,
-      [expenseId],
-    ),
+    readShares(db, expenseId),
     db.getAllAsync<ActivityRecord>(`${listRead} WHERE r.expenseId = ? ${listOrder}`, [expenseId]),
   ]);
   return { shares, payments: payments.map(activityRow) };
@@ -161,9 +165,8 @@ export async function reimbursementReceipt(id: number, type: 'EXPENSE' | 'INCOME
     const { shares, payments } = await expenseReimbursements(id);
     return { shares, payments, expense: null, payer: null };
   }
-  const linked = await (
-    await database()
-  ).getFirstAsync<ActivityRecord & { payer: string | null }>(
+  const db = await database();
+  const linked = await db.getFirstAsync<ActivityRecord & { payer: string | null }>(
     `${readRows(`${fullCategoryPath}, personWhoPaid.name AS payer, `)}
     JOIN reimbursements payment ON payment.expenseId = t.id
     LEFT JOIN people personWhoPaid ON personWhoPaid.id = payment.personId
@@ -172,7 +175,8 @@ export async function reimbursementReceipt(id: number, type: 'EXPENSE' | 'INCOME
   );
   if (!linked) return { shares: [], payments: [], expense: null, payer: null };
   const { payer, ...expense } = linked;
-  return { shares: [], payments: [], expense: activityRow(expense), payer };
+  const shares = await readShares(db, expense.id);
+  return { shares, payments: [], expense: activityRow(expense), payer };
 }
 
 const periodSettingKey = 'homePeriod';

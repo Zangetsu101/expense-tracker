@@ -1,7 +1,13 @@
 import { notifyDataChanged } from './data-changes.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { database, epochDay } from './database';
-import { addTransactionTags, parseQuickAddTags } from './tag-store';
+import {
+  addTransactionTags,
+  parseChangedTagText,
+  parseQuickAddTags,
+  readTransactionTags,
+  replaceTransactionTags,
+} from './tag-store';
 import { accountTransactions, insertTransaction, updateTransaction } from './ledger-store.ts';
 
 export type EditableTransfer = {
@@ -16,6 +22,7 @@ export type EditableTransfer = {
   toAccountName: string;
   currencyCode: string;
   destinationCurrencyCode: string;
+  tags: { id: number; name: string }[];
   note: string | null;
 };
 
@@ -103,18 +110,27 @@ const transferRead = `SELECT t.id, t.type, t.amountMinor, t.receivedAmountMinor,
 export async function loadTransfer(id: number): Promise<EditableTransfer | null> {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid transaction ID.');
   const db = await database();
-  return db.getFirstAsync<EditableTransfer>(transferRead, [id]);
+  const [row, tags] = await Promise.all([
+    db.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [id]),
+    readTransactionTags(db, id),
+  ]);
+  return row && { ...row, tags };
 }
 
 export async function saveTransferEdit(
   original: EditableTransfer,
-  input: TransferInput & { date: number },
+  input: TransferInput & { date: number; tagText?: string },
 ) {
   validateTransfer(input);
-  if (!Number.isSafeInteger(input.date) || input.date < 0) throw new Error('Choose a valid date.');
+  if (!Number.isSafeInteger(input.date) || input.date < 0 || input.date > epochDay(new Date()))
+    throw new Error('Choose today or a past date.');
+  const { changed: tagsChanged, names: tags } = parseChangedTagText(original.tags, input.tagText);
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const current = await tx.getFirstAsync<EditableTransfer>(transferRead, [original.id]);
+    const [current, currentTags] = await Promise.all([
+      tx.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [original.id]),
+      readTransactionTags(tx, original.id),
+    ]);
     if (
       !current ||
       current.amountMinor !== original.amountMinor ||
@@ -122,7 +138,8 @@ export async function saveTransferEdit(
       current.fromAccountId !== original.fromAccountId ||
       current.toAccountId !== original.toAccountId ||
       current.note !== original.note ||
-      current.receivedAmountMinor !== (original.receivedAmountMinor ?? null)
+      current.receivedAmountMinor !== (original.receivedAmountMinor ?? null) ||
+      JSON.stringify(currentTags) !== JSON.stringify(original.tags)
     )
       throw new Error('Transaction was changed or removed. Reload before saving.');
     const [first, second] = await transferAccounts(tx, input);
@@ -134,6 +151,7 @@ export async function saveTransferEdit(
       note: input.note?.trim() || null,
       ...sides(input, received),
     });
+    if (tagsChanged) await replaceTransactionTags(tx, original.id, tags);
   });
   notifyDataChanged();
 }

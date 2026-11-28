@@ -8,7 +8,7 @@ import { formatBalance } from '@/lib/transaction-format';
 import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { theme } from '@/theme';
-import { categoryEvidenceQuery, type CategoryScope } from './queries.ts';
+import { categoryEvidenceQuery, type CategoryScope } from '@/features/transaction-form/queries.ts';
 
 const c = theme.colors;
 

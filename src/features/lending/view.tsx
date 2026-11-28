@@ -38,15 +38,22 @@ export function directionColor(direction: LendingTotal['direction']) {
   return direction === 'LENT' ? colors.accent : colors.warning;
 }
 
-export function askOverpayment(warnings: LendingTotal[], action: string) {
+export function askOverpayment(
+  warnings: LendingTotal[],
+  action: string,
+  personName?: (id: number) => string | undefined,
+) {
   return new Promise<boolean>((resolve) =>
     Alert.alert(
       'Overpayment warning',
       warnings
-        .map(
-          (w) =>
-            `${w.direction === 'LENT' ? 'Owes you' : 'You owe'} · Overpaid credit ${formatBalance(w.overpaidMinor, w.currencyCode)}`,
-        )
+        .map((warning) => {
+          const direction = warning.direction === 'LENT' ? 'Owes you' : 'You owe';
+          const credit = formatBalance(warning.overpaidMinor, warning.currencyCode);
+          return [personName?.(warning.personId), direction, `Overpaid credit ${credit}`]
+            .filter(Boolean)
+            .join(' · ');
+        })
         .join('\n'),
       [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
@@ -71,10 +78,11 @@ function needsConfirmation(result: WriteResult): result is OverpaidCreditCheck {
 export async function writeWithOverpaidCreditCheck<R extends WriteResult>(
   write: (confirmOverpayment: boolean) => Promise<R>,
   action: string,
+  personName?: (id: number) => string | undefined,
 ): Promise<{ result: R } | undefined> {
   const result = await write(false);
   if (!needsConfirmation(result)) return { result };
-  if (!(await askOverpayment(result.warnings, action))) return undefined;
+  if (!(await askOverpayment(result.warnings, action, personName))) return undefined;
   return { result: await write(true) };
 }
 
