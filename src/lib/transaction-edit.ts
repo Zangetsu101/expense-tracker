@@ -250,6 +250,12 @@ export async function saveTransactionEdit(
       options,
     );
     if (
+      transaction.kind !== 'EXPENSE' &&
+      transaction.kind !== 'INCOME' &&
+      lineItems.some((item) => item.id === undefined)
+    )
+      throw new Error('Remove the new Line Items before saving.');
+    if (
       transaction.kind === 'LENDING' &&
       !options.confirmOverpayment &&
       (transaction.personId !== current.personId ||

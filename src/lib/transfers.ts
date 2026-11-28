@@ -119,10 +119,10 @@ export async function saveTransferEdit(
   const tags = tagsChanged && input.tagText?.trim() ? parseQuickAddTags(input.tagText) : [];
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const current = await tx.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [
-      original.id,
+    const [current, currentTags] = await Promise.all([
+      tx.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [original.id]),
+      readTransactionTags(tx, original.id),
     ]);
-    const currentTags = await readTransactionTags(tx, original.id);
     if (
       !current ||
       current.amountMinor !== original.amountMinor ||

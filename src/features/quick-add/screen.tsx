@@ -183,10 +183,19 @@ function QuickAddForm() {
     mode === 'PERSON' && action === initialAction && personId === routePersonId
       ? params.currency
       : undefined;
-  const accountCurrency = reimbursement?.row.currencyCode ?? currency;
-  const account = accounts.find(
-    (item) => item.id === accountId && (!accountCurrency || item.currencyCode === accountCurrency),
-  );
+  const selectedAccount = accounts.find((item) => item.id === accountId);
+  const splitCurrency =
+    mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
+  const accountCurrency = reimbursement?.row.currencyCode ?? splitCurrency ?? currency;
+  const account =
+    !accountCurrency || selectedAccount?.currencyCode === accountCurrency
+      ? selectedAccount
+      : undefined;
+  let currencyReason: string | undefined;
+  if (reimbursement)
+    currencyReason = `Accounts in ${reimbursement.row.currencyCode} match the linked expense.`;
+  else if (splitCurrency)
+    currencyReason = `Currency stays ${splitCurrency} while this expense is split.`;
   const person = shownPeople.find((item) => item.id === personId);
   const orderedCategoryIds = useRankedCategories(
     categoryRead.data,
@@ -419,11 +428,7 @@ function QuickAddForm() {
                     : undefined
                 }
                 currency={accountCurrency}
-                currencyReason={
-                  reimbursement
-                    ? `Accounts in ${accountCurrency} match the linked expense.`
-                    : undefined
-                }
+                currencyReason={currencyReason}
                 disabled={saving}
                 onPreset={
                   'applyReceivedPreset' in amountActions
@@ -437,8 +442,7 @@ function QuickAddForm() {
                     name={person?.name}
                     personId={personId}
                     people={shownPeople}
-                    query={personSearch}
-                    onQuery={setPersonSearch}
+                    searchDraft={{ value: personSearch, onChange: setPersonSearch }}
                     currency={account?.currencyCode}
                     disabled={saving}
                     writePending={writePending}

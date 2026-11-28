@@ -585,6 +585,9 @@ describe('Transaction edit', () => {
     for (const key of ['Clear calculation', '0', 'Done'])
       await user.press(screen.getByRole('button', { name: key }));
     expect(screen.getByText(/positive amount/)).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('transaction-edit-form')).queryByText(/positive amount/),
+    ).not.toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     await user.press(amount());
     for (const key of ['Clear calculation', '1', '2', '.', '5', 'Done'])
@@ -639,6 +642,7 @@ describe('Transaction edit', () => {
       await user.press(screen.getByRole('button', { name: key }));
     await user.press(screen.getByRole('button', { name: 'Save' }));
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Overpayment warning');
+    expect(alert.mock.calls.at(-1)?.[1]).toContain('Sam');
     expect(saveTransactionEdit).toHaveBeenCalledTimes(1);
     expect(saveTransactionEdit).toHaveBeenLastCalledWith(
       linked,
@@ -1275,6 +1279,17 @@ test('a reimbursed split locks the person chip but lets the user reduce the shar
   ]);
 });
 
+test('adding a split to an Expense filters Accounts to its Currency', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listPeople).mockResolvedValue([{ id: 7, name: 'Rafi' }]);
+  await renderScreen();
+  await openEditor(user);
+  expect(await screen.findByRole('button', { name: 'Card, EUR' })).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Split with people' }));
+  await user.press(await screen.findByRole('button', { name: 'Rafi' }));
+  expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+});
+
 test('unlinking an excluded reimbursement requires an Income Category', async () => {
   const user = userEvent.setup();
   jest.mocked(loadEditableTransaction).mockResolvedValue({
@@ -1302,7 +1317,7 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
   expect(mockHeader.title).toBe('Edit reimbursement');
   const reportSwitch = screen.getByLabelText('Exclude from reports');
   expect(reportSwitch).toBeDisabled();
-  expect(reportSwitch.props.value).toBe(true);
+  expect(screen.getByText('Excluded from reports, like the linked expense.')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: 'Remove link (convert to Income)' }));

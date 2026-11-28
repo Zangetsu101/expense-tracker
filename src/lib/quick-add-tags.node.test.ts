@@ -141,27 +141,24 @@ test('persists the chosen local calendar day and rejects future days', async () 
   await assert.rejects(() => addQuickTransaction({ ...input, date: future }, ''), /past date/);
 });
 
-test('saves report exclusion and signed Line Items with an Expense', async () => {
+test('saves report exclusion and signed Line Items with an Expense', async (t) => {
+  const { subscribeDataChanges } = await import('./data-changes.ts');
+  const { loadEditableTransaction } = await import('./transaction-edit.ts');
+  let saved;
+  t.after(
+    subscribeDataChanges((change) => {
+      saved = change;
+    }),
+  );
   await addQuickTransaction(
     {
-      type: 'EXPENSE',
-      amountMinor: 1000,
-      accountId: 1,
-      categoryId: 1,
-      date: new Date(),
-      note: 'Cafe',
+      ...input,
       excludeFromReport: true,
       lineItems: [{ name: 'Discount', amountMinor: -100, quantity: null }],
     },
     '',
   );
-  const row = sqlite
-    .prepare('SELECT id, excludeFromReport FROM transactions ORDER BY id DESC LIMIT 1')
-    .get();
-  assert.equal(row.excludeFromReport, 1);
-  assert.equal(
-    sqlite.prepare('SELECT amountMinor FROM line_items WHERE transactionId = ?').get(row.id)
-      .amountMinor,
-    -100,
-  );
+  const receipt = await loadEditableTransaction(saved.id);
+  assert.equal(receipt.excludeFromReport, 1);
+  assert.equal(receipt.lineItems[0].amountMinor, -100);
 });

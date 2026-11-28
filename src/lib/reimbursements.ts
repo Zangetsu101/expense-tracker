@@ -6,7 +6,6 @@ export function evenSplitShares(total: number, people: readonly number[]): Split
   const count = people.length + 1;
   const even = Math.floor(total / count);
   const extra = total % count;
-  // People get the leftover minor units first. You keep what remains.
   return people.map((personId, index) => ({ personId, amountMinor: even + Number(index < extra) }));
 }
 

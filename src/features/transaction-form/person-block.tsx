@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { personBalanceSummary } from '@/components/entry-choices';
@@ -12,12 +13,87 @@ import type { ShownPerson } from './split-expense';
 const AnimatedFormButton = Animated.createAnimatedComponent(FormButton);
 const c = theme.colors;
 
+function PersonChip({
+  item,
+  selected,
+  detail,
+  clipping,
+  height,
+  disabled,
+  onSelect,
+}: {
+  item: ShownPerson;
+  selected: boolean;
+  detail: string;
+  clipping: ReturnType<typeof useClippedChips>;
+  height: number;
+  disabled: boolean;
+  onSelect: (person: ShownPerson) => void;
+}) {
+  const isPending = !!item.pending;
+  return (
+    <Animated.View
+      layout={layoutTransition}
+      style={{ maxWidth: '100%' }}
+      onLayout={clipping.onLayout(item.id)}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.name}
+        accessibilityState={{ selected, disabled, busy: isPending }}
+        {...clipping.accessibilityProps(item.id, disabled)}
+        onPress={() => onSelect(item)}
+        style={({ pressed }) => ({
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          height,
+          maxWidth: '100%',
+          borderRadius: 14,
+          backgroundColor: selected ? c.selected : c.surface,
+          opacity: pressableOpacity(
+            { disabled, pressed: pressed || isPending },
+            { disabled: 0.45, pressed: 0.7 },
+          ),
+          gap: 4,
+        })}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: c.text,
+              fontSize: 15,
+              lineHeight: 20,
+              fontWeight: selected ? '700' : '500',
+              flexShrink: 1,
+            }}
+          >
+            {item.name}
+          </Text>
+          {isPending && (
+            <ActivityIndicator size="small" color={selected ? c.onSelected : c.muted} />
+          )}
+        </View>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: selected ? c.onSelected : c.muted,
+            fontSize: 12,
+            lineHeight: 16,
+          }}
+        >
+          {detail}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 export function PersonBlock({
   name,
   personId,
   people,
-  query,
-  onQuery,
+  searchDraft,
   currency,
   disabled,
   writePending = disabled,
@@ -27,14 +103,16 @@ export function PersonBlock({
   name?: string | null;
   personId?: number;
   people?: ShownPerson[];
-  query: string;
-  onQuery: (query: string) => void;
+  searchDraft?: { value: string; onChange: (query: string) => void };
   currency?: string;
   disabled: boolean;
   writePending?: boolean;
   onSelect: (person: ShownPerson) => void;
   onAddPerson?: (name: string) => void;
 }) {
+  const [localSearch, setLocalSearch] = useState('');
+  const query = searchDraft?.value ?? localSearch;
+  const onQuery = searchDraft?.onChange ?? setLocalSearch;
   const search = query.trim().toLocaleLowerCase();
   const { fontScale } = useWindowDimensions();
   const personChipHeight = 20 + 36 * fontScale;
@@ -60,67 +138,6 @@ export function PersonBlock({
             onAddPerson &&
             !!search &&
             !choices.some((item) => item.name.toLocaleLowerCase() === search);
-          const personChip = (item: ShownPerson) => {
-            const selected = item.id === personId;
-            const isPending = !!item.pending;
-            return (
-              <Animated.View
-                key={item.id}
-                layout={layoutTransition}
-                style={{ maxWidth: '100%' }}
-                onLayout={peopleClipping.onLayout(item.id)}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={item.name}
-                  accessibilityState={{ selected, disabled, busy: isPending }}
-                  {...peopleClipping.accessibilityProps(item.id, disabled)}
-                  onPress={() => onSelect(item)}
-                  style={({ pressed }) => ({
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    height: personChipHeight,
-                    maxWidth: '100%',
-                    borderRadius: 14,
-                    backgroundColor: selected ? c.selected : c.surface,
-                    opacity: pressableOpacity(
-                      { disabled, pressed: pressed || isPending },
-                      { disabled: 0.45, pressed: 0.7 },
-                    ),
-                    gap: 4,
-                  })}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        color: c.text,
-                        fontSize: 15,
-                        lineHeight: 20,
-                        fontWeight: selected ? '700' : '500',
-                        flexShrink: 1,
-                      }}
-                    >
-                      {item.name}
-                    </Text>
-                    {isPending && (
-                      <ActivityIndicator size="small" color={selected ? c.onSelected : c.muted} />
-                    )}
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      color: selected ? c.onSelected : c.muted,
-                      fontSize: 12,
-                      lineHeight: 16,
-                    }}
-                  >
-                    {personBalanceSummary(readyPeople.totals, item.id, currency ?? '')}
-                  </Text>
-                </Pressable>
-              </Animated.View>
-            );
-          };
           return (
             <View style={{ gap: 10 }}>
               <Animated.View
@@ -133,7 +150,18 @@ export function PersonBlock({
                   gap: 8,
                 }}
               >
-                {matches.map(personChip)}
+                {matches.map((item) => (
+                  <PersonChip
+                    key={item.id}
+                    item={item}
+                    selected={item.id === personId}
+                    detail={personBalanceSummary(readyPeople.totals, item.id, currency ?? '')}
+                    clipping={peopleClipping}
+                    height={personChipHeight}
+                    disabled={disabled}
+                    onSelect={onSelect}
+                  />
+                ))}
               </Animated.View>
               {!matches.length && (
                 <Text style={{ color: c.muted }}>

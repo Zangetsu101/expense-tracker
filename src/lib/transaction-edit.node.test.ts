@@ -376,6 +376,14 @@ test('an amount edit of a split expense updates its leg in place', async () => {
 test('links Income to an Expense and requires a Category when removing the link', async () => {
   sqlite.exec("INSERT INTO categories (id, name, type) VALUES (20, 'Salary', 'INCOME')");
   addTransaction(sqlite, {
+    id: 21,
+    type: 'EXPENSE',
+    amountMinor: 500,
+    date: 20000,
+    accountId: 1,
+    categoryId: 1,
+  });
+  addTransaction(sqlite, {
     id: 20,
     type: 'INCOME',
     amountMinor: 100,
@@ -386,7 +394,7 @@ test('links Income to an Expense and requires a Category when removing the link'
   try {
     const income = await loadEditableTransaction(20);
     await saveTransactionEdit(income, '', false, '', [], 100, {
-      reimbursement: { expenseId: 1, personId: null },
+      reimbursement: { expenseId: 21, personId: null },
     });
     const reimbursement = await loadEditableTransaction(20);
     assert.equal(reimbursement.kind, 'REIMBURSEMENT');
@@ -403,7 +411,9 @@ test('links Income to an Expense and requires a Category when removing the link'
     assert.equal(unlinked.kind, 'INCOME');
     assert.equal(unlinked.categoryId, 20);
   } finally {
-    sqlite.exec('DELETE FROM transactions WHERE id = 20');
+    sqlite.exec(
+      'DELETE FROM transactions WHERE id IN (20, 21); DELETE FROM categories WHERE id = 20',
+    );
   }
 });
 

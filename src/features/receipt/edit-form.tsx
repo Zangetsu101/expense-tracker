@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, type TransitionStartFunction } from 'react';
 import { Stack } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
@@ -120,7 +120,8 @@ export function EditForm({
   onCancel,
   onDelete,
   onDirtyChange,
-  onSavingChange,
+  saving,
+  startSaving,
   onSaved,
 }: {
   receipt: Receipt;
@@ -128,7 +129,8 @@ export function EditForm({
   onCancel: () => void;
   onDelete: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  onSavingChange: (saving: boolean) => void;
+  saving: boolean;
+  startSaving: TransitionStartFunction;
   onSaved: () => Promise<void>;
 }) {
   const writeOff = receipt.type === 'WRITE_OFF' ? receipt : undefined;
@@ -144,17 +146,14 @@ export function EditForm({
   const [tags, setTags] = useState(initial.tags ?? '');
   const [categoryId, setCategoryId] = useState(initial.categoryId);
   const [person, setPerson] = useState<Person | undefined>(initial.person);
-  const [personSearch, setPersonSearch] = useState('');
   const [action, setAction] = useState(initial.action);
   const [split, setSplit] = useState(initial.split);
   const [expense, setExpense] = useState(initial.expense);
   const [payer, setPayer] = useState(initial.payer);
   const [excluded, setExcluded] = useState(initial.excluded);
   const [items, setItems] = useState(initial.items);
-  const [saving, setSaving] = useState(false);
   const [committed, setCommitted] = useState(false);
   const [error, setError] = useState('');
-  const inFlight = useRef(false);
   const canLink = posted?.kind === 'INCOME' || posted?.kind === 'REIMBURSEMENT';
   let kind: keyof typeof kindNames = writeOff ? 'WRITE_OFF' : 'TRANSFER';
   if (canLink) kind = expense ? 'REIMBURSEMENT' : 'INCOME';
@@ -166,10 +165,11 @@ export function EditForm({
   );
   const latestDate = earliestPayment === undefined ? undefined : dateFromEpochDay(earliestPayment);
   const earliestDate = expense ? dateFromEpochDay(expense.row.date) : undefined;
-  const splitCurrency =
-    posted?.kind === 'EXPENSE' && (posted.shares.length || posted.payments.length)
-      ? posted.currencyCode
-      : undefined;
+  let splitCurrency: string | undefined;
+  if (posted?.kind === 'EXPENSE') {
+    if (posted.shares.length || posted.payments.length) splitCurrency = posted.currencyCode;
+    else if (split.people.length) splitCurrency = source?.currencyCode;
+  }
   const currency = expense?.row.currencyCode ?? splitCurrency;
   let currencyReason: string | undefined;
   if (expense) currencyReason = `Accounts in ${expense.row.currencyCode} match the linked expense.`;
@@ -213,12 +213,17 @@ export function EditForm({
   }, []);
   const needsIncomeCategory =
     kind === 'INCOME' && (posted?.kind === 'REIMBURSEMENT' || initial.categoryId !== undefined);
-  const supportsItems = kind === 'EXPENSE' || kind === 'INCOME' || initial.items.length > 0;
+  const canAddItems = kind === 'EXPENSE' || kind === 'INCOME';
+  const supportsItems = canAddItems || initial.items.length > 0;
   let lineItems: ReturnType<typeof parseItems> = [];
   let validationError = '';
   try {
     if (tags !== initial.tags && tags.trim()) parseQuickAddTags(tags);
-    if (supportsItems) lineItems = parseItems(items);
+    if (supportsItems) {
+      if (!canAddItems && items.some(({ id }) => id === undefined))
+        throw new Error('Remove the new Line Items before saving.');
+      lineItems = parseItems(items);
+    }
   } catch (cause) {
     validationError = cause instanceof Error ? cause.message : String(cause);
   }
@@ -245,71 +250,67 @@ export function EditForm({
     else setPayer(owing.length === 1 ? owing[0].personId : undefined);
   }
 
-  async function save() {
-    if (inFlight.current || deleting || (!committed && (!valid || !amount))) return;
-    inFlight.current = true;
-    setSaving(true);
-    onSavingChange(true);
+  function save() {
+    if (saving || deleting || (!committed && (!valid || !amount))) return;
     setError('');
-    try {
-      if (!committed && amount) {
-        if (transfer && source && destination) {
-          await saveTransferEdit(transfer, {
-            amountMinor: amount,
-            receivedAmountMinor: received,
-            fromAccountId: source.id,
-            toAccountId: destination.id,
-            date: day,
-            note,
-            tagText: tags,
-          });
-        } else if (writeOff) {
-          const saved = await writeWithOverpaidCreditCheck(
-            (confirmOverpayment) =>
-              saveLendingEntry({
-                id: writeOff.id,
-                original: writeOff,
-                personId: writeOff.personId,
-                kind: writeOff.kind,
-                currencyCode: writeOff.currencyCode,
-                amountMinor: amount,
-                date: day,
-                note,
-                confirmOverpayment,
-              }),
-            'Write off anyway',
-          );
-          if (!saved) return;
-        } else if (posted && source) {
-          const saved = await writeWithOverpaidCreditCheck(
-            (confirmOverpayment) =>
-              saveTransactionEdit(posted, note, excluded, tags, lineItems, amount, {
-                accountId: source.id,
-                date: day,
-                categoryId: categoryId ?? null,
-                ...(posted.kind === 'EXPENSE' && { shares: splitDraftShares(split) }),
-                ...(canLink && {
-                  reimbursement: expense
-                    ? { expenseId: expense.row.id, personId: payer ?? null }
-                    : null,
+    startSaving(async () => {
+      try {
+        if (!committed && amount) {
+          if (transfer && source && destination) {
+            await saveTransferEdit(transfer, {
+              amountMinor: amount,
+              receivedAmountMinor: received,
+              fromAccountId: source.id,
+              toAccountId: destination.id,
+              date: day,
+              note,
+              tagText: tags,
+            });
+          } else if (writeOff) {
+            const saved = await writeWithOverpaidCreditCheck(
+              (confirmOverpayment) =>
+                saveLendingEntry({
+                  id: writeOff.id,
+                  original: writeOff,
+                  personId: writeOff.personId,
+                  kind: writeOff.kind,
+                  currencyCode: writeOff.currencyCode,
+                  amountMinor: amount,
+                  date: day,
+                  note,
+                  confirmOverpayment,
                 }),
-                ...(posted.kind === 'LENDING' && { personId: person?.id, action }),
-                confirmOverpayment,
-              }),
-            'Save anyway',
-          );
-          if (!saved) return;
+              'Write off anyway',
+            );
+            if (!saved) return;
+          } else if (posted && source) {
+            const saved = await writeWithOverpaidCreditCheck(
+              (confirmOverpayment) =>
+                saveTransactionEdit(posted, note, excluded, tags, lineItems, amount, {
+                  accountId: source.id,
+                  date: day,
+                  categoryId: categoryId ?? null,
+                  ...(posted.kind === 'EXPENSE' && { shares: splitDraftShares(split) }),
+                  ...(canLink && {
+                    reimbursement: expense
+                      ? { expenseId: expense.row.id, personId: payer ?? null }
+                      : null,
+                  }),
+                  ...(posted.kind === 'LENDING' && { personId: person?.id, action }),
+                  confirmOverpayment,
+                }),
+              'Save anyway',
+              (id) => (id === person?.id ? person.name : (posted.personName ?? undefined)),
+            );
+            if (!saved) return;
+          }
+          setCommitted(true);
         }
-        setCommitted(true);
+        await onSaved();
+      } catch (cause) {
+        setError(String(cause));
       }
-      await onSaved();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      inFlight.current = false;
-      setSaving(false);
-      onSavingChange(false);
-    }
+    });
   }
 
   const banner = committed
@@ -340,11 +341,12 @@ export function EditForm({
       initialReceived={initial.received}
       initialAmount={formatLineItemAmount(receipt.amountMinor)}
       initiallyOpen={false}
+      inlineValidation={false}
       currency={source?.currencyCode ?? receipt.currencyCode}
       disabled={locked}
       onChange={transfer ? transferAmounts : setAmount}
     >
-      {({ input, keypad, dismiss, editing, ...actions }) => (
+      {({ input, keypad, dismiss, editing, validationError: amountError, ...actions }) => (
         <View style={{ flex: 1, backgroundColor: c.background }}>
           <Stack.Screen
             options={{
@@ -361,23 +363,23 @@ export function EditForm({
                   label={committed ? 'Retry' : 'Save'}
                   disabled={saving || deleting || (!committed && (!valid || editing))}
                   onPress={() => {
-                    if (committed || !editing) void save();
+                    if (committed || !editing) save();
                   }}
                 />
               ),
             }}
           />
-          {!!banner && (
+          {!!(banner || amountError) && (
             <View style={{ gap: 8, padding: 16, backgroundColor: c.surface }}>
               <Text selectable accessibilityRole="alert" style={{ color: c.warning }}>
-                {banner}
+                {banner || amountError}
               </Text>
               {committed && (
                 <FormButton
                   label="Retry receipt"
                   variant="secondary"
                   disabled={saving}
-                  onPress={() => void save()}
+                  onPress={() => save()}
                 />
               )}
             </View>
@@ -443,8 +445,6 @@ export function EditForm({
                   <PersonBlock
                     name={person?.name}
                     personId={person?.id}
-                    query={personSearch}
-                    onQuery={setPersonSearch}
                     currency={source?.currencyCode}
                     disabled={locked}
                     onSelect={setPerson}
@@ -511,6 +511,7 @@ export function EditForm({
                   setItems={setItems}
                   disabled={locked}
                   initiallyOpen={initial.items.length > 0}
+                  canAdd={canAddItems}
                 />
               )}
               {(kind === 'EXPENSE' || kind === 'INCOME' || kind === 'REIMBURSEMENT') && (

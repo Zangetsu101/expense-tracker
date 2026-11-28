@@ -70,13 +70,8 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   const [dirty, setDirty] = useState(false);
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  const [saving, setSaving] = useState(false);
+  const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
-  const savingRef = useRef(false);
-  const onSavingChange = useCallback((value: boolean) => {
-    savingRef.current = value;
-    setSaving(value);
-  }, []);
   const exitEditing = useCallback(() => {
     setSnapshot(undefined);
     setDirty(false);
@@ -85,7 +80,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   const pendingNavigation = useRef<(() => void) | null>(null);
   const confirmDiscard = useCallback(
     (discard: () => void) => {
-      if (savingRef.current || deleting || confirming.current) return;
+      if (saving || deleting || confirming.current) return;
       if (!dirty) {
         setDirty(false);
         discard();
@@ -121,7 +116,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
         },
       );
     },
-    [dirty, deleting],
+    [dirty, deleting, saving],
   );
   usePreventRemove(editing && !closing && (dirty || saving || deleting), ({ repeat }) => {
     confirmDiscard(() => {
@@ -153,7 +148,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
     });
   }
   function confirmDelete() {
-    if (savingRef.current || deleting) return;
+    if (saving || deleting) return;
     Alert.alert(
       writeOff ? 'Delete write-off?' : 'Delete transaction?',
       writeOff
@@ -204,7 +199,8 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
           receipt={snapshot}
           deleting={deleting || closing}
           onDirtyChange={setDirty}
-          onSavingChange={onSavingChange}
+          saving={saving}
+          startSaving={startSaving}
           onCancel={() => confirmDiscard(exitEditing)}
           onDelete={confirmDelete}
           onSaved={onSaved}

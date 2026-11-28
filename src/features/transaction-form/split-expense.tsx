@@ -75,6 +75,47 @@ function ShareField({
   );
 }
 
+function ShareRow({
+  person,
+  amount,
+  pending,
+  disabled,
+  onChange,
+}: {
+  person: Person;
+  amount: number;
+  pending: boolean;
+  disabled: boolean;
+  onChange: (amount: number) => void;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderColor: c.line,
+      }}
+    >
+      <View
+        style={{
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          opacity: pending ? 0.7 : 1,
+        }}
+      >
+        <Text style={{ color: c.text, flexShrink: 1 }}>{person.name}</Text>
+        {pending && <ActivityIndicator size="small" color={c.muted} />}
+      </View>
+      <ShareField name={person.name} amount={amount} disabled={disabled} onChange={onChange} />
+    </View>
+  );
+}
+
 export function SplitExpense({
   draft,
   amount,
@@ -200,51 +241,21 @@ export function SplitExpense({
                 }}
               />
               <View style={{ backgroundColor: c.surface, paddingHorizontal: 14, borderRadius: 14 }}>
-                {shares.map((share, index) => {
-                  const person = draft.people[index];
-                  const isPending = person.id === pendingId;
-                  return (
-                    <View
-                      key={person.name.toLocaleLowerCase()}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        paddingVertical: 8,
-                        borderBottomWidth: 1,
-                        borderColor: c.line,
-                      }}
-                    >
-                      <View
-                        style={{
-                          flex: 1,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                          opacity: isPending ? 0.7 : 1,
-                        }}
-                      >
-                        <Text style={{ color: c.text, flexShrink: 1 }}>{person.name}</Text>
-                        {isPending && <ActivityIndicator size="small" color={c.muted} />}
-                      </View>
-                      <ShareField
-                        name={person.name}
-                        amount={share.amountMinor}
-                        disabled={disabled}
-                        onChange={(minor) =>
-                          onChange((current) =>
-                            current.people.some((item) => item.id === share.personId)
-                              ? {
-                                  ...current,
-                                  amounts: { ...current.amounts, [share.personId]: minor },
-                                }
-                              : current,
-                          )
-                        }
-                      />
-                    </View>
-                  );
-                })}
+                {shares.map((share, index) => (
+                  <ShareRow
+                    key={share.personId}
+                    person={draft.people[index]}
+                    amount={share.amountMinor}
+                    pending={share.personId === pendingId}
+                    disabled={disabled}
+                    onChange={(minor) =>
+                      onChange((current) => ({
+                        ...current,
+                        amounts: { ...current.amounts, [share.personId]: minor },
+                      }))
+                    }
+                  />
+                ))}
                 <View
                   style={{
                     flexDirection: 'row',

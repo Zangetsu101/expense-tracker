@@ -140,13 +140,14 @@ export async function listPeopleWithLendingTotals(): Promise<PersonWithTotals[]>
 }
 
 export async function lendingEditWarnings(db: DB, edit: Lending) {
-  const rows = await entries(db);
+  const [rows, account] = await Promise.all([
+    entries(db),
+    db.getFirstAsync<{ currencyCode: string }>('SELECT currencyCode FROM accounts WHERE id=?', [
+      edit.accountId,
+    ]),
+  ]);
   const original = rows.find((entry) => entry.id === edit.id);
   if (!original) throw new Error('Entry not found.');
-  const account = await db.getFirstAsync<{ currencyCode: string }>(
-    'SELECT currencyCode FROM accounts WHERE id=?',
-    [edit.accountId],
-  );
   if (!account) throw new Error('Account not found.');
   const next = {
     ...original,
