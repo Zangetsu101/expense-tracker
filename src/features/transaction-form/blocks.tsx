@@ -23,106 +23,120 @@ export function Hint({ children }: { children: ReactNode }) {
   return <Text style={{ color: c.muted }}>{children}</Text>;
 }
 
-type AccountSelection = {
-  label: string;
-  id?: number;
-  onSelect: (account: Account) => void;
-};
+export function AccountsSection({
+  pending,
+  children,
+}: {
+  pending?: ReactNode;
+  children: (accounts: Account[]) => ReactNode;
+}) {
+  return (
+    <ChoicesSection
+      options={accountsQuery()}
+      label="accounts"
+      pending={pending ?? <AccountChoicesSkeleton />}
+    >
+      {children}
+    </ChoicesSection>
+  );
+}
 
-export function AccountBlock({
-  account,
-  destination,
+export function AccountField({
+  accounts,
+  selectedId,
+  label,
   incoming,
   currency,
   currencyReason,
   disabled,
-  onPreset,
+  onSelect,
 }: {
-  account: AccountSelection;
-  destination?: AccountSelection;
+  accounts: Account[];
+  selectedId?: number;
+  label: string;
   incoming: boolean;
   currency?: string;
   currencyReason?: string;
   disabled: boolean;
+  onSelect: (account: Account) => void;
+}) {
+  const eligible = currency ? accounts.filter((item) => item.currencyCode === currency) : accounts;
+  return (
+    <View
+      accessibilityLabel={incoming ? 'Destination account' : 'Source account'}
+      style={{ gap: 10 }}
+    >
+      <Label>{label}</Label>
+      <AccountChoices
+        accounts={eligible}
+        selectedId={selectedId}
+        disabled={disabled}
+        onSelect={(id) => {
+          const selected = eligible.find((item) => item.id === id);
+          if (selected) onSelect(selected);
+        }}
+      />
+      {!eligible.length && (
+        <Hint>
+          {currency
+            ? `Create a ${currency} account in Accounts.`
+            : 'Create an account in the Accounts tab before adding a transaction.'}
+        </Hint>
+      )}
+      {!!currencyReason && <Hint>{currencyReason}</Hint>}
+    </View>
+  );
+}
+
+export function TransferDestinationField({
+  accounts,
+  sourceId,
+  selectedId,
+  label,
+  disabled,
+  onSelect,
+  onPreset,
+}: {
+  accounts: Account[];
+  sourceId?: number;
+  selectedId?: number;
+  label: string;
+  disabled: boolean;
+  onSelect: (account: Account) => void;
   onPreset?: (amount: number) => void;
 }) {
+  const destinations = accounts.filter((item) => item.id !== sourceId);
+  return (
+    <View accessibilityLabel="Transfer destination" style={{ gap: 10 }}>
+      <Label>{label}</Label>
+      <AccountChoices
+        accounts={destinations}
+        selectedId={selectedId}
+        disabled={disabled}
+        onSelect={(id) => {
+          const selected = destinations.find((item) => item.id === id);
+          if (selected) onSelect(selected);
+        }}
+      />
+      {onPreset && (
+        <TransferBillChoices
+          destination={destinations.find((item) => item.id === selectedId)}
+          disabled={disabled}
+          onPreset={onPreset}
+        />
+      )}
+      {!destinations.length && (
+        <Hint>No other account. Create one in Accounts or choose a different source.</Hint>
+      )}
+    </View>
+  );
+}
+
+export function AccountFieldSkeleton({ label }: { label: string }) {
   return (
     <View style={{ gap: 10 }}>
-      <Label>{account.label}</Label>
-      <ChoicesSection
-        options={accountsQuery()}
-        label="accounts"
-        pending={
-          <>
-            <AccountChoicesSkeleton />
-            {destination && (
-              <>
-                <Label>{destination.label}</Label>
-                <AccountChoicesSkeleton />
-              </>
-            )}
-          </>
-        }
-      >
-        {(accounts) => {
-          const eligible = currency
-            ? accounts.filter((item) => item.currencyCode === currency)
-            : accounts;
-          const destinations = accounts.filter((item) => item.id !== account.id);
-          return (
-            <>
-              <View
-                accessibilityLabel={incoming ? 'Destination account' : 'Source account'}
-                style={{ gap: 10 }}
-              >
-                <AccountChoices
-                  accounts={eligible}
-                  selectedId={account.id}
-                  disabled={disabled}
-                  onSelect={(id) => {
-                    const selected = eligible.find((item) => item.id === id);
-                    if (selected) account.onSelect(selected);
-                  }}
-                />
-                {!eligible.length && (
-                  <Hint>
-                    {currency
-                      ? `Create a ${currency} account in Accounts.`
-                      : 'Create an account in the Accounts tab before adding a transaction.'}
-                  </Hint>
-                )}
-              </View>
-              {destination && (
-                <View accessibilityLabel="Transfer destination" style={{ gap: 10 }}>
-                  <Label>{destination.label}</Label>
-                  <AccountChoices
-                    accounts={destinations}
-                    selectedId={destination.id}
-                    disabled={disabled}
-                    onSelect={(id) => {
-                      const selected = destinations.find((item) => item.id === id);
-                      if (selected) destination.onSelect(selected);
-                    }}
-                  />
-                  {onPreset && (
-                    <TransferBillChoices
-                      destination={destinations.find((item) => item.id === destination.id)}
-                      disabled={disabled}
-                      onPreset={onPreset}
-                    />
-                  )}
-                  {!destinations.length && (
-                    <Hint>
-                      No other account. Create one in Accounts or choose a different source.
-                    </Hint>
-                  )}
-                </View>
-              )}
-            </>
-          );
-        }}
-      </ChoicesSection>
-      {!!currencyReason && <Hint>{currencyReason}</Hint>}
+      <Label>{label}</Label>
+      <AccountChoicesSkeleton />
     </View>
   );
 }
@@ -210,34 +224,63 @@ export function LendingActions({
   );
 }
 
-export function DetailsBlock({
+export function isIncomingMovement(
+  kind: 'EXPENSE' | 'INCOME' | 'REIMBURSEMENT' | 'TRANSFER' | 'LENDING' | 'WRITE_OFF' | 'PERSON',
+  action?: LendingAction,
+) {
+  return (
+    kind === 'INCOME' ||
+    kind === 'REIMBURSEMENT' ||
+    ((kind === 'LENDING' || kind === 'PERSON') &&
+      (action === 'BORROW' || action === 'RECEIVE_REPAYMENT'))
+  );
+}
+
+export function defaultReimbursementPayer(
+  shares: readonly { personId: number; leftMinor: number }[],
+): { payer: number | null | undefined; leftMinor?: number } {
+  if (!shares.length) return { payer: null };
+  const owing = shares.filter((share) => share.leftMinor > 0);
+  if (owing.length === 1) return { payer: owing[0].personId, leftMinor: owing[0].leftMinor };
+  return { payer: undefined };
+}
+
+export function accountCurrencyReason({
+  expenseCurrency,
+  splitCurrency,
+  hasSavedSplit,
+}: {
+  expenseCurrency?: string;
+  splitCurrency?: string;
+  hasSavedSplit?: boolean;
+}) {
+  if (expenseCurrency) return `Accounts in ${expenseCurrency} match the linked expense.`;
+  if (!splitCurrency) return undefined;
+  return hasSavedSplit
+    ? `Currency stays ${splitCurrency} for a split or reimbursed expense.`
+    : `Currency stays ${splitCurrency} while this expense is split.`;
+}
+
+export function DateField({
   date,
-  note,
-  tags,
   disabled,
   minimumDate,
   maximumDate,
-  onDate,
-  onNote,
-  onTags,
+  onChange,
 }: {
   date: Date;
-  note: string;
-  tags?: string;
   disabled: boolean;
   minimumDate?: Date;
   maximumDate?: Date;
-  onDate: (date: Date) => void;
-  onNote: (note: string) => void;
-  onTags?: (tags: string) => void;
+  onChange: (date: Date) => void;
 }) {
   const bound = minimumDate ?? maximumDate;
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 10 }}>
       <Label>Date</Label>
       <QuickAddDate
         value={date}
-        onChange={onDate}
+        onChange={onChange}
         disabled={disabled}
         minimumDate={minimumDate}
         maximumDate={maximumDate}
@@ -249,26 +292,52 @@ export function DetailsBlock({
           {minimumDate ? 'date of linked expense' : 'earliest linked reimbursement'}).
         </Hint>
       )}
+    </View>
+  );
+}
+
+export function NoteField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (note: string) => void;
+}) {
+  return (
+    <View style={{ gap: 10 }}>
       <Label>Note · optional</Label>
       <FormInput
         accessibilityLabel="Note"
         placeholder="Add a note"
-        value={note}
-        onChangeText={onNote}
+        value={value}
+        onChangeText={onChange}
         editable={!disabled}
       />
-      {onTags && (
-        <>
-          <Label>Tags · optional</Label>
-          <FormInput
-            accessibilityLabel="Tags, separated by commas"
-            placeholder="Comma-separated tags"
-            value={tags}
-            onChangeText={onTags}
-            editable={!disabled}
-          />
-        </>
-      )}
+    </View>
+  );
+}
+
+export function TagsField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (tags: string) => void;
+}) {
+  return (
+    <View style={{ gap: 10 }}>
+      <Label>Tags · optional</Label>
+      <FormInput
+        accessibilityLabel="Tags, separated by commas"
+        placeholder="Comma-separated tags"
+        value={value}
+        onChangeText={onChange}
+        editable={!disabled}
+      />
     </View>
   );
 }

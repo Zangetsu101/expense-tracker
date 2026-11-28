@@ -191,7 +191,7 @@ export function ExpenseLink({
   onSelectExpense,
   onSelectPayer,
   onRemove,
-  editing = false,
+  removeLabel = 'Remove link',
 }: {
   expense: LinkableExpense | null;
   payer: number | null | undefined;
@@ -200,7 +200,7 @@ export function ExpenseLink({
   onSelectExpense: (expense: LinkableExpense) => void;
   onSelectPayer: (personId: number | null, left?: number) => void;
   onRemove: () => void;
-  editing?: boolean;
+  removeLabel?: string;
 }) {
   const [picking, setPicking] = useState(false);
   const row = expense?.row;
@@ -244,9 +244,7 @@ export function ExpenseLink({
             onPress={onRemove}
             style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}
           >
-            <Text style={{ color: c.accent }}>
-              {editing ? 'Remove link (convert to Income)' : 'Remove link'}
-            </Text>
+            <Text style={{ color: c.accent }}>{removeLabel}</Text>
           </Pressable>
           {expense.shares.length ? (
             <>

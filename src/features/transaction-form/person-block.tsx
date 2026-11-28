@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { personBalanceSummary } from '@/components/entry-choices';
@@ -93,7 +92,8 @@ export function PersonBlock({
   name,
   personId,
   people,
-  searchDraft,
+  query,
+  onQuery,
   currency,
   disabled,
   writePending = disabled,
@@ -103,16 +103,14 @@ export function PersonBlock({
   name?: string | null;
   personId?: number;
   people?: ShownPerson[];
-  searchDraft?: { value: string; onChange: (query: string) => void };
+  query: string;
+  onQuery: (query: string) => void;
   currency?: string;
   disabled: boolean;
   writePending?: boolean;
   onSelect: (person: ShownPerson) => void;
   onAddPerson?: (name: string) => void;
 }) {
-  const [localSearch, setLocalSearch] = useState('');
-  const query = searchDraft?.value ?? localSearch;
-  const onQuery = searchDraft?.onChange ?? setLocalSearch;
   const search = query.trim().toLocaleLowerCase();
   const { fontScale } = useWindowDimensions();
   const personChipHeight = 20 + 36 * fontScale;
@@ -174,7 +172,10 @@ export function PersonBlock({
                   label={`Add “${query.trim()}”`}
                   variant="secondary"
                   disabled={writePending}
-                  onPress={() => onAddPerson(query)}
+                  onPress={() => {
+                    onAddPerson(query);
+                    onQuery('');
+                  }}
                 />
               )}
             </View>

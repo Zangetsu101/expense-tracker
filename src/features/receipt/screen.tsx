@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useTransition } from 'react';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight, useNavigation, usePreventRemove } from 'expo-router/react-navigation';
@@ -170,14 +170,15 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
       resume();
     }
   }, [editing]);
+  const onHardwareBack = useEffectEvent(() => {
+    confirmDiscard(exitEditing);
+    return true;
+  });
   useEffect(() => {
     if (!editing) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      confirmDiscard(exitEditing);
-      return true;
-    });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
     return () => subscription.remove();
-  }, [editing, confirmDiscard, exitEditing]);
+  }, [editing]);
   // A committed save is never reported as a failed save. If this read fails,
   // the form stays locked and offers "Retry receipt".
   const onSaved = async () => {

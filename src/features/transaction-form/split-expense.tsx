@@ -51,23 +51,24 @@ function ShareField({
   disabled: boolean;
   onChange: (amount: number) => void;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ text: string; amount: number } | null>(null);
   const formatted = (amount / 100).toFixed(2);
+  const value = editing && editing.amount === amount ? editing.text : formatted;
   return (
     <FormInput
       accessibilityLabel={`Share for ${name}`}
       inputMode="decimal"
-      value={editing ?? formatted}
+      value={value}
       editable={!disabled}
       selectTextOnFocus
       onBlur={() => setEditing(null)}
-      onChangeText={(value) => {
-        const normalized = value.replace(',', '.');
+      onChangeText={(text) => {
+        const normalized = text.replace(',', '.');
         if (!/^\d*(?:\.\d{0,2})?$/.test(normalized)) return;
         const [whole, fraction = ''] = normalized.split('.');
         const minor = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
         if (!Number.isSafeInteger(minor)) return;
-        setEditing(value);
+        setEditing({ text, amount: minor });
         onChange(minor);
       }}
       style={{ minWidth: 96, textAlign: 'right', borderColor: c.line }}

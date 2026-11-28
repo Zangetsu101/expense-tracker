@@ -19,22 +19,23 @@ export async function validateReimbursement(
   date: number,
   link: { expenseId: number; personId: number | null },
 ) {
-  const expense = await db.getFirstAsync<{ date: number }>(
-    `SELECT e.date FROM transactions e
-     JOIN legs original ON original.transactionId = e.id AND original.accountId IS NOT NULL
-     JOIN accounts destination ON destination.id = ?
-     WHERE e.id = ? AND e.kind = 'EXPENSE' AND original.currencyCode = destination.currencyCode`,
-    [accountId, link.expenseId],
-  );
+  const [expense, share] = await Promise.all([
+    db.getFirstAsync<{ date: number }>(
+      `SELECT e.date FROM transactions e
+       JOIN legs original ON original.transactionId = e.id AND original.accountId IS NOT NULL
+       JOIN accounts destination ON destination.id = ?
+       WHERE e.id = ? AND e.kind = 'EXPENSE' AND original.currencyCode = destination.currencyCode`,
+      [accountId, link.expenseId],
+    ),
+    link.personId !== null
+      ? db.getFirstAsync('SELECT 1 FROM split_shares WHERE expenseId = ? AND personId = ?', [
+          link.expenseId,
+          link.personId,
+        ])
+      : Promise.resolve(true),
+  ]);
   if (!expense)
     throw new Error('Choose an expense in the same currency as the destination account.');
   if (date < expense.date) throw new Error('Choose a reimbursement date on or after the expense.');
-  if (
-    link.personId !== null &&
-    !(await db.getFirstAsync('SELECT 1 FROM split_shares WHERE expenseId = ? AND personId = ?', [
-      link.expenseId,
-      link.personId,
-    ]))
-  )
-    throw new Error('Choose a person from the expense split.');
+  if (!share) throw new Error('Choose a person from the expense split.');
 }

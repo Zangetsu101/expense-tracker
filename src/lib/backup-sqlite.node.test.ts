@@ -234,12 +234,11 @@ test('lending links, write-offs and people survive restore', async () => {
     note: 'synthetic waiver',
   });
   const { loadEditableTransaction, saveTransactionEdit } = await import('./transaction-edit.ts');
-  await saveTransactionEdit(
-    await loadEditableTransaction(lent.id),
-    'edited principal note',
-    false,
-    '',
-  );
+  await saveTransactionEdit(await loadEditableTransaction(lent.id), {
+    note: 'edited principal note',
+    excludeFromReport: false,
+    tagText: '',
+  });
   const original = await exported();
   const row = (id) => original.transactions.find((item) => item.id === id);
   assert.deepEqual(

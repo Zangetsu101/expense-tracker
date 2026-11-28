@@ -3,7 +3,7 @@ import { notifyDataChanged } from './data-changes.ts';
 import { lendingEditWarnings, type LendingResult } from './lending.ts';
 import { database, epochDay } from './database';
 import type { LendingLabel } from './transaction-format';
-import { parseQuickAddTags, readTransactionTags, replaceTransactionTags } from './tag-store';
+import { parseChangedTagText, readTransactionTags, replaceTransactionTags } from './tag-store';
 import { accountTransactions, updateTransaction } from './ledger-store.ts';
 import { insertLineItems, readLineItems, validateLineItems, type LineItem } from './line-items.ts';
 import type { LendingAction, ReimbursementRow, Transaction } from './ledger.ts';
@@ -90,7 +90,12 @@ export async function loadEditableTransaction(id: number): Promise<EditableTrans
   return readEditable(await database(), id);
 }
 
-type EditOptions = {
+export type TransactionEditInput = {
+  note: string;
+  excludeFromReport: boolean;
+  tagText: string;
+  lineItems?: LineItem[];
+  amountMinor?: number;
   confirmOverpayment?: boolean;
   accountId?: number;
   categoryId?: number | null;
@@ -133,11 +138,9 @@ async function editTransaction(
   db: Reader,
   original: EditableTransaction,
   amountMinor: number,
-  note: string,
-  excludeFromReport: boolean,
-  options: EditOptions,
+  edit: TransactionEditInput,
 ): Promise<Transaction> {
-  const date = options.date ?? original.date;
+  const date = edit.date ?? original.date;
   if (
     date !== original.date &&
     (!Number.isSafeInteger(date) || date < 0 || date > epochDay(new Date()))
@@ -146,26 +149,26 @@ async function editTransaction(
   const common = {
     id: original.id,
     amountMinor,
-    note: note.trim() || null,
+    note: edit.note.trim() || null,
     date,
-    accountId: options.accountId ?? original.accountId,
+    accountId: edit.accountId ?? original.accountId,
   };
   if (original.kind === 'LENDING') {
     return {
       ...common,
       kind: 'LENDING',
-      personId: options.personId ?? original.personId!,
-      action: options.action ?? (original.lendingKind as LendingAction),
+      personId: edit.personId ?? original.personId!,
+      action: edit.action ?? (original.lendingKind as LendingAction),
     };
   }
-  const link = options.reimbursement === undefined ? original.reimbursement : options.reimbursement;
+  const link = edit.reimbursement === undefined ? original.reimbursement : edit.reimbursement;
   if (link) {
     if (original.kind === 'EXPENSE') throw new Error('An expense cannot become a reimbursement.');
     await validateReimbursement(db, common.accountId, date, link);
-    return { ...common, kind: 'REIMBURSEMENT', excludeFromReport, ...link };
+    return { ...common, kind: 'REIMBURSEMENT', excludeFromReport: edit.excludeFromReport, ...link };
   }
   const kind = original.kind === 'EXPENSE' ? 'EXPENSE' : 'INCOME';
-  const categoryId = options.categoryId === undefined ? original.categoryId : options.categoryId;
+  const categoryId = edit.categoryId === undefined ? original.categoryId : edit.categoryId;
   if (
     (categoryId !== original.categoryId || original.kind === 'REIMBURSEMENT') &&
     (categoryId === null ||
@@ -179,7 +182,7 @@ async function editTransaction(
     );
   if (original.payments.some((payment) => payment.date < date))
     throw new Error('Choose a date on or before the earliest linked reimbursement.');
-  return { ...common, kind, categoryId, excludeFromReport };
+  return { ...common, kind, categoryId, excludeFromReport: edit.excludeFromReport };
 }
 
 async function saveShares(
@@ -217,13 +220,10 @@ async function saveShares(
 
 export async function saveTransactionEdit(
   original: EditableTransaction,
-  note: string,
-  excludeFromReport: boolean,
-  tagText: string,
-  lineItems: LineItem[] = original.lineItems,
-  amountMinor: number = original.amountMinor,
-  options: EditOptions = {},
+  edit: TransactionEditInput,
 ): Promise<Extract<LendingResult, { status: 'confirmation_required' }> | void> {
+  const lineItems = edit.lineItems ?? original.lineItems;
+  const amountMinor = edit.amountMinor ?? original.amountMinor;
   validId(original.id);
   if (original.type !== 'EXPENSE' && original.type !== 'INCOME')
     throw new Error('Transfers cannot be edited here.');
@@ -233,22 +233,14 @@ export async function saveTransactionEdit(
   const originalIds = new Set(original.lineItems.map((item) => item.id));
   if (lineItems.some((item) => item.id !== undefined && !originalIds.has(item.id)))
     throw new Error('Unknown line item ID.');
-  const tagsChanged = tagText !== original.tags.map(({ name }) => name).join(', ');
-  const names = tagsChanged && tagText.trim() ? parseQuickAddTags(tagText) : [];
+  const { changed: tagsChanged, names } = parseChangedTagText(original.tags, edit.tagText);
   const db = await database();
   let outcome: Extract<LendingResult, { status: 'confirmation_required' }> | undefined;
   await db.withExclusiveTransactionAsync(async (tx) => {
     const current = await readEditable(tx, original.id);
     if (!current || !matchesSnapshot(current, original))
       throw new Error('Transaction was changed or removed. Reload before saving.');
-    const transaction = await editTransaction(
-      tx,
-      current,
-      amountMinor,
-      note,
-      excludeFromReport,
-      options,
-    );
+    const transaction = await editTransaction(tx, current, amountMinor, edit);
     if (
       transaction.kind !== 'EXPENSE' &&
       transaction.kind !== 'INCOME' &&
@@ -257,7 +249,7 @@ export async function saveTransactionEdit(
       throw new Error('Remove the new Line Items before saving.');
     if (
       transaction.kind === 'LENDING' &&
-      !options.confirmOverpayment &&
+      !edit.confirmOverpayment &&
       (transaction.personId !== current.personId ||
         transaction.action !== current.lendingKind ||
         transaction.accountId !== current.accountId ||
@@ -279,8 +271,7 @@ export async function saveTransactionEdit(
         [original.id, transaction.expenseId, transaction.personId],
       );
     }
-    if (transaction.kind === 'EXPENSE' && options.shares)
-      await saveShares(tx, current, options.shares);
+    if (transaction.kind === 'EXPENSE' && edit.shares) await saveShares(tx, current, edit.shares);
     if (tagsChanged) await replaceTransactionTags(tx, original.id, names);
     await tx.runAsync('DELETE FROM line_items WHERE transactionId = ?', [original.id]);
     await insertLineItems(tx, original.id, lineItems);

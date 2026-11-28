@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Text, View } from 'react-native';
 import { Disclosure, FormButton, FormInput } from '@/components/form-controls';
 import { formatLineItemAmount, parseLineItemAmount } from '@/lib/line-item-amount';
@@ -27,18 +27,35 @@ export function parseItems(drafts: ItemDraft[]) {
   return items;
 }
 
+export function AddLineItemButton({
+  disabled,
+  setItems,
+}: {
+  disabled: boolean;
+  setItems: Dispatch<SetStateAction<ItemDraft[]>>;
+}) {
+  return (
+    <FormButton
+      label="Add line item"
+      variant="secondary"
+      disabled={disabled}
+      onPress={() => setItems((current) => [...current, { name: '', amount: '', quantity: '' }])}
+    />
+  );
+}
+
 export function LineItemsBlock({
   items,
   setItems,
   disabled,
   initiallyOpen = false,
-  canAdd = true,
+  children,
 }: {
   items: ItemDraft[];
   setItems: Dispatch<SetStateAction<ItemDraft[]>>;
   disabled: boolean;
   initiallyOpen?: boolean;
-  canAdd?: boolean;
+  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   return (
@@ -65,16 +82,7 @@ export function LineItemsBlock({
               onRemove={() => setItems((current) => current.filter((_, i) => i !== index))}
             />
           ))}
-          {canAdd && (
-            <FormButton
-              label="Add line item"
-              variant="secondary"
-              disabled={disabled}
-              onPress={() =>
-                setItems((current) => [...current, { name: '', amount: '', quantity: '' }])
-              }
-            />
-          )}
+          {children}
         </>
       )}
     </View>

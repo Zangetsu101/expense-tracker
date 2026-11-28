@@ -159,6 +159,9 @@ test('saves report exclusion and signed Line Items with an Expense', async (t) =
     '',
   );
   const receipt = await loadEditableTransaction(saved.id);
+  t.after(() => {
+    sqlite.prepare('DELETE FROM transactions WHERE id = ?').run(saved.id);
+  });
   assert.equal(receipt.excludeFromReport, 1);
   assert.equal(receipt.lineItems[0].amountMinor, -100);
 });

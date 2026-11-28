@@ -221,7 +221,8 @@ function Route({ initialId, kind }: { initialId: string; kind?: string }) {
 }
 
 let alert: jest.SpyInstance<ReturnType<typeof Alert.alert>, Parameters<typeof Alert.alert>>;
-let hardwareBack: Parameters<typeof BackHandler.addEventListener>[1] | undefined;
+type HardwareBackHandler = Parameters<typeof BackHandler.addEventListener>[1];
+let hardwareBackHandlers: HardwareBackHandler[] = [];
 beforeEach(() => {
   for (const mock of [
     loadEditableTransaction,
@@ -243,11 +244,16 @@ beforeEach(() => {
   jest.mocked(listCategoriesByRecentUse).mockReset().mockResolvedValue([]);
   jest.mocked(listPeople).mockReset().mockResolvedValue([]);
   mockHeader = {};
-  hardwareBack = undefined;
+  hardwareBackHandlers = [];
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
-    hardwareBack = handler;
-    return { remove: () => {} };
+    hardwareBackHandlers.push(handler);
+    return {
+      remove: () => {
+        const index = hardwareBackHandlers.lastIndexOf(handler);
+        if (index !== -1) hardwareBackHandlers.splice(index, 1);
+      },
+    };
   });
 });
 afterEach(() => {
@@ -289,9 +295,10 @@ async function openEditor(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function pressHardwareBack() {
-  expect(hardwareBack).toBeDefined();
+  const handler = hardwareBackHandlers.at(-1);
+  expect(handler).toBeDefined();
   await act(async () => {
-    hardwareBack!({} as Parameters<NonNullable<typeof hardwareBack>>[0]);
+    handler!({} as Parameters<HardwareBackHandler>[0]);
   });
 }
 
@@ -562,11 +569,11 @@ describe('Transaction edit', () => {
     await fireEvent(screen.getByLabelText('Exclude from reports'), 'valueChange', true);
     await user.press(screen.getByRole('button', { name: 'Save' }));
 
-    const saved = jest.mocked(saveTransactionEdit).mock.calls[0];
-    expect(saved[0]).toEqual(transaction);
-    expect(saved[2]).toBe(true);
-    expect(saved[3]).toBe('food, weekly');
-    expect(saved[4]?.map((item) => [item.amountMinor, item.quantity])).toEqual([
+    const [original, edit] = jest.mocked(saveTransactionEdit).mock.calls[0];
+    expect(original).toEqual(transaction);
+    expect(edit.excludeFromReport).toBe(true);
+    expect(edit.tagText).toBe('food, weekly');
+    expect(edit.lineItems?.map((item) => [item.amountMinor, item.quantity])).toEqual([
       [-125, 2],
       [0, null],
     ]);
@@ -584,10 +591,8 @@ describe('Transaction edit', () => {
     await user.press(amount());
     for (const key of ['Clear calculation', '0', 'Done'])
       await user.press(screen.getByRole('button', { name: key }));
-    expect(screen.getByText(/positive amount/)).toBeOnTheScreen();
-    expect(
-      within(screen.getByTestId('transaction-edit-form')).queryByText(/positive amount/),
-    ).not.toBeOnTheScreen();
+    expect(screen.getAllByText(/positive amount/)).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(/positive amount/);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     await user.press(amount());
     for (const key of ['Clear calculation', '1', '2', '.', '5', 'Done'])
@@ -596,7 +601,7 @@ describe('Transaction edit', () => {
     expect(amount()).toHaveAccessibilityValue({ text: '12.50' });
     expect(preventRemove()[0]).toBe(true);
     await user.press(screen.getByRole('button', { name: 'Save' }));
-    expect(jest.mocked(saveTransactionEdit).mock.calls[0][5]).toBe(1250);
+    expect(jest.mocked(saveTransactionEdit).mock.calls[0][1].amountMinor).toBe(1250);
   });
 
   test('the lending Person opens the person screen above the Receipt, and an amount edit can confirm overpaid credit', async () => {
@@ -646,24 +651,24 @@ describe('Transaction edit', () => {
     expect(saveTransactionEdit).toHaveBeenCalledTimes(1);
     expect(saveTransactionEdit).toHaveBeenLastCalledWith(
       linked,
-      '',
-      true,
-      '',
-      [],
-      500,
       expect.objectContaining({
+        note: '',
+        excludeFromReport: true,
+        tagText: '',
+        lineItems: [],
+        amountMinor: 500,
         confirmOverpayment: false,
       }),
     );
     await chooseAlert('Save anyway');
     expect(saveTransactionEdit).toHaveBeenLastCalledWith(
       linked,
-      '',
-      true,
-      '',
-      [],
-      500,
       expect.objectContaining({
+        note: '',
+        excludeFromReport: true,
+        tagText: '',
+        lineItems: [],
+        amountMinor: 500,
         confirmOverpayment: true,
       }),
     );
@@ -683,7 +688,7 @@ describe('Delete', () => {
     await openEditor(user);
     await user.type(noteInput(), 'draft');
 
-    await user.press(screen.getByRole('button', { name: 'Delete transaction' }));
+    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Delete transaction?');
     expect(deleteTransaction).not.toHaveBeenCalled();
     await chooseAlert('Delete');
@@ -722,7 +727,7 @@ describe('Delete', () => {
     );
     await renderScreen();
     await openEditor(user);
-    await user.press(screen.getByRole('button', { name: 'Delete transaction' }));
+    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
     await chooseAlert('Delete');
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Overpayment warning');
@@ -742,16 +747,16 @@ describe('Delete', () => {
     jest.mocked(deleteTransaction).mockRejectedValue(new Error('Delete failed'));
     await renderScreen();
     await openEditor(user);
-    await user.press(screen.getByRole('button', { name: 'Delete transaction' }));
+    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
     await chooseAlert('Delete');
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Could not delete');
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Delete transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete expense' })).toBeEnabled();
   });
 });
 
-async function editTransferAmount(user: ReturnType<typeof userEvent.setup>, value: string) {
+async function editAmount(user: ReturnType<typeof userEvent.setup>, value: string) {
   await user.press(await screen.findByRole('button', { name: 'Amount' }));
   await user.press(screen.getByRole('button', { name: 'Clear calculation' }));
   for (const digit of value) await user.press(screen.getByRole('button', { name: digit }));
@@ -799,7 +804,7 @@ describe('Transfer', () => {
     jest.mocked(saveTransferEdit).mockResolvedValue(undefined);
     await renderScreen();
     await openEditor(user);
-    await editTransferAmount(user, '7.5');
+    await editAmount(user, '7.5');
     await user.clear(noteInput());
     await user.type(noteInput(), 'rent');
     await user.press(
@@ -832,7 +837,7 @@ describe('Transfer', () => {
     jest.mocked(saveTransferEdit).mockResolvedValue(undefined);
     await renderScreen();
     await openEditor(user);
-    await editTransferAmount(user, '9');
+    await editAmount(user, '9');
     jest.mocked(loadTransfer).mockRejectedValue(new Error('Reload failed'));
     await user.press(screen.getByRole('button', { name: 'Save' }));
 
@@ -868,7 +873,7 @@ describe('Transfer', () => {
     expect(mockHeader.title).toBe('Receipt');
 
     await openEditor(user);
-    await editTransferAmount(user, '9');
+    await editAmount(user, '9');
     await pressHardwareBack();
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Discard changes?');
     await chooseAlert('Discard');
@@ -892,7 +897,7 @@ describe('Transfer', () => {
     jest.mocked(saveTransferEdit).mockRejectedValue(new Error('Save failed'));
     await renderScreen();
     await openEditor(user);
-    await editTransferAmount(user, '9');
+    await editAmount(user, '9');
     await user.press(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Error: Save failed')).toBeOnTheScreen();
@@ -952,7 +957,7 @@ describe('Write-off', () => {
     await renderScreen('1', 'write-off');
     await openEditor(user);
     expect(mockHeader.title).toBe('Edit write-off');
-    await editTransferAmount(user, '7');
+    await editAmount(user, '7');
     await user.type(noteInput(), ' in full');
     jest.mocked(loadLendingEntry).mockResolvedValue({ ...writeOff, amountMinor: 700 });
     await user.press(screen.getByRole('button', { name: 'Save' }));
@@ -986,7 +991,7 @@ describe('Write-off', () => {
       .mockResolvedValue({ status: 'confirmation_required', warnings: [overpaid] });
     await renderScreen('1', 'write-off');
     await openEditor(user);
-    await editTransferAmount(user, '7');
+    await editAmount(user, '7');
     await user.press(screen.getByRole('button', { name: 'Save' }));
     await chooseAlert('Cancel');
 
@@ -1090,7 +1095,7 @@ test('Transfer Account refresh keeps Save and the draft available and can retry'
   jest.mocked(loadTransfer).mockResolvedValue(transfer);
   await renderScreen();
   await openEditor(user);
-  await editTransferAmount(user, '9');
+  await editAmount(user, '9');
   await user.clear(noteInput());
   await user.type(noteInput(), 'Keep draft');
   const refresh = Promise.withResolvers<Account[]>();
@@ -1252,7 +1257,7 @@ test('a failed Account picker keeps the Expense draft and the Category picker us
   ).toBeOnTheScreen();
   expect(noteInput()).toHaveDisplayValue('Trip');
   await user.press(screen.getByRole('button', { name: 'Save' }));
-  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]).toMatchObject({
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][1]).toMatchObject({
     accountId: 1,
     categoryId: 4,
   });
@@ -1270,11 +1275,12 @@ test('a reimbursed split locks the person chip but lets the user reduce the shar
   await openEditor(user);
   await user.press(await screen.findByRole('button', { name: 'Rafi, Locked', selected: true }));
   expect(alert.mock.calls.at(-1)?.[0]).toBe('Person has linked reimbursements');
-  await fireEvent.changeText(screen.getByLabelText('Share for Rafi'), '2');
+  const shareField = screen.getByLabelText('Share for Rafi');
+  await fireEvent.changeText(shareField, '2');
   expect(screen.getByText(/Rafi already paid/)).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Save' }));
-  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]?.shares).toEqual([
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][1].shares).toEqual([
     { personId: 7, amountMinor: 200 },
   ]);
 });
@@ -1315,6 +1321,7 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
   await renderScreen('2');
   await openEditor(user);
   expect(mockHeader.title).toBe('Edit reimbursement');
+  expect(screen.getByRole('button', { name: 'Delete reimbursement' })).toBeOnTheScreen();
   const reportSwitch = screen.getByLabelText('Exclude from reports');
   expect(reportSwitch).toBeDisabled();
   expect(screen.getByText('Excluded from reports, like the linked expense.')).toBeOnTheScreen();
@@ -1322,11 +1329,30 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
 
   await user.press(screen.getByRole('button', { name: 'Remove link (convert to Income)' }));
   expect(mockHeader.title).toBe('Edit income');
+  expect(screen.getByRole('button', { name: 'Delete income' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.press(await screen.findByRole('button', { name: 'Salary' }));
   await user.press(screen.getByRole('button', { name: 'Save' }));
-  expect(jest.mocked(saveTransactionEdit).mock.calls[0][6]).toMatchObject({
+  expect(jest.mocked(saveTransactionEdit).mock.calls[0][1]).toMatchObject({
     categoryId: 5,
     reimbursement: null,
   });
+});
+
+test('Split evenly updates a share field even when blur did not fire, and footer shows Delete expense', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listPeople).mockResolvedValue([{ id: 7, name: 'Rafi' }]);
+  jest.mocked(loadEditableTransaction).mockResolvedValue({
+    ...transaction,
+    amountMinor: 1000,
+    shares: [{ personId: 7, name: 'Rafi', amountMinor: 400 }],
+  });
+  await renderScreen();
+  await openEditor(user);
+  expect(screen.getByRole('button', { name: 'Delete expense' })).toBeOnTheScreen();
+  const field = screen.getByLabelText('Share for Rafi');
+  await fireEvent.changeText(field, '3');
+  expect(field).toHaveDisplayValue('3');
+  await user.press(screen.getByRole('button', { name: 'Split evenly' }));
+  expect(field).toHaveDisplayValue('5.00');
 });

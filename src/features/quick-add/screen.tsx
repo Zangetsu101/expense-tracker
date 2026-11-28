@@ -28,16 +28,29 @@ import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-
 import { useRankedCategories } from './use-ranked-categories.ts';
 import { Disclosure, FormButton, JoinedChoice } from '@/components/form-controls';
 import {
-  AccountBlock,
+  AccountField,
+  AccountFieldSkeleton,
+  AccountsSection,
+  accountCurrencyReason,
   CategoryBlock,
-  DetailsBlock,
+  DateField,
+  defaultReimbursementPayer,
+  isIncomingMovement,
   LendingActions,
+  NoteField,
   ReportExclusion,
+  TagsField,
+  TransferDestinationField,
   principalActions,
   repaymentActions,
 } from '@/features/transaction-form/blocks';
 import { PersonBlock } from '@/features/transaction-form/person-block';
-import { LineItemsBlock, parseItems, type ItemDraft } from '@/features/transaction-form/line-items';
+import {
+  AddLineItemButton,
+  LineItemsBlock,
+  parseItems,
+  type ItemDraft,
+} from '@/features/transaction-form/line-items';
 import { parseRouteId } from '@/lib/account-selection';
 import { theme } from '@/theme';
 
@@ -191,11 +204,10 @@ function QuickAddForm() {
     !accountCurrency || selectedAccount?.currencyCode === accountCurrency
       ? selectedAccount
       : undefined;
-  let currencyReason: string | undefined;
-  if (reimbursement)
-    currencyReason = `Accounts in ${reimbursement.row.currencyCode} match the linked expense.`;
-  else if (splitCurrency)
-    currencyReason = `Currency stays ${splitCurrency} while this expense is split.`;
+  const currencyReason = accountCurrencyReason({
+    expenseCurrency: reimbursement?.row.currencyCode,
+    splitCurrency,
+  });
   const person = shownPeople.find((item) => item.id === personId);
   const orderedCategoryIds = useRankedCategories(
     categoryRead.data,
@@ -205,9 +217,7 @@ function QuickAddForm() {
     epochDay(date),
   );
   const destinations = accounts.filter((item) => item.id !== accountId);
-  const incoming =
-    mode === 'INCOME' ||
-    (mode === 'PERSON' && (action === 'BORROW' || action === 'RECEIVE_REPAYMENT'));
+  const incoming = isIncomingMovement(mode, action);
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
   const destinationLabel = `To ${destination?.name ?? 'another account'}`;
@@ -250,7 +260,6 @@ function QuickAddForm() {
     const person: Person = { id: nextPersonId(people), name: trimmed };
     if (target === 'PERSON') {
       setPersonId(person.id);
-      setPersonSearch('');
     } else {
       setSplit((current) => ({ ...current, people: [...current.people, person] }));
     }
@@ -281,9 +290,8 @@ function QuickAddForm() {
       epochDay(current) < expense.row.date ? dateFromEpochDay(expense.row.date) : current,
     );
     if (account && account.currencyCode !== expense.row.currencyCode) setAccountId(undefined);
-    const owing = expense.shares.filter((share) => share.leftMinor > 0);
-    if (owing.length === 1) selectPayer(owing[0].personId, owing[0].leftMinor);
-    else selectPayer(expense.shares.length ? undefined : null);
+    const { payer: defaultPayer, leftMinor } = defaultReimbursementPayer(expense.shares);
+    selectPayer(defaultPayer, leftMinor);
     setError('');
   }
 
@@ -364,7 +372,14 @@ function QuickAddForm() {
       disabled={saving}
       onChange={mode === 'TRANSFER' ? onTransferAmounts : setAmountMinor}
     >
-      {({ input, keypad, dismiss: dismissCalculator, editing, ...amountActions }) => (
+      {({
+        input,
+        validationAlert,
+        keypad,
+        dismiss: dismissCalculator,
+        editing,
+        ...amountActions
+      }) => (
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
@@ -387,6 +402,7 @@ function QuickAddForm() {
             contentContainerStyle={{ padding: 22, gap: 18, paddingBottom: 48 }}
           >
             {input}
+            {validationAlert}
             <View
               style={{ gap: 18 }}
               onTouchStart={() => {
@@ -411,38 +427,56 @@ function QuickAddForm() {
                   setError('');
                 }}
               />
-              <AccountBlock
-                incoming={incoming}
-                account={{
-                  id: accountId,
-                  label: accountLabel,
-                  onSelect: ({ id }) => {
-                    setAccountId(id);
-                    setToId((current) => (current !== id ? current : undefined));
-                    setError('');
-                  },
-                }}
-                destination={
-                  mode === 'TRANSFER'
-                    ? { id: toId, label: destinationLabel, onSelect: ({ id }) => setToId(id) }
-                    : undefined
+              <AccountsSection
+                pending={
+                  <>
+                    <AccountFieldSkeleton label={accountLabel} />
+                    {mode === 'TRANSFER' && <AccountFieldSkeleton label={destinationLabel} />}
+                  </>
                 }
-                currency={accountCurrency}
-                currencyReason={currencyReason}
-                disabled={saving}
-                onPreset={
-                  'applyReceivedPreset' in amountActions
-                    ? amountActions.applyReceivedPreset
-                    : undefined
-                }
-              />
+              >
+                {(readyAccounts) => (
+                  <>
+                    <AccountField
+                      accounts={readyAccounts}
+                      selectedId={accountId}
+                      label={accountLabel}
+                      incoming={incoming}
+                      currency={accountCurrency}
+                      currencyReason={currencyReason}
+                      disabled={saving}
+                      onSelect={({ id }) => {
+                        setAccountId(id);
+                        setToId((current) => (current !== id ? current : undefined));
+                        setError('');
+                      }}
+                    />
+                    {mode === 'TRANSFER' && (
+                      <TransferDestinationField
+                        accounts={readyAccounts}
+                        sourceId={accountId}
+                        selectedId={toId}
+                        label={destinationLabel}
+                        disabled={saving}
+                        onSelect={({ id }) => setToId(id)}
+                        onPreset={
+                          'applyReceivedPreset' in amountActions
+                            ? amountActions.applyReceivedPreset
+                            : undefined
+                        }
+                      />
+                    )}
+                  </>
+                )}
+              </AccountsSection>
               {mode === 'PERSON' && (
                 <>
                   <PersonBlock
                     name={person?.name}
                     personId={personId}
                     people={shownPeople}
-                    searchDraft={{ value: personSearch, onChange: setPersonSearch }}
+                    query={personSearch}
+                    onQuery={setPersonSearch}
                     currency={account?.currencyCode}
                     disabled={saving}
                     writePending={writePending}
@@ -495,16 +529,14 @@ function QuickAddForm() {
                   onAddPerson={(name) => addPerson(name, 'SPLIT')}
                 />
               )}
-              <DetailsBlock
+              <DateField
                 date={date}
-                note={note}
-                tags={tags}
                 disabled={saving}
                 minimumDate={reimbursement ? dateFromEpochDay(reimbursement.row.date) : undefined}
-                onDate={setDate}
-                onNote={setNote}
-                onTags={setTags}
+                onChange={setDate}
               />
+              <NoteField value={note} disabled={saving} onChange={setNote} />
+              <TagsField value={tags} disabled={saving} onChange={setTags} />
               {categoryMode && (
                 <View style={{ gap: 12 }}>
                   <Disclosure
@@ -516,7 +548,9 @@ function QuickAddForm() {
                   {moreOptions && (
                     <>
                       {!reimbursement && (
-                        <LineItemsBlock items={items} setItems={setItems} disabled={saving} />
+                        <LineItemsBlock items={items} setItems={setItems} disabled={saving}>
+                          <AddLineItemButton disabled={saving} setItems={setItems} />
+                        </LineItemsBlock>
                       )}
                       <ReportExclusion
                         excluded={excluded}

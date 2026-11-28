@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { database, epochDay } from './database';
 import {
   addTransactionTags,
+  parseChangedTagText,
   parseQuickAddTags,
   readTransactionTags,
   replaceTransactionTags,
@@ -102,8 +103,11 @@ const transferRead = `SELECT t.id, t.type, t.amountMinor, t.receivedAmountMinor,
 export async function loadTransfer(id: number): Promise<EditableTransfer | null> {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid transaction ID.');
   const db = await database();
-  const row = await db.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [id]);
-  return row && { ...row, tags: await readTransactionTags(db, id) };
+  const [row, tags] = await Promise.all([
+    db.getFirstAsync<Omit<EditableTransfer, 'tags'>>(transferRead, [id]),
+    readTransactionTags(db, id),
+  ]);
+  return row && { ...row, tags };
 }
 
 export async function saveTransferEdit(
@@ -113,10 +117,7 @@ export async function saveTransferEdit(
   validateTransfer(input);
   if (!Number.isSafeInteger(input.date) || input.date < 0 || input.date > epochDay(new Date()))
     throw new Error('Choose today or a past date.');
-  const tagsChanged =
-    input.tagText !== undefined &&
-    input.tagText !== original.tags.map(({ name }) => name).join(', ');
-  const tags = tagsChanged && input.tagText?.trim() ? parseQuickAddTags(input.tagText) : [];
+  const { changed: tagsChanged, names: tags } = parseChangedTagText(original.tags, input.tagText);
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     const [current, currentTags] = await Promise.all([

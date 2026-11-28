@@ -4,88 +4,39 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { FormButton } from '@/components/form-controls';
-import { dateFromEpochDay, epochDay, type Account } from '@/lib/database';
+import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
-import { saveLendingEntry, type Person } from '@/lib/lending';
+import type { Person } from '@/lib/lending';
 import { parseQuickAddTags } from '@/lib/tag-store';
-import { saveTransactionEdit } from '@/lib/transaction-edit';
-import { saveTransferEdit } from '@/lib/transfers';
-import { writeWithOverpaidCreditCheck } from '@/features/lending/view';
 import {
-  AccountBlock,
+  AccountField,
+  AccountFieldSkeleton,
+  AccountsSection,
+  accountCurrencyReason,
   CategoryBlock,
-  DetailsBlock,
+  DateField,
+  defaultReimbursementPayer,
   Hint,
+  isIncomingMovement,
   LendingActions,
+  NoteField,
   ReportExclusion,
+  TagsField,
+  TransferDestinationField,
 } from '@/features/transaction-form/blocks';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
-import { itemDrafts, LineItemsBlock, parseItems } from '@/features/transaction-form/line-items';
-import { PersonBlock } from '@/features/transaction-form/person-block';
 import {
-  SplitExpense,
-  splitDraftShares,
-  type SplitDraft,
-} from '@/features/transaction-form/split-expense';
+  AddLineItemButton,
+  LineItemsBlock,
+  parseItems,
+} from '@/features/transaction-form/line-items';
+import { PersonBlock } from '@/features/transaction-form/person-block';
+import { SplitExpense } from '@/features/transaction-form/split-expense';
 import { theme } from '@/theme';
+import { commitEditDraft, editKindNames, initialEditDraft, type EditKind } from './edit-submit';
 import type { Receipt } from './queries';
 
 const c = theme.colors;
-const kindNames = {
-  EXPENSE: 'expense',
-  INCOME: 'income',
-  REIMBURSEMENT: 'reimbursement',
-  LENDING: 'lending',
-  TRANSFER: 'transfer',
-  WRITE_OFF: 'write-off',
-};
-
-function snapshotAccount(id: number, name: string, currencyCode: string): Account {
-  return { id, name, currencyCode, isFavorite: 0 };
-}
-
-function initialDraft(receipt: Receipt) {
-  const transfer = receipt.type === 'TRANSFER' ? receipt : undefined;
-  const posted = receipt.type !== 'TRANSFER' && receipt.type !== 'WRITE_OFF' ? receipt : undefined;
-  const details = posted?.reimbursementDetails;
-  const source = transfer
-    ? snapshotAccount(transfer.fromAccountId, transfer.fromAccountName, transfer.currencyCode)
-    : posted && snapshotAccount(posted.accountId, posted.accountName, posted.currencyCode);
-  const destination =
-    transfer &&
-    snapshotAccount(transfer.toAccountId, transfer.toAccountName, transfer.destinationCurrencyCode);
-  const received =
-    destination && source && source.currencyCode !== destination.currencyCode
-      ? (transfer?.receivedAmountMinor ?? receipt.amountMinor)
-      : undefined;
-  const split: SplitDraft = {
-    people:
-      posted?.kind === 'EXPENSE'
-        ? posted.shares.map(({ personId, name }) => ({ id: personId, name }))
-        : [],
-    amounts: Object.fromEntries(
-      posted?.shares.map(({ personId, amountMinor }) => [personId, amountMinor]) ?? [],
-    ),
-  };
-  return {
-    source,
-    destination,
-    amount: receipt.amountMinor,
-    received,
-    date: dateFromEpochDay(receipt.date),
-    note: receipt.note ?? '',
-    tags:
-      receipt.type === 'WRITE_OFF' ? undefined : receipt.tags.map(({ name }) => name).join(', '),
-    categoryId: posted?.categoryId ?? undefined,
-    person: posted?.personId ? { id: posted.personId, name: posted.personName ?? '' } : undefined,
-    action: posted?.lendingKind ?? undefined,
-    split,
-    expense: details?.expense ? { row: details.expense, shares: details.shares } : null,
-    payer: posted?.reimbursement?.personId,
-    excluded: !!posted?.excludeFromReport,
-    items: itemDrafts(posted?.lineItems ?? []),
-  };
-}
 
 function HeaderAction({
   label,
@@ -114,6 +65,36 @@ function HeaderAction({
   );
 }
 
+function WriteOffContext({
+  kind,
+  personName,
+  currencyCode,
+}: {
+  kind: 'WRITE_OFF_LENT' | 'WRITE_OFF_BORROWED';
+  personName: string;
+  currencyCode: string;
+}) {
+  return (
+    <View
+      style={{
+        padding: 16,
+        gap: 8,
+        borderRadius: theme.radius.group,
+        backgroundColor: c.surface,
+      }}
+    >
+      <Text style={{ color: c.text }}>
+        {kind === 'WRITE_OFF_LENT'
+          ? `Wrote off what ${personName} owes`
+          : `Wrote off what you owe ${personName}`}
+      </Text>
+      <Hint>
+        {kind === 'WRITE_OFF_LENT' ? 'LENT' : 'BORROWED'} · {currencyCode} · No Account movement
+      </Hint>
+    </View>
+  );
+}
+
 export function EditForm({
   receipt,
   deleting,
@@ -135,8 +116,9 @@ export function EditForm({
 }) {
   const writeOff = receipt.type === 'WRITE_OFF' ? receipt : undefined;
   const transfer = receipt.type === 'TRANSFER' ? receipt : undefined;
-  const posted = receipt.type !== 'TRANSFER' && receipt.type !== 'WRITE_OFF' ? receipt : undefined;
-  const [initial] = useState(() => initialDraft(receipt));
+  const editable =
+    receipt.type !== 'TRANSFER' && receipt.type !== 'WRITE_OFF' ? receipt : undefined;
+  const [initial] = useState(() => initialEditDraft(receipt));
   const [amount, setAmount] = useState<number | undefined>(initial.amount);
   const [received, setReceived] = useState(initial.received);
   const [source, setSource] = useState(initial.source);
@@ -146,6 +128,7 @@ export function EditForm({
   const [tags, setTags] = useState(initial.tags ?? '');
   const [categoryId, setCategoryId] = useState(initial.categoryId);
   const [person, setPerson] = useState<Person | undefined>(initial.person);
+  const [personSearch, setPersonSearch] = useState('');
   const [action, setAction] = useState(initial.action);
   const [split, setSplit] = useState(initial.split);
   const [expense, setExpense] = useState(initial.expense);
@@ -154,38 +137,38 @@ export function EditForm({
   const [items, setItems] = useState(initial.items);
   const [committed, setCommitted] = useState(false);
   const [error, setError] = useState('');
-  const canLink = posted?.kind === 'INCOME' || posted?.kind === 'REIMBURSEMENT';
-  let kind: keyof typeof kindNames = writeOff ? 'WRITE_OFF' : 'TRANSFER';
+
+  const canLink = editable?.kind === 'INCOME' || editable?.kind === 'REIMBURSEMENT';
+  let kind: EditKind = writeOff ? 'WRITE_OFF' : 'TRANSFER';
   if (canLink) kind = expense ? 'REIMBURSEMENT' : 'INCOME';
-  else if (posted) kind = posted.kind;
-  const earliestPayment = posted?.payments.reduce<number | undefined>(
+  else if (editable) kind = editable.kind;
+
+  const earliestPayment = editable?.payments.reduce<number | undefined>(
     (earliest, payment) =>
       earliest === undefined ? payment.date : Math.min(earliest, payment.date),
     undefined,
   );
   const latestDate = earliestPayment === undefined ? undefined : dateFromEpochDay(earliestPayment);
   const earliestDate = expense ? dateFromEpochDay(expense.row.date) : undefined;
+  const hasSavedSplit = !!(editable?.shares.length || editable?.payments.length);
   let splitCurrency: string | undefined;
-  if (posted?.kind === 'EXPENSE') {
-    if (posted.shares.length || posted.payments.length) splitCurrency = posted.currencyCode;
+  if (editable?.kind === 'EXPENSE') {
+    if (hasSavedSplit) splitCurrency = editable.currencyCode;
     else if (split.people.length) splitCurrency = source?.currencyCode;
   }
   const currency = expense?.row.currencyCode ?? splitCurrency;
-  let currencyReason: string | undefined;
-  if (expense) currencyReason = `Accounts in ${expense.row.currencyCode} match the linked expense.`;
-  else if (splitCurrency)
-    currencyReason = `Currency stays ${splitCurrency} for a split or reimbursed expense.`;
+  const currencyReason = accountCurrencyReason({
+    expenseCurrency: expense?.row.currencyCode,
+    splitCurrency,
+    hasSavedSplit,
+  });
   const inherited = !!expense?.row.excludeFromReport;
-  const incoming =
-    kind === 'INCOME' ||
-    kind === 'REIMBURSEMENT' ||
-    action === 'BORROW' ||
-    action === 'RECEIVE_REPAYMENT';
+  const incoming = isIncomingMovement(kind, action);
   const cross = !!destination && destination.currencyCode !== source?.currencyCode;
   const locked = saving || committed || deleting;
   const day = epochDay(date);
   const paid = new Map<number, number>();
-  for (const payment of posted?.payments ?? []) {
+  for (const payment of editable?.payments ?? []) {
     if (payment.personId !== null)
       paid.set(payment.personId, (paid.get(payment.personId) ?? 0) + payment.amountMinor);
   }
@@ -211,8 +194,9 @@ export function EditForm({
     setAmount(pay);
     setReceived(receive);
   }, []);
+
   const needsIncomeCategory =
-    kind === 'INCOME' && (posted?.kind === 'REIMBURSEMENT' || initial.categoryId !== undefined);
+    kind === 'INCOME' && (editable?.kind === 'REIMBURSEMENT' || initial.categoryId !== undefined);
   const canAddItems = kind === 'EXPENSE' || kind === 'INCOME';
   const supportsItems = canAddItems || initial.items.length > 0;
   let lineItems: ReturnType<typeof parseItems> = [];
@@ -245,9 +229,7 @@ export function EditForm({
     if (source && source.currencyCode !== link.row.currencyCode) setSource(undefined);
     if (day < link.row.date) setDate(dateFromEpochDay(link.row.date));
     if (link.row.id === expense?.row.id) return;
-    const owing = link.shares.filter((share) => share.leftMinor > 0);
-    if (!link.shares.length) setPayer(null);
-    else setPayer(owing.length === 1 ? owing[0].personId : undefined);
+    setPayer(defaultReimbursementPayer(link.shares).payer);
   }
 
   function save() {
@@ -256,54 +238,24 @@ export function EditForm({
     startSaving(async () => {
       try {
         if (!committed && amount) {
-          if (transfer && source && destination) {
-            await saveTransferEdit(transfer, {
-              amountMinor: amount,
-              receivedAmountMinor: received,
-              fromAccountId: source.id,
-              toAccountId: destination.id,
-              date: day,
-              note,
-              tagText: tags,
-            });
-          } else if (writeOff) {
-            const saved = await writeWithOverpaidCreditCheck(
-              (confirmOverpayment) =>
-                saveLendingEntry({
-                  id: writeOff.id,
-                  original: writeOff,
-                  personId: writeOff.personId,
-                  kind: writeOff.kind,
-                  currencyCode: writeOff.currencyCode,
-                  amountMinor: amount,
-                  date: day,
-                  note,
-                  confirmOverpayment,
-                }),
-              'Write off anyway',
-            );
-            if (!saved) return;
-          } else if (posted && source) {
-            const saved = await writeWithOverpaidCreditCheck(
-              (confirmOverpayment) =>
-                saveTransactionEdit(posted, note, excluded, tags, lineItems, amount, {
-                  accountId: source.id,
-                  date: day,
-                  categoryId: categoryId ?? null,
-                  ...(posted.kind === 'EXPENSE' && { shares: splitDraftShares(split) }),
-                  ...(canLink && {
-                    reimbursement: expense
-                      ? { expenseId: expense.row.id, personId: payer ?? null }
-                      : null,
-                  }),
-                  ...(posted.kind === 'LENDING' && { personId: person?.id, action }),
-                  confirmOverpayment,
-                }),
-              'Save anyway',
-              (id) => (id === person?.id ? person.name : (posted.personName ?? undefined)),
-            );
-            if (!saved) return;
-          }
+          const saved = await commitEditDraft(receipt, {
+            amount,
+            received,
+            source,
+            destination,
+            day,
+            note,
+            tags,
+            categoryId,
+            person,
+            action,
+            split,
+            expense,
+            payer,
+            excluded,
+            lineItems,
+          });
+          if (!saved) return;
           setCommitted(true);
         }
         await onSaved();
@@ -317,8 +269,7 @@ export function EditForm({
     ? error && `Saved, but could not reload the receipt. ${error}`
     : validationError || error;
   const AmountEntry = transfer ? TransferAmountInput : AmountInput;
-  const kindName = kindNames[kind];
-  const deleteLabel = transfer || writeOff ? kindName : 'transaction';
+  const kindName = editKindNames[kind];
   const linkForPicker =
     expense?.row.id === initial.expense?.row.id && expense
       ? {
@@ -332,6 +283,7 @@ export function EditForm({
           })),
         }
       : expense;
+
   return (
     <AmountEntry
       editingTransfer
@@ -341,7 +293,6 @@ export function EditForm({
       initialReceived={initial.received}
       initialAmount={formatLineItemAmount(receipt.amountMinor)}
       initiallyOpen={false}
-      inlineValidation={false}
       currency={source?.currencyCode ?? receipt.currencyCode}
       disabled={locked}
       onChange={transfer ? transferAmounts : setAmount}
@@ -385,7 +336,6 @@ export function EditForm({
             </View>
           )}
           <ScrollView
-            testID="transaction-edit-form"
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={dismiss}
@@ -394,57 +344,67 @@ export function EditForm({
             {input}
             <View onTouchStart={dismiss} style={{ gap: 18 }}>
               {writeOff ? (
-                <View
-                  style={{
-                    padding: 16,
-                    gap: 8,
-                    borderRadius: theme.radius.group,
-                    backgroundColor: c.surface,
-                  }}
-                >
-                  <Text style={{ color: c.text }}>
-                    {writeOff.kind === 'WRITE_OFF_LENT'
-                      ? `Wrote off what ${writeOff.personName} owes`
-                      : `Wrote off what you owe ${writeOff.personName}`}
-                  </Text>
-                  <Hint>
-                    {writeOff.kind === 'WRITE_OFF_LENT' ? 'LENT' : 'BORROWED'} ·{' '}
-                    {writeOff.currencyCode} · No Account movement
-                  </Hint>
-                </View>
-              ) : (
-                <AccountBlock
-                  account={{
-                    id: source?.id,
-                    label: `${incoming ? 'Into' : 'From'} ${source?.name ?? 'an account'}`,
-                    onSelect: (account) => {
-                      setSource(account);
-                      if (account.id === destination?.id) setDestination(undefined);
-                    },
-                  }}
-                  destination={
-                    transfer
-                      ? {
-                          id: destination?.id,
-                          label: `To ${destination?.name ?? 'another account'}`,
-                          onSelect: setDestination,
-                        }
-                      : undefined
-                  }
-                  incoming={incoming}
-                  currency={currency}
-                  currencyReason={currencyReason}
-                  disabled={locked}
-                  onPreset={
-                    'applyReceivedPreset' in actions ? actions.applyReceivedPreset : undefined
-                  }
+                <WriteOffContext
+                  kind={writeOff.kind}
+                  personName={writeOff.personName}
+                  currencyCode={writeOff.currencyCode}
                 />
+              ) : (
+                <AccountsSection
+                  pending={
+                    <>
+                      <AccountFieldSkeleton
+                        label={`${incoming ? 'Into' : 'From'} ${source?.name ?? 'an account'}`}
+                      />
+                      {transfer && (
+                        <AccountFieldSkeleton
+                          label={`To ${destination?.name ?? 'another account'}`}
+                        />
+                      )}
+                    </>
+                  }
+                >
+                  {(readyAccounts) => (
+                    <>
+                      <AccountField
+                        accounts={readyAccounts}
+                        selectedId={source?.id}
+                        label={`${incoming ? 'Into' : 'From'} ${source?.name ?? 'an account'}`}
+                        incoming={incoming}
+                        currency={currency}
+                        currencyReason={currencyReason}
+                        disabled={locked}
+                        onSelect={(account) => {
+                          setSource(account);
+                          if (account.id === destination?.id) setDestination(undefined);
+                        }}
+                      />
+                      {transfer && (
+                        <TransferDestinationField
+                          accounts={readyAccounts}
+                          sourceId={source?.id}
+                          selectedId={destination?.id}
+                          label={`To ${destination?.name ?? 'another account'}`}
+                          disabled={locked}
+                          onSelect={setDestination}
+                          onPreset={
+                            'applyReceivedPreset' in actions
+                              ? actions.applyReceivedPreset
+                              : undefined
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                </AccountsSection>
               )}
               {kind === 'LENDING' && action && (
                 <>
                   <PersonBlock
                     name={person?.name}
                     personId={person?.id}
+                    query={personSearch}
+                    onQuery={setPersonSearch}
                     currency={source?.currencyCode}
                     disabled={locked}
                     onSelect={setPerson}
@@ -460,7 +420,7 @@ export function EditForm({
               )}
               {canLink && (
                 <ExpenseLink
-                  editing
+                  removeLabel="Remove link (convert to Income)"
                   expense={linkForPicker}
                   payer={payer}
                   amountMinor={amount ?? 0}
@@ -478,7 +438,7 @@ export function EditForm({
                   kind={kind}
                   selectedId={categoryId}
                   selectedName={
-                    categoryId === initial.categoryId ? posted?.categoryName : undefined
+                    categoryId === initial.categoryId ? editable?.categoryName : undefined
                   }
                   disabled={locked}
                   onSelect={setCategoryId}
@@ -494,25 +454,24 @@ export function EditForm({
                   paid={paid}
                 />
               )}
-              <DetailsBlock
+              <DateField
                 date={date}
-                note={note}
-                tags={tags}
                 disabled={locked}
                 minimumDate={earliestDate}
                 maximumDate={latestDate}
-                onDate={setDate}
-                onNote={setNote}
-                onTags={writeOff ? undefined : setTags}
+                onChange={setDate}
               />
+              <NoteField value={note} disabled={locked} onChange={setNote} />
+              {!writeOff && <TagsField value={tags} disabled={locked} onChange={setTags} />}
               {supportsItems && (
                 <LineItemsBlock
                   items={items}
                   setItems={setItems}
                   disabled={locked}
                   initiallyOpen={initial.items.length > 0}
-                  canAdd={canAddItems}
-                />
+                >
+                  {canAddItems && <AddLineItemButton disabled={locked} setItems={setItems} />}
+                </LineItemsBlock>
               )}
               {(kind === 'EXPENSE' || kind === 'INCOME' || kind === 'REIMBURSEMENT') && (
                 <ReportExclusion
@@ -523,7 +482,7 @@ export function EditForm({
                 />
               )}
               <FormButton
-                label={deleting ? 'Deleting…' : `Delete ${deleteLabel}`}
+                label={deleting ? 'Deleting…' : `Delete ${kindName}`}
                 variant="danger"
                 disabled={locked}
                 onPress={onDelete}

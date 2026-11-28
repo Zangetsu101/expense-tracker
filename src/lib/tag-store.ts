@@ -33,6 +33,21 @@ export function parseQuickAddTags(text: string): string[] {
   return names;
 }
 
+export function formatTagText(tags: readonly { name: string }[]): string {
+  return tags.map(({ name }) => name).join(', ');
+}
+
+export function parseChangedTagText(
+  original: readonly { name: string }[],
+  tagText: string | undefined,
+): { changed: boolean; names: string[] } {
+  const changed = tagText !== undefined && tagText !== formatTagText(original);
+  return {
+    changed,
+    names: changed && tagText.trim() ? parseQuickAddTags(tagText) : [],
+  };
+}
+
 export async function addTransactionTags(
   tx: Pick<SQLite.SQLiteDatabase, 'getFirstAsync' | 'runAsync'>,
   transactionId: number,

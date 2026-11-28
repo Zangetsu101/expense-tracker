@@ -25,6 +25,7 @@ type AmountInputSlots = {
   dismiss: () => void;
   editing: boolean;
   validationError: string;
+  validationAlert: ReactNode;
 };
 
 export function useAmountInputDraft(initialAmount = '', initiallyOpen = true) {
@@ -49,7 +50,6 @@ export function useAmountInputDraft(initialAmount = '', initiallyOpen = true) {
 type Props = {
   currency?: string;
   disabled?: boolean;
-  inlineValidation?: boolean;
   onChange: (amountMinor: number | undefined) => void;
   children: (slots: AmountInputSlots) => ReactNode;
 };
@@ -70,7 +70,6 @@ export function ControlledAmountInput({
   currency,
   draft,
   disabled: pending = false,
-  inlineValidation = true,
   onChange,
   children,
 }: Props & { draft: ReturnType<typeof useAmountInputDraft> }) {
@@ -136,13 +135,14 @@ export function ControlledAmountInput({
           </Text>
         </Pressable>
       </View>
-      {inlineValidation && !!amount && !!validationError && (
-        <Text accessibilityRole="alert" style={{ color: c.warning }}>
-          {validationError}
-        </Text>
-      )}
     </View>
   );
+  const validationAlert =
+    !!amount && !!validationError ? (
+      <Text accessibilityRole="alert" style={{ color: c.warning }}>
+        {validationError}
+      </Text>
+    ) : null;
   const keypad = (
     <AmountCalculator
       open={calculatorOpen}
@@ -152,5 +152,12 @@ export function ControlledAmountInput({
       onDone={dismiss}
     />
   );
-  return children({ input, keypad, dismiss, editing: calculatorOpen, validationError });
+  return children({
+    input,
+    keypad,
+    dismiss,
+    editing: calculatorOpen,
+    validationError,
+    validationAlert,
+  });
 }

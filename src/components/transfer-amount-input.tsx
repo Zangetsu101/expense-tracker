@@ -30,6 +30,7 @@ type AmountSlots = {
   dismiss: () => void;
   editing: boolean;
   validationError: string;
+  validationAlert: ReactNode;
   applyReceivedPreset: (amount: number) => void;
 };
 
@@ -51,7 +52,6 @@ export function TransferAmountInput({
   initialReceived,
   editingTransfer = false,
   disabled = false,
-  inlineValidation = true,
   onChange,
   children,
 }: {
@@ -61,7 +61,6 @@ export function TransferAmountInput({
   initialReceived?: number;
   editingTransfer?: boolean;
   disabled?: boolean;
-  inlineValidation?: boolean;
   onChange: (paid: number | undefined, received: number | undefined) => void;
   children: (slots: AmountSlots) => ReactNode;
 }) {
@@ -323,18 +322,19 @@ export function TransferAmountInput({
           <Text style={{ color: c.warning }}>Could not load rate. Retry</Text>
         </Pressable>
       )}
-      {inlineValidation && !!error && (
-        <Text accessibilityRole="alert" style={{ color: c.warning }}>
-          {error}
-        </Text>
-      )}
     </View>
   );
+  const validationAlert = error ? (
+    <Text accessibilityRole="alert" style={{ color: c.warning }}>
+      {error}
+    </Text>
+  ) : null;
   return children({
     input,
     applyReceivedPreset,
     editing: focus !== null,
     validationError: error,
+    validationAlert,
     dismiss,
     keypad: (
       <AmountCalculator
