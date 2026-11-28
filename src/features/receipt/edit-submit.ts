@@ -8,7 +8,7 @@ import { writeWithOverpaidCreditCheck } from '@/features/lending/view';
 import type { LinkableExpense } from '@/features/transaction-form/expense-link';
 import { itemDrafts, type ItemDraft } from '@/features/transaction-form/line-items';
 import { splitDraftShares, type SplitDraft } from '@/features/transaction-form/split-expense';
-import type { Receipt } from './queries';
+import type { EditableReceipt } from './queries';
 
 export const editKindNames = {
   EXPENSE: 'expense',
@@ -43,7 +43,7 @@ function snapshotAccount(id: number, name: string, currencyCode: string): Accoun
   return { id, name, currencyCode, isFavorite: 0 };
 }
 
-export function initialEditDraft(receipt: Receipt): EditDraft {
+export function initialEditDraft(receipt: EditableReceipt): EditDraft {
   const transfer = receipt.type === 'TRANSFER' ? receipt : undefined;
   const editable =
     receipt.type !== 'TRANSFER' && receipt.type !== 'WRITE_OFF' ? receipt : undefined;
@@ -94,7 +94,10 @@ export type CommitEditDraft = Omit<EditDraft, 'date' | 'items' | 'tags'> & {
   lineItems: LineItem[];
 };
 
-export async function commitEditDraft(receipt: Receipt, draft: CommitEditDraft): Promise<boolean> {
+export async function commitEditDraft(
+  receipt: EditableReceipt,
+  draft: CommitEditDraft,
+): Promise<boolean> {
   if (receipt.type === 'TRANSFER') {
     if (!draft.source || !draft.destination) return false;
     await saveTransferEdit(receipt, {

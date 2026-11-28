@@ -1,15 +1,20 @@
+import { loadValuation } from '@/lib/investments';
 import { reimbursementReceipt } from '@/features/home/read-home';
 import { queryOptions } from '@tanstack/react-query';
 import { loadEditableTransaction, type EditableTransaction } from '@/lib/transaction-edit';
 import { loadTransfer, type EditableTransfer } from '@/lib/transfers';
 import { loadLendingEntry, type WriteOffEntry } from '@/lib/lending';
 
-export type Receipt =
+export type ValuationReceipt = NonNullable<Awaited<ReturnType<typeof loadValuation>>>;
+
+export type EditableReceipt =
   | (EditableTransaction & {
       reimbursementDetails?: Awaited<ReturnType<typeof reimbursementReceipt>>;
     })
   | EditableTransfer
   | WriteOffEntry;
+
+export type Receipt = EditableReceipt | ValuationReceipt;
 
 /** Reads a Transaction or a Transfer. The result is null when neither exists. */
 export function receiptQuery(id: number) {
@@ -17,7 +22,7 @@ export function receiptQuery(id: number) {
     queryKey: ['receipt', id],
     queryFn: async (): Promise<Receipt | null> => {
       const row = await loadEditableTransaction(id);
-      if (!row) return loadTransfer(id);
+      if (!row) return (await loadTransfer(id)) ?? loadValuation(id);
       return { ...row, reimbursementDetails: await reimbursementReceipt(id, row.type) };
     },
   });

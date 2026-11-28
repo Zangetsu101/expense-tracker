@@ -29,6 +29,7 @@ export type EditableTransaction = LendingLabel & {
   note: string | null;
   excludeFromReport: number;
   reportExclusionLocked: number;
+  dividendInvestmentName?: string | null;
   tags: { id: number; name: string }[];
   lineItems: LineItem[];
   shares: (SplitShare & { name: string })[];
@@ -39,7 +40,9 @@ export type EditableTransaction = LendingLabel & {
 const editableRead = `SELECT t.id, t.type, t.kind, t.amountMinor, t.date, t.accountId, t.categoryId,
   a.name AS accountName, a.currencyCode, c.name AS categoryName, t.note, t.excludeFromReport,
   t.personId, t.lendingKind, person.name AS personName,
-  CASE WHEN t.kind = 'LENDING' THEN 1 ELSE 0 END AS reportExclusionLocked
+  CASE WHEN t.kind = 'LENDING' THEN 1 ELSE 0 END AS reportExclusionLocked,
+  (SELECT a.name FROM investment_dividends d JOIN accounts a ON a.id = d.investmentAccountId
+    WHERE d.transactionId = t.id) AS dividendInvestmentName
   FROM ${accountTransactions} t JOIN accounts a ON a.id = t.accountId
   LEFT JOIN categories c ON c.id = t.categoryId
   LEFT JOIN people person ON person.id = t.personId
@@ -164,18 +167,28 @@ async function editTransaction(
   const link = edit.reimbursement === undefined ? original.reimbursement : edit.reimbursement;
   if (link) {
     if (original.kind === 'EXPENSE') throw new Error('An expense cannot become a reimbursement.');
+    if (original.dividendInvestmentName)
+      throw new Error('A dividend cannot become a reimbursement.');
     await validateReimbursement(db, common.accountId, date, link);
     return { ...common, kind: 'REIMBURSEMENT', excludeFromReport: edit.excludeFromReport, ...link };
+  }
+  if (original.dividendInvestmentName && common.accountId !== original.accountId) {
+    const nonLiquid = await db.getFirstAsync(
+      'SELECT 1 FROM investments WHERE accountId = ? UNION SELECT 1 FROM credit_cards WHERE accountId = ?',
+      [common.accountId, common.accountId],
+    );
+    if (nonLiquid) throw new Error('A Dividend needs Income on a liquid destination Account.');
   }
   const kind = original.kind === 'EXPENSE' ? 'EXPENSE' : 'INCOME';
   const categoryId = edit.categoryId === undefined ? original.categoryId : edit.categoryId;
   if (
     (categoryId !== original.categoryId || original.kind === 'REIMBURSEMENT') &&
-    (categoryId === null ||
-      !(await db.getFirstAsync('SELECT id FROM categories WHERE id = ? AND type = ?', [
-        categoryId,
-        kind,
-      ])))
+    ((categoryId === null && !original.dividendInvestmentName) ||
+      (categoryId !== null &&
+        !(await db.getFirstAsync('SELECT id FROM categories WHERE id = ? AND type = ?', [
+          categoryId,
+          kind,
+        ]))))
   )
     throw new Error(
       kind === 'INCOME' ? 'Choose an income category.' : 'Choose an expense category.',

@@ -34,7 +34,7 @@ import { PersonBlock } from '@/features/transaction-form/person-block';
 import { SplitExpense } from '@/features/transaction-form/split-expense';
 import { theme } from '@/theme';
 import { commitEditDraft, editKindNames, initialEditDraft, type EditKind } from './edit-submit';
-import type { Receipt } from './queries';
+import type { EditableReceipt } from './queries';
 
 const c = theme.colors;
 
@@ -105,7 +105,7 @@ export function EditForm({
   startSaving,
   onSaved,
 }: {
-  receipt: Receipt;
+  receipt: EditableReceipt;
   deleting: boolean;
   onCancel: () => void;
   onDelete: () => void;
@@ -138,7 +138,9 @@ export function EditForm({
   const [committed, setCommitted] = useState(false);
   const [error, setError] = useState('');
 
-  const canLink = editable?.kind === 'INCOME' || editable?.kind === 'REIMBURSEMENT';
+  const isDividend = !!editable?.dividendInvestmentName;
+  const canLink =
+    !isDividend && (editable?.kind === 'INCOME' || editable?.kind === 'REIMBURSEMENT');
   let kind: EditKind = writeOff ? 'WRITE_OFF' : 'TRANSFER';
   if (canLink) kind = expense ? 'REIMBURSEMENT' : 'INCOME';
   else if (editable) kind = editable.kind;
@@ -196,7 +198,9 @@ export function EditForm({
   }, []);
 
   const needsIncomeCategory =
-    kind === 'INCOME' && (editable?.kind === 'REIMBURSEMENT' || initial.categoryId !== undefined);
+    kind === 'INCOME' &&
+    !isDividend &&
+    (editable?.kind === 'REIMBURSEMENT' || initial.categoryId !== undefined);
   const canAddItems = kind === 'EXPENSE' || kind === 'INCOME';
   const supportsItems = canAddItems || initial.items.length > 0;
   let lineItems: ReturnType<typeof parseItems> = [];
@@ -367,7 +371,13 @@ export function EditForm({
                   {(readyAccounts) => (
                     <>
                       <AccountField
-                        accounts={readyAccounts}
+                        accounts={
+                          transfer
+                            ? readyAccounts
+                            : readyAccounts.filter(
+                                (item) => !item.isInvestment && (!isDividend || !item.isCreditCard),
+                              )
+                        }
                         selectedId={source?.id}
                         label={`${incoming ? 'Into' : 'From'} ${source?.name ?? 'an account'}`}
                         incoming={incoming}

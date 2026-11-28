@@ -1,4 +1,4 @@
-import { useCallback, useOptimistic, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   categoriesQuery,
@@ -16,10 +16,19 @@ import {
   type SplitDraft,
 } from '@/features/transaction-form/split-expense';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useHeaderHeight, useNavigation, usePreventRemove } from 'expo-router/react-navigation';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
+import { useHeaderHeight, usePreventRemove } from 'expo-router/react-navigation';
+import {
+  AccessibilityInfo,
+  Alert,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';
 import type { LendingTotal } from '@/lib/lending-totals';
@@ -27,6 +36,8 @@ import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
 import { useRankedCategories } from './use-ranked-categories.ts';
 import { Disclosure, FormButton, JoinedChoice } from '@/components/form-controls';
+import { CategoryChoicesSkeleton, QuickSelectCategory } from '@/components/quick-select-category';
+import { ChoicesSection } from '@/features/transaction-form/choices-section';
 import {
   AccountField,
   AccountFieldSkeleton,
@@ -36,6 +47,7 @@ import {
   DateField,
   defaultReimbursementPayer,
   isIncomingMovement,
+  Label,
   LendingActions,
   NoteField,
   ReportExclusion,
@@ -54,6 +66,7 @@ import {
 import { parseRouteId } from '@/lib/account-selection';
 import { theme } from '@/theme';
 
+const keypadEntryDelay = 350;
 const c = theme.colors;
 type Mode = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'PERSON';
 type PersonAction = Extract<LendingKind, 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY'>;
@@ -131,6 +144,7 @@ function QuickAddForm() {
     currency?: string;
     toId?: string;
     amountMinor?: string;
+    dividend?: string;
   }>();
   const initialAction = [...principalActions, ...repaymentActions].find(
     (option) => option.value === params.action,
@@ -146,6 +160,22 @@ function QuickAddForm() {
     preset === undefined ? '' : (preset / 100).toFixed(2),
     preset === undefined,
   );
+  const [deferKeypad, setDeferKeypad] = useState(preset === undefined);
+  const endKeypadPause = useCallback(() => setDeferKeypad(false), []);
+  useEffect(() => {
+    if (!deferKeypad) return;
+    let active = true;
+    const timer = setTimeout(endKeypadPause, keypadEntryDelay);
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (active && enabled) endKeypadPause();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [deferKeypad, endKeypadPause]);
   const categoryMode = mode === 'EXPENSE' || mode === 'INCOME' ? mode : undefined;
   const categoryRead = useQuery({ ...categoriesQuery(categoryMode ?? 'EXPENSE'), enabled: false });
   const peopleRead = useQuery({ ...peopleQuery(), enabled: false });
@@ -154,6 +184,10 @@ function QuickAddForm() {
   const people = peopleRead.data?.people ?? [];
   const headerHeight = useHeaderHeight();
   const [amountMinor, setAmountMinor] = useState<number | undefined>(preset);
+  const [dividendSelected, setDividendSelected] = useState(params.dividend === '1');
+  const [dividendAmount, setDividendAmount] = useState<number>();
+  const [dividendCategory, setDividendCategory] = useState<number | null>();
+  const dividendDraft = useAmountInputDraft('', false);
   const [receivedAmountMinor, setReceivedAmountMinor] = useState<number>();
   const onTransferAmounts = useCallback((paid: number | undefined, received?: number) => {
     setAmountMinor(paid);
@@ -181,22 +215,25 @@ function QuickAddForm() {
   const [excluded, setExcluded] = useState(false);
   const [moreOptions, setMoreOptions] = useState(false);
   const [date, setDate] = useState(() => new Date());
-  const [saving, setSaving] = useState(false);
+  const [saving, startSave] = useTransition();
+  const [saved, setSaved] = useState(false);
   const [creatingPerson, startCreatingPerson] = useTransition();
   const [shownPeople, showPendingPerson] = useOptimistic(people, withPendingPerson);
   const writePending = saving || creatingPerson;
   const [error, setError] = useState('');
   // Block a second write before React shows the pending state.
   const writeInFlight = useRef(false);
-  const navigation = useNavigation();
-  usePreventRemove(writePending, ({ data: removal }) => {
-    if (!writeInFlight.current) navigation.dispatch(removal.action);
-  });
+  usePreventRemove(writePending, () => {});
+  useEffect(() => {
+    if (saved && !writePending) router.back();
+  }, [saved, writePending]);
   const currency =
     mode === 'PERSON' && action === initialAction && personId === routePersonId
       ? params.currency
       : undefined;
-  const selectedAccount = accounts.find((item) => item.id === accountId);
+  const selectedAccount = accounts.find(
+    (item) => item.id === accountId && (mode === 'TRANSFER' || !item.isInvestment),
+  );
   const splitCurrency =
     mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
   const accountCurrency = reimbursement?.row.currencyCode ?? splitCurrency ?? currency;
@@ -220,17 +257,45 @@ function QuickAddForm() {
   const incoming = isIncomingMovement(mode, action);
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
+  const canPayDividend =
+    mode === 'TRANSFER' &&
+    !!account?.isInvestment &&
+    !!destination &&
+    !destination.isInvestment &&
+    !destination.isCreditCard;
+  const dividend = canPayDividend && dividendSelected;
+  const dividendCategories = useQuery({ ...categoriesQuery('INCOME'), enabled: false });
+  const lastCategory = useQuery({
+    queryKey: ['last-dividend-category'],
+    queryFn: lastDividendCategory,
+    enabled: dividend && dividendCategory === undefined,
+  });
+  const selectedDividendCategory =
+    dividendCategory === undefined ? lastCategory.data?.categoryId : dividendCategory;
+  const dividendCategoryId = dividendCategories.data?.some(
+    ({ id }) => id === selectedDividendCategory,
+  )
+    ? (selectedDividendCategory ?? null)
+    : null;
+  const saveAmount = dividend ? dividendAmount : amountMinor;
   const destinationLabel = `To ${destination?.name ?? 'another account'}`;
   const cross =
-    mode === 'TRANSFER' && destination && destination.currencyCode !== account?.currencyCode;
+    !dividend &&
+    mode === 'TRANSFER' &&
+    destination &&
+    destination.currencyCode !== account?.currencyCode;
   const validAmount =
-    amountMinor !== undefined && amountMinor > 0 && (!cross || receivedAmountMinor !== undefined);
+    saveAmount !== undefined && saveAmount > 0 && (!cross || receivedAmountMinor !== undefined);
   let selectionReady = false;
   let saveLabel: string;
   switch (mode) {
     case 'TRANSFER':
-      selectionReady = !!destination;
-      saveLabel = 'Save transfer';
+      selectionReady =
+        !!destination &&
+        (!dividend ||
+          dividendCategory !== undefined ||
+          (!lastCategory.isPending && !dividendCategories.isPending));
+      saveLabel = dividend ? 'Save dividend' : 'Save transfer';
       break;
     case 'PERSON':
       selectionReady = !!person;
@@ -250,7 +315,7 @@ function QuickAddForm() {
       if (reimbursement) saveLabel = 'Save reimbursement';
       break;
   }
-  const canSave = validAmount && !!account && selectionReady && !creatingPerson;
+  const canSave = validAmount && !!account && selectionReady && !creatingPerson && !saved;
 
   function addPerson(name: string, target: 'PERSON' | 'SPLIT') {
     const trimmed = name.trim();
@@ -295,82 +360,100 @@ function QuickAddForm() {
     setError('');
   }
 
-  async function save() {
-    if (writeInFlight.current || !canSave || !account || amountMinor === undefined) return;
+  function save() {
+    if (writeInFlight.current || !canSave || !account || saveAmount === undefined) return;
     writeInFlight.current = true;
-    setSaving(true);
     setError('');
-    try {
-      if (!Number.isFinite(date.getTime()) || epochDay(date) > epochDay(new Date()))
-        throw new Error('Choose today or a past date.');
-      if (mode === 'TRANSFER') {
-        await addTransfer({
-          amountMinor,
-          receivedAmountMinor,
-          fromAccountId: account.id,
-          toAccountId: toId!,
-          note,
-          date,
-          tagText: tags,
-        });
-      } else if (mode === 'PERSON') {
-        const draft = {
-          personId: person!.id,
-          kind: action,
-          amountMinor,
-          accountId: account.id,
-          date: epochDay(date),
-          note,
-          tagText: tags,
-        };
-        const result = await saveLendingEntry(draft);
-        if (result.status === 'confirmation_required') {
-          if (!(await confirmOverpayment(result.warnings))) return;
-          await saveLendingEntry({ ...draft, confirmOverpayment: true });
-        }
-      } else {
-        await addQuickTransaction(
-          {
-            type: mode,
+    startSave(async () => {
+      try {
+        if (!Number.isFinite(date.getTime()) || epochDay(date) > epochDay(new Date()))
+          throw new Error('Choose today or a past date.');
+        const amountMinor = saveAmount;
+        if (dividend && destination) {
+          await addQuickTransaction(
+            {
+              type: 'INCOME',
+              accountId: destination.id,
+              investmentAccountId: account.id,
+              amountMinor,
+              categoryId: dividendCategoryId,
+              date,
+              note: note.trim() || null,
+            },
+            tags,
+          );
+        } else if (mode === 'TRANSFER') {
+          await addTransfer({
+            amountMinor,
+            receivedAmountMinor,
+            fromAccountId: account.id,
+            toAccountId: toId!,
+            note,
+            date,
+            tagText: tags,
+          });
+        } else if (mode === 'PERSON') {
+          const draft = {
+            personId: person!.id,
+            kind: action,
             amountMinor,
             accountId: account.id,
-            categoryId: reimbursement ? null : categoryIds[mode]!,
-            ...(reimbursement && {
-              reimbursement: { expenseId: reimbursement.row.id, personId: payer ?? null },
-            }),
-            ...(mode === 'EXPENSE' &&
-              split.people.length > 0 && {
-                shares: splitDraftShares(split),
+            date: epochDay(date),
+            note,
+            tagText: tags,
+          };
+          const result = await saveLendingEntry(draft);
+          if (result.status === 'confirmation_required') {
+            if (!(await confirmOverpayment(result.warnings))) return;
+            await saveLendingEntry({ ...draft, confirmOverpayment: true });
+          }
+        } else {
+          await addQuickTransaction(
+            {
+              type: mode,
+              amountMinor,
+              accountId: account.id,
+              categoryId: reimbursement ? null : categoryIds[mode]!,
+              ...(reimbursement && {
+                reimbursement: { expenseId: reimbursement.row.id, personId: payer ?? null },
               }),
-            ...(excluded && { excludeFromReport: true }),
-            ...(!reimbursement && items.length > 0 && { lineItems: parseItems(items) }),
-            date,
-            note: note.trim() || null,
-          },
-          tags,
-        );
+              ...(mode === 'EXPENSE' &&
+                split.people.length > 0 && {
+                  shares: splitDraftShares(split),
+                }),
+              ...(excluded && { excludeFromReport: true }),
+              ...(!reimbursement && items.length > 0 && { lineItems: parseItems(items) }),
+              date,
+              note: note.trim() || null,
+            },
+            tags,
+          );
+        }
+        setSaved(true);
+      } catch (cause) {
+        setError(String(cause));
+      } finally {
+        writeInFlight.current = false;
       }
-      writeInFlight.current = false;
-      router.back();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      writeInFlight.current = false;
-      setSaving(false);
-    }
+    });
   }
 
-  const AmountEntry = mode === 'TRANSFER' ? TransferAmountInput : ControlledAmountInput;
+  const transferAmount = mode === 'TRANSFER' && !dividend;
+  const AmountEntry = transferAmount ? TransferAmountInput : ControlledAmountInput;
+  const changeSingleAmount = dividend ? setDividendAmount : setAmountMinor;
   return (
     <AmountEntry
       source={account}
       destination={destination}
       initialReceived={preset}
       initialPaid={preset === undefined ? amountMinor : undefined}
-      draft={amountDraft}
-      currency={account?.currencyCode}
+      key={dividend ? 'dividend' : 'entry'}
+      draft={dividend ? dividendDraft : amountDraft}
+      currency={dividend ? destination.currencyCode : account?.currencyCode}
+      deferKeypad={deferKeypad}
+      onRequestKeypad={endKeypadPause}
       disabled={saving}
-      onChange={mode === 'TRANSFER' ? onTransferAmounts : setAmountMinor}
+      onChange={transferAmount ? onTransferAmounts : changeSingleAmount}
     >
       {({
         input,
@@ -398,6 +481,7 @@ function QuickAddForm() {
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={() => {
               dismissCalculator();
+              endKeypadPause();
             }}
             contentContainerStyle={{ padding: 22, gap: 18, paddingBottom: 48 }}
           >
@@ -407,6 +491,7 @@ function QuickAddForm() {
               style={{ gap: 18 }}
               onTouchStart={() => {
                 dismissCalculator();
+                endKeypadPause();
               }}
             >
               <JoinedChoice
@@ -422,8 +507,10 @@ function QuickAddForm() {
                     );
                     setPreset(undefined);
                   }
+                  if (mode !== value) endKeypadPause();
                   setMode(value);
                   setMoreOptions(false);
+                  setDividendSelected(false);
                   setError('');
                 }}
               />
@@ -438,7 +525,11 @@ function QuickAddForm() {
                 {(readyAccounts) => (
                   <>
                     <AccountField
-                      accounts={readyAccounts}
+                      accounts={
+                        mode === 'TRANSFER'
+                          ? readyAccounts
+                          : readyAccounts.filter((item) => !item.isInvestment)
+                      }
                       selectedId={accountId}
                       label={accountLabel}
                       incoming={incoming}
@@ -447,6 +538,7 @@ function QuickAddForm() {
                       disabled={saving}
                       onSelect={({ id }) => {
                         setAccountId(id);
+                        setDividendSelected(false);
                         setToId((current) => (current !== id ? current : undefined));
                         setError('');
                       }}
@@ -458,7 +550,10 @@ function QuickAddForm() {
                         selectedId={toId}
                         label={destinationLabel}
                         disabled={saving}
-                        onSelect={({ id }) => setToId(id)}
+                        onSelect={({ id, isInvestment, isCreditCard }) => {
+                          setToId(id);
+                          if (isInvestment || isCreditCard) setDividendSelected(false);
+                        }}
                         onPreset={
                           'applyReceivedPreset' in amountActions
                             ? amountActions.applyReceivedPreset
@@ -469,6 +564,44 @@ function QuickAddForm() {
                   </>
                 )}
               </AccountsSection>
+              {canPayDividend && (
+                <JoinedChoice
+                  value={dividend ? 'DIVIDEND' : 'CAPITAL'}
+                  options={[
+                    { value: 'CAPITAL', label: 'Capital withdrawal' },
+                    { value: 'DIVIDEND', label: 'Dividend payout' },
+                  ]}
+                  onChange={(value) => setDividendSelected(value === 'DIVIDEND')}
+                  disabled={saving}
+                />
+              )}
+              {dividend && (
+                <View style={{ gap: 8 }}>
+                  <Label>Income category · optional</Label>
+                  <ChoicesSection
+                    options={categoriesQuery('INCOME')}
+                    label="income categories"
+                    pending={<CategoryChoicesSkeleton />}
+                  >
+                    {(categoryChoices) => (
+                      <>
+                        <QuickSelectCategory
+                          categories={categoryChoices}
+                          selectedId={dividendCategoryId ?? undefined}
+                          onSelect={setDividendCategory}
+                          disabled={saving}
+                        />
+                        <JoinedChoice
+                          value={dividendCategoryId === null ? 'NONE' : ''}
+                          options={[{ value: 'NONE', label: 'No category' }]}
+                          disabled={saving}
+                          onChange={() => setDividendCategory(null)}
+                        />
+                      </>
+                    )}
+                  </ChoicesSection>
+                </View>
+              )}
               {mode === 'PERSON' && (
                 <>
                   <PersonBlock
