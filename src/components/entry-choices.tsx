@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import type { Account } from '@/lib/database';
 import type { LendingTotal } from '@/lib/lending-totals';
 import { pressableOpacity, theme } from '@/theme';
@@ -81,18 +89,15 @@ function AccountChip({
   account,
   selected,
   disabled,
-  onSheet = false,
+  style,
   onPress,
 }: {
   account: Account;
   selected: boolean;
   disabled: boolean;
-  /** Uses a lighter color that stays visible on the surface color of a sheet. */
-  onSheet?: boolean;
+  style?: StyleProp<ViewStyle>;
   onPress: () => void;
 }) {
-  let backgroundColor = onSheet ? c.raised : '#1d2a30';
-  if (selected) backgroundColor = c.selected;
   return (
     <Pressable
       accessibilityRole="button"
@@ -102,10 +107,12 @@ function AccountChip({
       onPress={onPress}
       style={({ pressed }) => [
         accountStyles.chip,
+        { backgroundColor: '#1d2a30' },
+        style,
         {
-          backgroundColor,
           opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.7 }),
         },
+        selected && { backgroundColor: c.selected },
       ]}
     >
       <AccountChipLabel

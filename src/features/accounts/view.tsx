@@ -483,7 +483,7 @@ export function AddAccountSheet({
                         account={account}
                         selected={selected}
                         disabled={pending}
-                        onSheet
+                        style={{ backgroundColor: colors.raised }}
                         onPress={() =>
                           onChange({ ...form, parentAccountId: selected ? null : account.id })
                         }
