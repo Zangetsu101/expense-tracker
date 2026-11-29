@@ -12,7 +12,12 @@ export type CardBill = CreditCardSettings & {
   owedMinor: number;
   unbilledMinor: number;
   creditMinor: number;
+  /** What was owed on the statement date, before later payments and refunds. */
+  statementMinor: number;
+  /** True when no opening amount and no Transaction falls on or before the statement date. */
+  firstStatement: boolean;
   statementDate: number | null;
+  nextStatementDate: number | null;
   dueDate: number | null;
   overdue: boolean;
 };
@@ -37,12 +42,23 @@ export function calculateCardBill(
   let balance = openingBalanceMinor;
   let statementBalance = openingBalanceMinor;
   let payments = 0;
+  let firstStatement = statementDate !== null && openingBalanceMinor === 0;
   for (const movement of movements) {
     if (movement.date > today) continue;
     balance += movement.changeMinor;
-    if (statementDate !== null && movement.date <= statementDate)
+    if (statementDate !== null && movement.date <= statementDate) {
       statementBalance += movement.changeMinor;
-    else if (movement.changeMinor > 0) payments += movement.changeMinor;
+      firstStatement = false;
+    } else if (movement.changeMinor > 0) payments += movement.changeMinor;
+  }
+  let nextStatementDate: number | null = null;
+  if (statementDate !== null) {
+    const anchor = new Date(statementDate * 86400000);
+    nextStatementDate = monthDay(
+      anchor.getUTCFullYear(),
+      anchor.getUTCMonth() + 1,
+      settings.statementDay!,
+    );
   }
   const owedMinor = Math.max(0, -balance);
   const billMinor =
@@ -62,7 +78,10 @@ export function calculateCardBill(
     owedMinor,
     unbilledMinor: owedMinor - billMinor,
     creditMinor: Math.max(0, balance),
+    statementMinor: statementDate === null ? 0 : Math.max(0, -statementBalance),
+    firstStatement,
     statementDate,
+    nextStatementDate,
     dueDate,
     overdue: billMinor > 0 && dueDate !== null && today > dueDate,
   };

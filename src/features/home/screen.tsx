@@ -1,5 +1,5 @@
 import { AppSheet } from '@/components/app-sheet';
-import { Bills } from './bills.tsx';
+import { Bills, CardsList } from './bills.tsx';
 import type { DeckAccount } from './deck';
 import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -51,7 +51,7 @@ function Home({ reset }: { reset: () => void }) {
   const cards = deckCards(deck.accounts);
   const [selected, setSelected] = useState(() => cards[0].accountId);
   const [setting, setSetting] = useState(() => deck.period);
-  const [sheet, setSheet] = useState<'period' | 'accounts' | 'bills' | null>(null);
+  const [sheet, setSheet] = useState<'period' | 'accounts' | 'cards' | null>(null);
   const deckRef = useRef<FlatList<DeckItem>>(null);
   const savePeriod = useMutation({
     mutationFn: savePeriodSetting,
@@ -92,7 +92,7 @@ function Home({ reset }: { reset: () => void }) {
       pathname: '/quick-add',
       params: accountParams(quickAddAccountId),
     });
-  const [billAccounts, setBillAccounts] = useState<DeckAccount[]>([]);
+  const [sheetCards, setSheetCards] = useState<DeckAccount[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
     const source =
@@ -119,9 +119,10 @@ function Home({ reset }: { reset: () => void }) {
     width: width - pageGutter - cardPeek,
     reset,
     onSettle: settle,
-    onBills: (accounts) => {
-      setBillAccounts(accounts);
-      setSheet('bills');
+    onShowAccount: showAccount,
+    onCards: (accounts) => {
+      setSheetCards(accounts);
+      setSheet('cards');
     },
     onOpenPeriod: () => setSheet('period'),
   };
@@ -156,10 +157,10 @@ function Home({ reset }: { reset: () => void }) {
           </View>
         }
       />
-      {sheet === 'bills' && (
+      {sheet === 'cards' && (
         <AppSheet pending={false} onDismiss={() => setSheet(null)}>
-          <ScrollView accessibilityLabel="Bills to settle list" style={{ width, maxHeight: 500 }}>
-            <Bills accounts={billAccounts} onSettle={settle} />
+          <ScrollView accessibilityLabel="Cards list" style={{ width, maxHeight: 500 }}>
+            <CardsList accounts={sheetCards} onSettle={settle} />
           </ScrollView>
         </AppSheet>
       )}

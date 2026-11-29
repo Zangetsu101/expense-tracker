@@ -1,5 +1,13 @@
 import { Suspense, useState, type ReactNode, type Ref } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, View, type TextStyle } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type TextStyle,
+} from 'react-native';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -7,6 +15,7 @@ import { ErrorBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { RollingNumber } from '@/components/motion';
 import { currencySymbol } from '@/lib/currency';
+import type { CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
@@ -66,7 +75,8 @@ export type CardContext = {
   reset: () => void;
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
-  onBills: (accounts: DeckAccount[]) => void;
+  onShowAccount: (accountId: number) => void;
+  onCards: (cards: DeckAccount[]) => void;
 };
 
 /** The balance on the day that a touch on the chart selects. */
@@ -93,19 +103,20 @@ export function HomeCard({
     rate: displayRate,
     mainCurrency,
   });
+  const bill = account?.bill;
   let amount: ReactNode;
   if (card.face === 'trend' && scrub !== null)
     amount = <Amount minor={scrub} currency={card.account.currencyCode} still />;
-  else if (account)
+  else if (account && bill)
     amount = (
       <Amount
-        minor={
-          account.bill ? account.bill.creditMinor || account.bill.billMinor : account.balanceMinor
-        }
+        minor={bill.creditMinor || bill.owedMinor}
         currency={account.currencyCode}
-        credit={!!account.bill?.creditMinor}
+        credit={!!bill.creditMinor}
       />
     );
+  else if (account)
+    amount = <Amount minor={account.balanceMinor} currency={account.currencyCode} />;
   else amount = <AllBalance summary={summary} />;
   return (
     <View
@@ -158,14 +169,23 @@ export function HomeCard({
         </Pressable>
       </View>
       {!account && <Text style={{ color: c.muted, fontSize: 12 }}>In your accounts</Text>}
+      {bill && (
+        <Text style={{ color: bill.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
+          {bill.creditMinor ? 'Credit' : 'Owed now'}
+        </Text>
+      )}
       {amount}
-      {account?.bill ? (
+      {account && bill ? (
         <CreditCardBody account={account} onSettle={() => context.onSettle(account)} />
       ) : (
         <>
-          <BillTotal
-            currency={account?.currencyCode ?? mainCurrency}
-            accounts={accounts.filter(
+          <AfterCards
+            money={
+              account
+                ? { currencyCode: account.currencyCode, amountMinor: account.balanceMinor }
+                : summary.total
+            }
+            cards={accounts.filter(
               (a) => a.bill && (account === null || a.bill.parentAccountId === account.id),
             )}
             context={context}
@@ -177,28 +197,99 @@ export function HomeCard({
   );
 }
 
+/** The amount and the line under it for one row of a Credit Card: the Bill, or spending not billed yet. */
+function BillRow({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <View style={{ gap: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+        <Text style={{ color: c.text, flex: 1 }}>{label}</Text>
+        {value}
+      </View>
+      {detail && <Text style={{ color: c.muted, fontSize: 12 }}>{detail}</Text>}
+    </View>
+  );
+}
+
+const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['tabular-nums'] };
+
+function billDue(bill: CardBill): ReactNode {
+  if (bill.statementDate === null && bill.dueDate === null)
+    return 'All owed is billed · no statement day set';
+  if (bill.overdue)
+    return (
+      <Text style={{ color: c.warning, fontWeight: '700' }}>
+        Overdue since {shortDay(bill.dueDate!)}
+      </Text>
+    );
+  return bill.dueDate === null ? 'No due day set' : `Due ${shortDay(bill.dueDate)}`;
+}
+
 function CreditCardBody({ account, onSettle }: { account: DeckAccount; onSettle: () => void }) {
   const bill = account.bill!;
-  let billLabel = 'Bill to settle';
-  if (bill.creditMinor) billLabel = 'Credit';
-  else if (bill.statementDate !== null) billLabel = `Statement ${shortDay(bill.statementDate)}`;
+  const money = (minor: number) => formatBalance(minor, account.currencyCode);
+  const { statementDate, nextStatementDate } = bill;
+  let row: ReactNode;
+  if (statementDate === null || bill.billMinor > 0) {
+    const paid = bill.statementMinor - bill.billMinor;
+    row = (
+      <BillRow
+        label={statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`}
+        value={
+          <Text style={[rowAmount, bill.overdue && { color: c.warning }]}>
+            {money(bill.billMinor)}
+          </Text>
+        }
+        detail={
+          <>
+            {billDue(bill)}
+            {paid > 0 && ` · ${money(paid)} paid of ${money(bill.statementMinor)}`}
+          </>
+        }
+      />
+    );
+  } else if (bill.firstStatement)
+    row = (
+      <BillRow
+        label="Bill"
+        value={<Text style={{ color: c.muted }}>None yet</Text>}
+        detail={`First statement ${shortDay(nextStatementDate!)}`}
+      />
+    );
+  else
+    row = (
+      <BillRow
+        label={`Bill ${shortDay(statementDate)}`}
+        value={
+          bill.statementMinor > 0 ? (
+            <Text style={{ color: c.accent, fontWeight: '700' }}>Settled ✓</Text>
+          ) : (
+            <Text style={{ color: c.muted }}>None</Text>
+          )
+        }
+      />
+    );
   return (
     <View style={{ gap: 8 }}>
-      <Text style={{ color: bill.creditMinor ? c.accent : c.muted }}>{billLabel}</Text>
-      {bill.dueDate !== null && bill.billMinor > 0 && (
-        <Text
-          style={{
-            color: bill.overdue ? c.warning : c.text,
-            fontWeight: bill.overdue ? '700' : '400',
-          }}
-        >
-          {bill.overdue ? 'Overdue' : 'Due'} {shortDay(bill.dueDate)}
-        </Text>
-      )}
-      {bill.unbilledMinor > 0 && (
-        <Text style={{ color: c.muted }}>
-          Not billed yet · {formatBalance(bill.unbilledMinor, account.currencyCode)}
-        </Text>
+      {row}
+      {statementDate !== null && (
+        <>
+          <View
+            style={{ height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' }}
+          />
+          <BillRow
+            label="Not billed yet"
+            value={<Text style={rowAmount}>{money(bill.unbilledMinor)}</Text>}
+            detail={`Statement ${shortDay(nextStatementDate!)}`}
+          />
+        </>
       )}
       {bill.owedMinor > 0 && (
         <Pressable
@@ -214,46 +305,78 @@ function CreditCardBody({ account, onSettle }: { account: DeckAccount; onSettle:
   );
 }
 
-function BillTotal({
-  accounts,
+/**
+ * The money that is left after the user pays all that is owed on the Credit Cards.
+ * Without one total for the money, it shows what is owed on the cards instead.
+ */
+function AfterCards({
+  money,
+  cards,
   context,
-  currency,
 }: {
-  accounts: DeckAccount[];
+  money: { currencyCode: string; amountMinor: number } | null;
+  cards: DeckAccount[];
   context: CardContext;
-  currency: string;
 }) {
-  const bills = accounts.filter((a) => a.bill!.billMinor > 0);
-  if (!bills.length) return null;
-  const parts = homeBalances(
-    bills.map((a) => ({ id: a.id, currencyCode: a.currencyCode, balanceMinor: a.bill!.billMinor })),
-    null,
-  );
+  const owing = cards.filter((a) => a.bill!.owedMinor > 0);
+  if (!owing.length) return null;
   const rate =
     context.displayRate && validDisplayRate(context.displayRate) ? context.displayRate : null;
-  const converted = convertTo(
-    parts.map((part) => ({ currencyCode: part.currencyCode, amountMinor: part.balanceMinor })),
-    rate,
-    currency,
-  );
-  const approximate = converted !== null && parts.some((part) => part.currencyCode !== currency);
-  const total =
-    converted !== null
-      ? `${approximate ? '≈ ' : ''}${formatBalance(converted, currency)}`
-      : parts.map((part) => formatBalance(part.balanceMinor, part.currencyCode)).join(' · ');
-  const due = bills
-    .flatMap((a) => (a.bill!.dueDate === null ? [] : [a.bill!.dueDate!]))
+  const currency = money?.currencyCode ?? context.mainCurrency;
+  const total = (pick: (bill: CardBill) => number) =>
+    convertTo(
+      owing.map((a) => ({ currencyCode: a.currencyCode, amountMinor: pick(a.bill!) })),
+      rate,
+      currency,
+    );
+  const owed = total((bill) => bill.owedMinor);
+  const billed = total((bill) => bill.billMinor);
+  const unbilled = total((bill) => bill.unbilledMinor);
+  const approximate = owing.some((a) => a.currencyCode !== currency) ? '≈ ' : '';
+  let title: string;
+  if (money && owed !== null)
+    title = `${approximate}${formatBalance(money.amountMinor - owed, currency)} after cards`;
+  else if (owed !== null) title = `${approximate}${formatBalance(owed, currency)} on cards`;
+  else
+    title = `${homeBalances(
+      owing.map((a) => ({
+        id: a.id,
+        currencyCode: a.currencyCode,
+        balanceMinor: a.bill!.owedMinor,
+      })),
+      null,
+    )
+      .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
+      .join(' · ')} on cards`;
+  const overdue = owing.some((a) => a.bill!.overdue);
+  const due = owing
+    .filter(
+      (a) => a.bill!.billMinor > 0 && a.bill!.dueDate !== null && (!overdue || a.bill!.overdue),
+    )
+    .map((a) => a.bill!.dueDate!)
     .sort((a, b) => a - b)[0];
+  let dueText = 'billed';
+  if (due !== undefined) dueText = `${overdue ? 'overdue since' : 'due'} ${shortDay(due)}`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Bills to settle ${total}`}
-      onPress={() => (bills.length === 1 ? context.onSettle(bills[0]) : context.onBills(bills))}
-      style={{ minHeight: 44, justifyContent: 'center' }}
+      accessibilityLabel={title}
+      onPress={() =>
+        owing.length === 1 ? context.onShowAccount(owing[0].id) : context.onCards(owing)
+      }
+      style={{ minHeight: 44, justifyContent: 'center', gap: 2 }}
     >
-      <Text style={{ color: c.warning, fontWeight: '700' }}>{total} bills to settle</Text>
-      {due !== undefined && (
-        <Text style={{ color: c.muted, fontSize: 12 }}>Next due {shortDay(due)}</Text>
+      <Text style={{ color: c.text, fontWeight: '700' }}>{title}</Text>
+      {billed !== null && unbilled !== null && (
+        <Text style={{ color: c.muted, fontSize: 12 }}>
+          {billed > 0 && (
+            <Text style={{ color: c.warning, fontWeight: overdue ? '700' : '400' }}>
+              −{formatBalance(billed, currency)} {dueText}
+            </Text>
+          )}
+          {billed > 0 && unbilled > 0 && ' · '}
+          {unbilled > 0 && `−${formatBalance(unbilled, currency)} not billed`}
+        </Text>
       )}
     </Pressable>
   );
