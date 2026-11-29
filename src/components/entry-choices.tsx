@@ -76,13 +76,17 @@ export function AccountChoices({
   accounts,
   selectedId,
   disabled,
+  onSheet = false,
   onSelect,
 }: {
   accounts: Account[];
   selectedId?: number;
   disabled: boolean;
+  /** Uses a lighter chip color that stays visible on the surface color of a sheet. */
+  onSheet?: boolean;
   onSelect: (id: number) => void;
 }) {
+  const chipColor = onSheet ? c.raised : '#1d2a30';
   return (
     <View style={accountStyles.choices}>
       {accounts.map((account) => {
@@ -98,7 +102,7 @@ export function AccountChoices({
             style={({ pressed }) => [
               accountStyles.chip,
               {
-                backgroundColor: selected ? c.selected : '#1d2a30',
+                backgroundColor: selected ? c.selected : chipColor,
                 opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.7 }),
               },
             ]}

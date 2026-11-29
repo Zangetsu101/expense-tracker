@@ -438,7 +438,8 @@ test('create a card with a parent in another Currency, statement days and an ope
   await user.type(screen.getByLabelText('Currency code'), 'BDT');
   await user.clear(screen.getByLabelText('Owed now'));
   await user.type(screen.getByLabelText('Owed now'), '25.50');
-  await user.press(screen.getByRole('radio', { name: 'Cash' }));
+  await user.press(screen.getByRole('button', { name: 'Cash, USD, favorite' }));
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeSelected();
   await user.type(screen.getByLabelText('Statement day'), '20');
   await user.type(screen.getByLabelText('Due day'), '5');
   await user.press(screen.getByRole('button', { name: 'Create account' }));
@@ -452,6 +453,44 @@ test('create a card with a parent in another Currency, statement days and an ope
         statementDay: 20,
         dueDay: 5,
       }),
+    ),
+  );
+});
+
+test('a card with no account that can pay it shows no Pays from choice', async () => {
+  const user = userEvent.setup();
+  const card = {
+    ...bank,
+    card: { accountId: 2, parentAccountId: null, statementDay: null, dueDay: null },
+  };
+  jest.mocked(listManagedAccounts).mockResolvedValue([card]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(card, -700)]);
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: 'Edit Bank' }));
+  expect(screen.getByLabelText('Statement day')).toBeOnTheScreen();
+  expect(screen.queryByText('Pays from · optional')).not.toBeOnTheScreen();
+});
+
+test('pressing the selected parent again clears the account that pays the card', async () => {
+  const user = userEvent.setup();
+  const card = {
+    ...bank,
+    card: { accountId: 2, parentAccountId: 1, statementDay: null, dueDay: null },
+  };
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, card]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
+  jest.mocked(updateAccount).mockResolvedValue();
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: 'Edit Bank' }));
+  const parent = screen.getByRole('button', { name: 'Cash, USD, favorite' });
+  expect(parent).toBeSelected();
+  await user.press(parent);
+  expect(parent).not.toBeSelected();
+  await user.press(screen.getByRole('button', { name: 'Save account' }));
+  await waitFor(() =>
+    expect(updateAccount).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ isCreditCard: true, parentAccountId: null }),
     ),
   );
 });
