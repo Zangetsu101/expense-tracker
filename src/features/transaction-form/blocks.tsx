@@ -68,15 +68,17 @@ export function AccountField({
       style={{ gap: 10 }}
     >
       <Label>{label}</Label>
-      <AccountChoices
-        accounts={eligible}
-        selectedId={selectedId}
-        disabled={disabled}
-        onSelect={(id) => {
-          const selected = eligible.find((item) => item.id === id);
-          if (selected) onSelect(selected);
-        }}
-      />
+      <AccountChoices>
+        {eligible.map((account) => (
+          <AccountChoices.Chip
+            key={account.id}
+            account={account}
+            selected={account.id === selectedId}
+            disabled={disabled}
+            onPress={() => onSelect(account)}
+          />
+        ))}
+      </AccountChoices>
       {!eligible.length && (
         <Hint>
           {currency
@@ -110,15 +112,17 @@ export function TransferDestinationField({
   return (
     <View accessibilityLabel="Transfer destination" style={{ gap: 10 }}>
       <Label>{label}</Label>
-      <AccountChoices
-        accounts={destinations}
-        selectedId={selectedId}
-        disabled={disabled}
-        onSelect={(id) => {
-          const selected = destinations.find((item) => item.id === id);
-          if (selected) onSelect(selected);
-        }}
-      />
+      <AccountChoices>
+        {destinations.map((account) => (
+          <AccountChoices.Chip
+            key={account.id}
+            account={account}
+            selected={account.id === selectedId}
+            disabled={disabled}
+            onPress={() => onSelect(account)}
+          />
+        ))}
+      </AccountChoices>
       {onPreset && (
         <TransferBillChoices
           destination={destinations.find((item) => item.id === selectedId)}

@@ -474,15 +474,23 @@ export function AddAccountSheet({
             {payers.length > 0 && (
               <>
                 <Text style={{ color: colors.muted }}>Pays from · optional</Text>
-                <AccountChoices
-                  accounts={payers}
-                  selectedId={form.parentAccountId ?? undefined}
-                  disabled={pending}
-                  onSheet
-                  onSelect={(id) =>
-                    onChange({ ...form, parentAccountId: id === form.parentAccountId ? null : id })
-                  }
-                />
+                <AccountChoices>
+                  {payers.map((account) => {
+                    const selected = account.id === form.parentAccountId;
+                    return (
+                      <AccountChoices.Chip
+                        key={account.id}
+                        account={account}
+                        selected={selected}
+                        disabled={pending}
+                        onSheet
+                        onPress={() =>
+                          onChange({ ...form, parentAccountId: selected ? null : account.id })
+                        }
+                      />
+                    );
+                  })}
+                </AccountChoices>
               </>
             )}
             <FormInput

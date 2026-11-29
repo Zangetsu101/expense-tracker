@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Account } from '@/lib/database';
 import type { LendingTotal } from '@/lib/lending-totals';
@@ -72,52 +73,51 @@ export function AccountChoicesSkeleton() {
   );
 }
 
-export function AccountChoices({
-  accounts,
-  selectedId,
+function AccountChoicesList({ children }: { children: ReactNode }) {
+  return <View style={accountStyles.choices}>{children}</View>;
+}
+
+function AccountChip({
+  account,
+  selected,
   disabled,
   onSheet = false,
-  onSelect,
+  onPress,
 }: {
-  accounts: Account[];
-  selectedId?: number;
+  account: Account;
+  selected: boolean;
   disabled: boolean;
-  /** Uses a lighter chip color that stays visible on the surface color of a sheet. */
+  /** Uses a lighter color that stays visible on the surface color of a sheet. */
   onSheet?: boolean;
-  onSelect: (id: number) => void;
+  onPress: () => void;
 }) {
-  const chipColor = onSheet ? c.raised : '#1d2a30';
+  let backgroundColor = onSheet ? c.raised : '#1d2a30';
+  if (selected) backgroundColor = c.selected;
   return (
-    <View style={accountStyles.choices}>
-      {accounts.map((account) => {
-        const selected = account.id === selectedId;
-        return (
-          <Pressable
-            key={account.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${account.name}, ${account.currencyCode}${account.isFavorite ? ', favorite' : ''}`}
-            accessibilityState={{ selected, disabled }}
-            disabled={disabled}
-            onPress={() => onSelect(account.id)}
-            style={({ pressed }) => [
-              accountStyles.chip,
-              {
-                backgroundColor: selected ? c.selected : chipColor,
-                opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.7 }),
-              },
-            ]}
-          >
-            <AccountChipLabel
-              name={account.isFavorite ? `${account.name} ★` : account.name}
-              currency={account.currencyCode}
-              selected={selected}
-            />
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${account.name}, ${account.currencyCode}${account.isFavorite ? ', favorite' : ''}`}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        accountStyles.chip,
+        {
+          backgroundColor,
+          opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.7 }),
+        },
+      ]}
+    >
+      <AccountChipLabel
+        name={account.isFavorite ? `${account.name} ★` : account.name}
+        currency={account.currencyCode}
+        selected={selected}
+      />
+    </Pressable>
   );
 }
+
+export const AccountChoices = Object.assign(AccountChoicesList, { Chip: AccountChip });
 
 export function personBalanceSummary(
   totals: LendingTotal[],
