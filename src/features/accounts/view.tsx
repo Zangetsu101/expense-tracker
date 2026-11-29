@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { reverseAmountSign, type ManagedAccount } from '@/lib/accounts';
 import { countLabel, formatBalance } from '@/lib/transaction-format';
 import { AppSheet } from '@/components/app-sheet';
+import { AccountChoices } from '@/components/entry-choices';
 import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { theme } from '@/theme';
@@ -398,6 +399,7 @@ export function AddAccountSheet({
   else if (form.isInvestment) kind = 'INVESTMENT';
   let openingLabel = 'Opening balance';
   if (form.isCreditCard) openingLabel = form.id ? 'Opening amount owed' : 'Owed now';
+  const payers = accounts.filter((a) => !a.card && !a.isInvestment && a.id !== form.id);
   return (
     <AppSheet
       pending={pending}
@@ -469,20 +471,28 @@ export function AddAccountSheet({
         />
         {form.isCreditCard && (
           <>
-            <Text style={{ color: colors.muted }}>Pays from</Text>
-            <JoinedChoice
-              value={String(form.parentAccountId ?? '')}
-              options={[
-                { value: '', label: 'None' },
-                ...accounts
-                  .filter((a) => !a.card && !a.isInvestment && a.id !== form.id)
-                  .map((a) => ({ value: String(a.id), label: a.name })),
-              ]}
-              disabled={pending}
-              onChange={(value) =>
-                onChange({ ...form, parentAccountId: value ? Number(value) : null })
-              }
-            />
+            {payers.length > 0 && (
+              <>
+                <Text style={{ color: colors.muted }}>Pays from · optional</Text>
+                <AccountChoices>
+                  {payers.map((account) => {
+                    const selected = account.id === form.parentAccountId;
+                    return (
+                      <AccountChoices.Chip
+                        key={account.id}
+                        account={account}
+                        selected={selected}
+                        disabled={pending}
+                        style={{ backgroundColor: colors.raised }}
+                        onPress={() =>
+                          onChange({ ...form, parentAccountId: selected ? null : account.id })
+                        }
+                      />
+                    );
+                  })}
+                </AccountChoices>
+              </>
+            )}
             <FormInput
               accessibilityLabel="Statement day"
               placeholder="Statement day · optional (1–31)"
