@@ -20,7 +20,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { calculateCardBill } = await import('./credit-cards.ts');
+const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
 const day = (text) => Date.parse(text) / 86400000;
 const card = { accountId: 2, parentAccountId: 1, statementDay: 20, dueDay: 5 };
 const movement = (date, changeMinor) => ({ date: day(date), changeMinor });
@@ -36,6 +36,8 @@ test('statement-day purchases are billed; newer spending is separate and partial
     ],
     day('2026-11-06'),
   );
+  assert.equal(bill.statementMinor, 12000);
+  assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.billMinor, 7000);
   assert.equal(bill.owedMinor, 11000);
   assert.equal(bill.unbilledMinor, 4000);
@@ -51,13 +53,18 @@ test('statement and due days clamp in short months, and due date itself is not o
     day('2026-03-15'),
   );
   assert.equal(bill.statementDate, day('2026-02-28'));
+  assert.equal(bill.nextStatementDate, day('2026-03-31'));
+  assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.dueDate, day('2026-03-31'));
   assert.equal(bill.overdue, false);
   assert.equal(calculateCardBill(card, -500, [], day('2026-11-05')).overdue, false);
 });
 test('unscheduled cards bill all owed and overpayments remain credit', () => {
   const settings = { ...card, statementDay: null, dueDay: null };
-  assert.equal(calculateCardBill(settings, -1500, [], day('2026-11-01')).billMinor, 1500);
+  const unscheduled = calculateCardBill(settings, -1500, [], day('2026-11-01'));
+  assert.equal(unscheduled.billMinor, 1500);
+  assert.equal(unscheduled.statementMinor, 0);
+  assert.equal(unscheduled.nextStatementDate, null);
   const paid = calculateCardBill(card, -1000, [movement('2026-10-25', 1500)], day('2026-11-01'));
   assert.equal(paid.creditMinor, 500);
   assert.equal(paid.billMinor, 0);
@@ -88,4 +95,52 @@ test('settling the statement leaves newer purchases unbilled', () => {
   assert.equal(bill.billMinor, 0);
   assert.equal(bill.owedMinor, 500);
   assert.equal(bill.unbilledMinor, 500);
+});
+
+test('a new card with spending only after the last statement has no Bill yet and names its first statement', () => {
+  const bill = calculateCardBill(
+    { ...card, statementDay: 28, dueDay: 12 },
+    0,
+    [movement('2026-11-29', -120000)],
+    day('2026-11-29'),
+  );
+  assert.equal(bill.beforeFirstStatement, true);
+  assert.equal(bill.statementMinor, 0);
+  assert.equal(bill.owedMinor, 120000);
+  assert.equal(bill.unbilledMinor, 120000);
+  assert.equal(bill.nextStatementDate, day('2026-12-28'));
+});
+
+test('a card with no opening amount has a statement once it has spending on or before the statement date', () => {
+  const bill = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
+  assert.equal(bill.beforeFirstStatement, false);
+  assert.equal(bill.statementMinor, 800);
+});
+
+test('the phase of the Bill is open while a Bill is left or without a statement day, none-yet before the first statement, and settled otherwise', () => {
+  const open = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
+  const unscheduled = calculateCardBill(
+    { ...card, statementDay: null },
+    0,
+    [movement('2026-10-19', -800)],
+    day('2026-11-01'),
+  );
+  const noBillYet = calculateCardBill(card, 0, [movement('2026-10-29', -800)], day('2026-11-01'));
+  const nothingOwedOnStatement = calculateCardBill(
+    card,
+    -800,
+    [movement('2026-10-01', 800)],
+    day('2026-11-01'),
+  );
+  assert.deepEqual(billPhase(open), { phase: 'open' });
+  assert.deepEqual(billPhase(unscheduled), { phase: 'open' });
+  assert.deepEqual(billPhase({ ...unscheduled, billMinor: 0, owedMinor: 0 }), { phase: 'open' });
+  assert.deepEqual(billPhase(noBillYet), {
+    phase: 'none-yet',
+    firstStatementDate: day('2026-11-20'),
+  });
+  assert.deepEqual(billPhase(nothingOwedOnStatement), {
+    phase: 'settled',
+    statementDate: day('2026-10-20'),
+  });
 });

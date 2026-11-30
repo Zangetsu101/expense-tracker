@@ -95,8 +95,11 @@ beforeEach(() => {
       owedMinor: 1100,
       unbilledMinor: 400,
       creditMinor: 0,
-      statementDate: 20000,
-      dueDate: 20015,
+      statementMinor: 700,
+      beforeFirstStatement: false,
+      statementDate: epochDay(new Date(2026, 9, 20)),
+      nextStatementDate: epochDay(new Date(2026, 10, 20)),
+      dueDate: epochDay(new Date(2026, 10, 5)),
       overdue: false,
     },
   ]);
