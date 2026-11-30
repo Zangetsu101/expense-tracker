@@ -22,9 +22,9 @@ import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
 import {
-  isCard,
+  isCreditCard,
   pageDots,
-  type CardAccount,
+  type CreditCardAccount,
   type DeckAccount,
   type DeckCard,
   type PageDot,
@@ -83,7 +83,7 @@ export type CardContext = {
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
-  onCards: (cards: CardAccount[]) => void;
+  onCards: (cards: CreditCardAccount[]) => void;
 };
 
 /** The balance on the day that a touch on the chart selects. */
@@ -110,7 +110,7 @@ export function HomeCard({
     rate: displayRate,
     mainCurrency,
   });
-  const creditCard = account && isCard(account) ? account : null;
+  const creditCard = account && isCreditCard(account) ? account : null;
   let amount: ReactNode;
   if (card.face === 'trend' && scrub !== null)
     amount = <Amount minor={scrub} currency={card.account.currencyCode} still />;
@@ -183,7 +183,7 @@ export function HomeCard({
       )}
       {amount}
       {creditCard ? (
-        <CreditCardBody card={creditCard} onSettle={() => context.onSettle(creditCard)} />
+        <CreditCardBody creditCard={creditCard} onSettle={() => context.onSettle(creditCard)} />
       ) : (
         <>
           <AfterCards
@@ -192,8 +192,8 @@ export function HomeCard({
                 ? { currencyCode: account.currencyCode, amountMinor: account.balanceMinor }
                 : summary.total
             }
-            cards={accounts
-              .filter(isCard)
+            creditCards={accounts
+              .filter(isCreditCard)
               .filter((a) => account === null || a.bill.parentAccountId === account.id)}
             context={context}
           />
@@ -244,7 +244,7 @@ function BillDue({ bill }: { bill: CardBill }) {
   );
 }
 
-function BillPhaseRow({ card: { bill, currencyCode } }: { card: CardAccount }) {
+function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: CreditCardAccount }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
   const { statementDate } = bill;
   const phase = billPhase(bill);
@@ -283,11 +283,17 @@ function BillPhaseRow({ card: { bill, currencyCode } }: { card: CardAccount }) {
   );
 }
 
-function CreditCardBody({ card, onSettle }: { card: CardAccount; onSettle: () => void }) {
-  const { bill } = card;
+function CreditCardBody({
+  creditCard,
+  onSettle,
+}: {
+  creditCard: CreditCardAccount;
+  onSettle: () => void;
+}) {
+  const { bill } = creditCard;
   return (
     <View style={{ gap: 8 }}>
-      <BillPhaseRow card={card} />
+      <BillPhaseRow creditCard={creditCard} />
       {bill.nextStatementDate !== null && (
         <>
           <View
@@ -296,7 +302,9 @@ function CreditCardBody({ card, onSettle }: { card: CardAccount; onSettle: () =>
           <BillRow
             label="Not billed yet"
             value={
-              <Text style={rowAmount}>{formatBalance(bill.unbilledMinor, card.currencyCode)}</Text>
+              <Text style={rowAmount}>
+                {formatBalance(bill.unbilledMinor, creditCard.currencyCode)}
+              </Text>
             }
             detail={`Statement ${shortDay(bill.nextStatementDate)}`}
           />
@@ -305,7 +313,7 @@ function CreditCardBody({ card, onSettle }: { card: CardAccount; onSettle: () =>
       {bill.owedMinor > 0 && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Settle ${card.name}`}
+          accessibilityLabel={`Settle ${creditCard.name}`}
           onPress={onSettle}
           style={{ minHeight: 40, justifyContent: 'center' }}
         >
@@ -322,46 +330,49 @@ function CreditCardBody({ card, onSettle }: { card: CardAccount; onSettle: () =>
  */
 function AfterCards({
   balance,
-  cards,
+  creditCards,
   context,
 }: {
   balance: { currencyCode: string; amountMinor: number } | null;
-  cards: CardAccount[];
+  creditCards: CreditCardAccount[];
   context: CardContext;
 }) {
-  const owing = cards.filter((card) => card.bill.owedMinor > 0);
+  const owing = creditCards.filter((creditCard) => creditCard.bill.owedMinor > 0);
   if (!owing.length) return null;
   const rate =
     context.displayRate && validDisplayRate(context.displayRate) ? context.displayRate : null;
   const currency = balance?.currencyCode ?? context.mainCurrency;
   const total = (pick: (bill: CardBill) => number) =>
     convertTo(
-      owing.map((card) => ({ currencyCode: card.currencyCode, amountMinor: pick(card.bill) })),
+      owing.map((creditCard) => ({
+        currencyCode: creditCard.currencyCode,
+        amountMinor: pick(creditCard.bill),
+      })),
       rate,
       currency,
     );
   const owed = total((bill) => bill.owedMinor);
   const billed = total((bill) => bill.billMinor);
   const unbilled = total((bill) => bill.unbilledMinor);
-  const approximate = owing.some((card) => card.currencyCode !== currency) ? '≈ ' : '';
+  const approximate = owing.some((creditCard) => creditCard.currencyCode !== currency) ? '≈ ' : '';
   let title: string;
   if (balance && owed !== null)
     title = `${approximate}${formatBalance(balance.amountMinor - owed, currency)} after cards`;
   else if (owed !== null) title = `${approximate}${formatBalance(owed, currency)} on cards`;
   else
     title = `${homeBalances(
-      owing.map((card) => ({
-        id: card.id,
-        currencyCode: card.currencyCode,
-        balanceMinor: card.bill.owedMinor,
+      owing.map((creditCard) => ({
+        id: creditCard.id,
+        currencyCode: creditCard.currencyCode,
+        balanceMinor: creditCard.bill.owedMinor,
       })),
       null,
     )
       .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
       .join(' · ')} on cards`;
-  const overdue = owing.some((card) => card.bill.overdue);
+  const overdue = owing.some((creditCard) => creditCard.bill.overdue);
   const due = owing
-    .map((card) => card.bill)
+    .map((creditCard) => creditCard.bill)
     .filter((bill) => bill.billMinor > 0 && (!overdue || bill.overdue))
     .flatMap((bill) => (bill.dueDate === null ? [] : [bill.dueDate]))
     .sort((a, b) => a - b)[0];

@@ -10,8 +10,8 @@ export type DeckAccount = {
   lastUsedDay: number | null;
 };
 /** An Account that is a Credit Card. */
-export type CardAccount = DeckAccount & { bill: CardBill };
-export const isCard = (account: DeckAccount): account is CardAccount => !!account.bill;
+export type CreditCardAccount = DeckAccount & { bill: CardBill };
+export const isCreditCard = (account: DeckAccount): account is CreditCardAccount => !!account.bill;
 
 /** A card sets the Account scope of Home. A null scope is All accounts. */
 export type DeckCard =
