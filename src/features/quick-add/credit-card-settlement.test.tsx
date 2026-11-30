@@ -96,7 +96,7 @@ beforeEach(() => {
       unbilledMinor: 400,
       creditMinor: 0,
       statementMinor: 700,
-      firstStatement: false,
+      beforeFirstStatement: false,
       statementDate: 20000,
       nextStatementDate: 20030,
       dueDate: 20015,

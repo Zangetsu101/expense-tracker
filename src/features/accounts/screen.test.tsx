@@ -495,7 +495,7 @@ test('separates card bills and credit from the money in other Accounts', async (
       unbilledMinor: 0,
       creditMinor: 0,
       statementMinor: 0,
-      firstStatement: false,
+      beforeFirstStatement: false,
       statementDate: null,
       nextStatementDate: null,
       dueDate: null,

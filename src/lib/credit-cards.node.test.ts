@@ -20,7 +20,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { calculateCardBill } = await import('./credit-cards.ts');
+const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
 const day = (text) => Date.parse(text) / 86400000;
 const card = { accountId: 2, parentAccountId: 1, statementDay: 20, dueDay: 5 };
 const movement = (date, changeMinor) => ({ date: day(date), changeMinor });
@@ -37,7 +37,7 @@ test('statement-day purchases are billed; newer spending is separate and partial
     day('2026-11-06'),
   );
   assert.equal(bill.statementMinor, 12000);
-  assert.equal(bill.firstStatement, false);
+  assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.billMinor, 7000);
   assert.equal(bill.owedMinor, 11000);
   assert.equal(bill.unbilledMinor, 4000);
@@ -54,7 +54,7 @@ test('statement and due days clamp in short months, and due date itself is not o
   );
   assert.equal(bill.statementDate, day('2026-02-28'));
   assert.equal(bill.nextStatementDate, day('2026-03-31'));
-  assert.equal(bill.firstStatement, false);
+  assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.dueDate, day('2026-03-31'));
   assert.equal(bill.overdue, false);
   assert.equal(calculateCardBill(card, -500, [], day('2026-11-05')).overdue, false);
@@ -104,7 +104,7 @@ test('a new card with spending only after the last statement has no Bill yet and
     [movement('2026-11-29', -120000)],
     day('2026-11-29'),
   );
-  assert.equal(bill.firstStatement, true);
+  assert.equal(bill.beforeFirstStatement, true);
   assert.equal(bill.statementMinor, 0);
   assert.equal(bill.owedMinor, 120000);
   assert.equal(bill.unbilledMinor, 120000);
@@ -113,6 +113,28 @@ test('a new card with spending only after the last statement has no Bill yet and
 
 test('a card with no opening amount has a statement once it has spending on or before the statement date', () => {
   const bill = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
-  assert.equal(bill.firstStatement, false);
+  assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.statementMinor, 800);
+});
+
+test('the Bill phase is open while a Bill is left, before the first statement, or else settled', () => {
+  const open = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
+  const unscheduled = calculateCardBill(
+    { ...card, statementDay: null },
+    0,
+    [movement('2026-10-19', -800)],
+    day('2026-11-01'),
+  );
+  const noBillYet = calculateCardBill(card, 0, [movement('2026-10-29', -800)], day('2026-11-01'));
+  const nothingOwedOnStatement = calculateCardBill(
+    card,
+    -800,
+    [movement('2026-10-01', 800)],
+    day('2026-11-01'),
+  );
+  assert.equal(billPhase(open), 'open');
+  assert.equal(billPhase(unscheduled), 'open');
+  assert.equal(billPhase({ ...unscheduled, billMinor: 0, owedMinor: 0 }), 'open');
+  assert.equal(billPhase(noBillYet), 'none-yet');
+  assert.equal(billPhase(nothingOwedOnStatement), 'settled');
 });

@@ -15,12 +15,24 @@ export type CardBill = CreditCardSettings & {
   /** What was owed on the statement date, before later payments and refunds. */
   statementMinor: number;
   /** True when no opening amount and no Transaction falls on or before the statement date. */
-  firstStatement: boolean;
+  beforeFirstStatement: boolean;
   statementDate: number | null;
   nextStatementDate: number | null;
   dueDate: number | null;
   overdue: boolean;
 };
+
+/**
+ * - `open`: a Bill is left to settle, or the card has no statement day, so all that is owed is the Bill.
+ * - `none-yet`: the first statement of the card is still to come.
+ * - `settled`: the user paid the Bill of the last statement, or that statement had nothing to pay.
+ */
+export type BillPhase = 'open' | 'none-yet' | 'settled';
+
+export function billPhase(bill: CardBill): BillPhase {
+  if (bill.statementDate === null || bill.billMinor > 0) return 'open';
+  return bill.beforeFirstStatement ? 'none-yet' : 'settled';
+}
 
 function monthDay(year: number, month: number, day: number) {
   const last = new Date(year, month + 1, 0).getDate();
@@ -42,13 +54,13 @@ export function calculateCardBill(
   let balance = openingBalanceMinor;
   let statementBalance = openingBalanceMinor;
   let payments = 0;
-  let firstStatement = statementDate !== null && openingBalanceMinor === 0;
+  let beforeFirstStatement = statementDate !== null && openingBalanceMinor === 0;
   for (const movement of movements) {
     if (movement.date > today) continue;
     balance += movement.changeMinor;
     if (statementDate !== null && movement.date <= statementDate) {
       statementBalance += movement.changeMinor;
-      firstStatement = false;
+      beforeFirstStatement = false;
     } else if (movement.changeMinor > 0) payments += movement.changeMinor;
   }
   let nextStatementDate: number | null = null;
@@ -79,7 +91,7 @@ export function calculateCardBill(
     unbilledMinor: owedMinor - billMinor,
     creditMinor: Math.max(0, balance),
     statementMinor: statementDate === null ? 0 : Math.max(0, -statementBalance),
-    firstStatement,
+    beforeFirstStatement,
     statementDate,
     nextStatementDate,
     dueDate,

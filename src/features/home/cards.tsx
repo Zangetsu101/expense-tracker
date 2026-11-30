@@ -15,13 +15,20 @@ import { ErrorBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { RollingNumber } from '@/components/motion';
 import { currencySymbol } from '@/lib/currency';
-import type { CardBill } from '@/lib/credit-cards';
+import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
-import { pageDots, type DeckAccount, type DeckCard, type PageDot } from './deck.ts';
+import {
+  isCard,
+  pageDots,
+  type CardAccount,
+  type DeckAccount,
+  type DeckCard,
+  type PageDot,
+} from './deck.ts';
 import { paceSummary } from './pace.ts';
 import { periodKey, shortDay, type HomePeriod, type PeriodSetting } from './period.ts';
 import { homePaceQuery, homeTrendQuery, homeUsualQuery } from './queries.ts';
@@ -76,7 +83,7 @@ export type CardContext = {
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
-  onCards: (cards: DeckAccount[]) => void;
+  onCards: (cards: CardAccount[]) => void;
 };
 
 /** The balance on the day that a touch on the chart selects. */
@@ -103,16 +110,16 @@ export function HomeCard({
     rate: displayRate,
     mainCurrency,
   });
-  const bill = account?.bill;
+  const creditCard = account && isCard(account) ? account : null;
   let amount: ReactNode;
   if (card.face === 'trend' && scrub !== null)
     amount = <Amount minor={scrub} currency={card.account.currencyCode} still />;
-  else if (account && bill)
+  else if (creditCard)
     amount = (
       <Amount
-        minor={bill.creditMinor || bill.owedMinor}
-        currency={account.currencyCode}
-        credit={!!bill.creditMinor}
+        minor={creditCard.bill.creditMinor || creditCard.bill.owedMinor}
+        currency={creditCard.currencyCode}
+        credit={!!creditCard.bill.creditMinor}
       />
     );
   else if (account)
@@ -169,25 +176,25 @@ export function HomeCard({
         </Pressable>
       </View>
       {!account && <Text style={{ color: c.muted, fontSize: 12 }}>In your accounts</Text>}
-      {bill && (
-        <Text style={{ color: bill.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
-          {bill.creditMinor ? 'Credit' : 'Owed now'}
+      {creditCard && (
+        <Text style={{ color: creditCard.bill.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
+          {creditCard.bill.creditMinor ? 'Credit' : 'Owed now'}
         </Text>
       )}
       {amount}
-      {account && bill ? (
-        <CreditCardBody account={account} onSettle={() => context.onSettle(account)} />
+      {creditCard ? (
+        <CreditCardBody card={creditCard} onSettle={() => context.onSettle(creditCard)} />
       ) : (
         <>
           <AfterCards
-            money={
+            balance={
               account
                 ? { currencyCode: account.currencyCode, amountMinor: account.balanceMinor }
                 : summary.total
             }
-            cards={accounts.filter(
-              (a) => a.bill && (account === null || a.bill.parentAccountId === account.id),
-            )}
+            cards={accounts
+              .filter(isCard)
+              .filter((a) => account === null || a.bill.parentAccountId === account.id)}
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
@@ -220,81 +227,86 @@ function BillRow({
 
 const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['tabular-nums'] };
 
-function billDue(bill: CardBill): ReactNode {
-  if (bill.statementDate === null && bill.dueDate === null)
-    return 'All owed is billed · no statement day set';
-  if (bill.overdue)
-    return (
+/** When the Bill is due. Without a statement day, it also says why nothing waits to be billed. */
+function BillDue({ bill }: { bill: CardBill }) {
+  const noStatementDay = bill.statementDate === null;
+  if (bill.dueDate === null)
+    return noStatementDay ? 'All owed is billed · no statement day set' : 'No due day set';
+  const after = noStatementDay ? ' · no statement day set' : '';
+  if (!bill.overdue) return `Due ${shortDay(bill.dueDate)}${after}`;
+  return (
+    <>
       <Text style={{ color: c.warning, fontWeight: '700' }}>
-        Overdue since {shortDay(bill.dueDate!)}
+        Overdue since {shortDay(bill.dueDate)}
       </Text>
-    );
-  return bill.dueDate === null ? 'No due day set' : `Due ${shortDay(bill.dueDate)}`;
+      {after}
+    </>
+  );
 }
 
-function CreditCardBody({ account, onSettle }: { account: DeckAccount; onSettle: () => void }) {
-  const bill = account.bill!;
-  const money = (minor: number) => formatBalance(minor, account.currencyCode);
-  const { statementDate, nextStatementDate } = bill;
-  let row: ReactNode;
-  if (statementDate === null || bill.billMinor > 0) {
-    const paid = bill.statementMinor - bill.billMinor;
-    row = (
-      <BillRow
-        label={statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`}
-        value={
-          <Text style={[rowAmount, bill.overdue && { color: c.warning }]}>
-            {money(bill.billMinor)}
-          </Text>
-        }
-        detail={
-          <>
-            {billDue(bill)}
-            {paid > 0 && ` · ${money(paid)} paid of ${money(bill.statementMinor)}`}
-          </>
-        }
-      />
-    );
-  } else if (bill.firstStatement)
-    row = (
+/** The Bill row of a Credit Card in each Bill phase. */
+function BillPhaseRow({ card: { bill, currencyCode } }: { card: CardAccount }) {
+  const money = (minor: number) => formatBalance(minor, currencyCode);
+  const { statementDate } = bill;
+  const phase = billPhase(bill);
+  if (phase === 'none-yet')
+    return (
       <BillRow
         label="Bill"
         value={<Text style={{ color: c.muted }}>None yet</Text>}
-        detail={`First statement ${shortDay(nextStatementDate!)}`}
+        detail={`First statement ${shortDay(bill.nextStatementDate!)}`}
       />
     );
-  else
-    row = (
+  const label = statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`;
+  if (phase === 'settled')
+    return (
       <BillRow
-        label={`Bill ${shortDay(statementDate)}`}
-        value={
-          bill.statementMinor > 0 ? (
-            <Text style={{ color: c.accent, fontWeight: '700' }}>Settled ✓</Text>
-          ) : (
-            <Text style={{ color: c.muted }}>None</Text>
-          )
-        }
+        label={label}
+        value={<Text style={{ color: c.accent, fontWeight: '700' }}>Settled ✓</Text>}
       />
     );
+  const paid = bill.statementMinor - bill.billMinor;
+  return (
+    <BillRow
+      label={label}
+      value={
+        <Text style={[rowAmount, bill.overdue && { color: c.warning }]}>
+          {money(bill.billMinor)}
+        </Text>
+      }
+      detail={
+        <>
+          <BillDue bill={bill} />
+          {paid > 0 && ` · ${money(paid)} paid of ${money(bill.statementMinor)}`}
+        </>
+      }
+    />
+  );
+}
+
+function CreditCardBody({ card, onSettle }: { card: CardAccount; onSettle: () => void }) {
+  const { bill } = card;
   return (
     <View style={{ gap: 8 }}>
-      {row}
-      {statementDate !== null && (
+      <BillPhaseRow card={card} />
+      {bill.nextStatementDate !== null && (
         <>
           <View
             style={{ height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' }}
           />
           <BillRow
             label="Not billed yet"
-            value={<Text style={rowAmount}>{money(bill.unbilledMinor)}</Text>}
-            detail={`Statement ${shortDay(nextStatementDate!)}`}
+            value={
+              <Text style={rowAmount}>{formatBalance(bill.unbilledMinor, card.currencyCode)}</Text>
+            }
+            detail={`Statement ${shortDay(bill.nextStatementDate)}`}
           />
         </>
       )}
       {bill.owedMinor > 0 && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Settle ${account.name}`}
+          accessibilityLabel={`Settle ${card.name}`}
           onPress={onSettle}
           style={{ minHeight: 40, justifyContent: 'center' }}
         >
@@ -307,53 +319,52 @@ function CreditCardBody({ account, onSettle }: { account: DeckAccount; onSettle:
 
 /**
  * The money that is left after the user pays all that is owed on the Credit Cards.
- * Without one total for the money, it shows what is owed on the cards instead.
+ * Without one total for the balance, it shows what is owed on the cards instead.
  */
 function AfterCards({
-  money,
+  balance,
   cards,
   context,
 }: {
-  money: { currencyCode: string; amountMinor: number } | null;
-  cards: DeckAccount[];
+  balance: { currencyCode: string; amountMinor: number } | null;
+  cards: CardAccount[];
   context: CardContext;
 }) {
-  const owing = cards.filter((a) => a.bill!.owedMinor > 0);
+  const owing = cards.filter((card) => card.bill.owedMinor > 0);
   if (!owing.length) return null;
   const rate =
     context.displayRate && validDisplayRate(context.displayRate) ? context.displayRate : null;
-  const currency = money?.currencyCode ?? context.mainCurrency;
+  const currency = balance?.currencyCode ?? context.mainCurrency;
   const total = (pick: (bill: CardBill) => number) =>
     convertTo(
-      owing.map((a) => ({ currencyCode: a.currencyCode, amountMinor: pick(a.bill!) })),
+      owing.map((card) => ({ currencyCode: card.currencyCode, amountMinor: pick(card.bill) })),
       rate,
       currency,
     );
   const owed = total((bill) => bill.owedMinor);
   const billed = total((bill) => bill.billMinor);
   const unbilled = total((bill) => bill.unbilledMinor);
-  const approximate = owing.some((a) => a.currencyCode !== currency) ? '≈ ' : '';
+  const approximate = owing.some((card) => card.currencyCode !== currency) ? '≈ ' : '';
   let title: string;
-  if (money && owed !== null)
-    title = `${approximate}${formatBalance(money.amountMinor - owed, currency)} after cards`;
+  if (balance && owed !== null)
+    title = `${approximate}${formatBalance(balance.amountMinor - owed, currency)} after cards`;
   else if (owed !== null) title = `${approximate}${formatBalance(owed, currency)} on cards`;
   else
     title = `${homeBalances(
-      owing.map((a) => ({
-        id: a.id,
-        currencyCode: a.currencyCode,
-        balanceMinor: a.bill!.owedMinor,
+      owing.map((card) => ({
+        id: card.id,
+        currencyCode: card.currencyCode,
+        balanceMinor: card.bill.owedMinor,
       })),
       null,
     )
       .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
       .join(' · ')} on cards`;
-  const overdue = owing.some((a) => a.bill!.overdue);
+  const overdue = owing.some((card) => card.bill.overdue);
   const due = owing
-    .filter(
-      (a) => a.bill!.billMinor > 0 && a.bill!.dueDate !== null && (!overdue || a.bill!.overdue),
-    )
-    .map((a) => a.bill!.dueDate!)
+    .map((card) => card.bill)
+    .filter((bill) => bill.billMinor > 0 && (!overdue || bill.overdue))
+    .flatMap((bill) => (bill.dueDate === null ? [] : [bill.dueDate]))
     .sort((a, b) => a - b)[0];
   let dueText = 'billed';
   if (due !== undefined) dueText = `${overdue ? 'overdue since' : 'due'} ${shortDay(due)}`;

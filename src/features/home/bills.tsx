@@ -1,9 +1,45 @@
+import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { FormButton } from '@/components/form-controls';
+import { billPhase } from '@/lib/credit-cards';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import type { DeckAccount } from './deck';
+import { isCard, type CardAccount, type DeckAccount } from './deck';
 import { shortDay } from './period.ts';
+
+/** A header, then one row for each Credit Card with its own lines and a Settle button. */
+function SettleList({
+  title,
+  cards,
+  onSettle,
+  row,
+}: {
+  title: string;
+  cards: CardAccount[];
+  onSettle: (account: DeckAccount) => void;
+  row: (card: CardAccount) => ReactNode;
+}) {
+  return (
+    <View style={{ gap: 12, padding: 20 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}
+      >
+        {title}
+      </Text>
+      {cards.map((card) => (
+        <View key={card.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>{row(card)}</View>
+          <FormButton
+            label={`Settle ${card.name}`}
+            variant="secondary"
+            onPress={() => onSettle(card)}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export function Bills({
   accounts,
@@ -12,92 +48,77 @@ export function Bills({
   accounts: DeckAccount[];
   onSettle: (account: DeckAccount) => void;
 }) {
-  const cards = accounts.filter((a) => a.bill && a.bill.billMinor > 0);
+  const cards = accounts.filter(isCard).filter((card) => card.bill.billMinor > 0);
   if (!cards.length) return null;
   return (
-    <View style={{ gap: 12, padding: 20 }}>
-      <Text
-        accessibilityRole="header"
-        style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}
-      >
-        Bills to settle
-      </Text>
-      {cards.map((a) => (
-        <View key={a.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: theme.colors.text }}>
-              {a.name} · {formatBalance(a.bill!.billMinor, a.currencyCode)}
+    <SettleList
+      title="Bills to settle"
+      cards={cards}
+      onSettle={onSettle}
+      row={({ name, currencyCode, bill }) => (
+        <>
+          <Text style={{ color: theme.colors.text }}>
+            {name} · {formatBalance(bill.billMinor, currencyCode)}
+          </Text>
+          {bill.dueDate !== null && (
+            <Text
+              style={{
+                color: bill.overdue ? theme.colors.warning : theme.colors.muted,
+                fontWeight: bill.overdue ? '700' : '400',
+              }}
+            >
+              {bill.overdue ? 'Overdue' : 'Due'} {shortDay(bill.dueDate)}
             </Text>
-            {a.bill!.dueDate !== null && (
-              <Text
-                style={{
-                  color: a.bill!.overdue ? theme.colors.warning : theme.colors.muted,
-                  fontWeight: a.bill!.overdue ? '700' : '400',
-                }}
-              >
-                {a.bill!.overdue ? 'Overdue' : 'Due'} {shortDay(a.bill!.dueDate!)}
-              </Text>
-            )}
-          </View>
-          <FormButton label={`Settle ${a.name}`} variant="secondary" onPress={() => onSettle(a)} />
-        </View>
-      ))}
-    </View>
+          )}
+        </>
+      )}
+    />
   );
 }
 
-function billLine(account: DeckAccount) {
-  const bill = account.bill!;
-  const money = (minor: number) => formatBalance(minor, account.currencyCode);
-  if (bill.billMinor > 0) {
-    if (bill.dueDate === null) return `Bill ${money(bill.billMinor)}`;
-    return `Bill ${money(bill.billMinor)} ${bill.overdue ? 'overdue since' : 'due'} ${shortDay(bill.dueDate)}`;
-  }
-  if (bill.firstStatement) return 'No Bill yet';
-  if (bill.statementMinor > 0) return `Bill ${shortDay(bill.statementDate!)} settled ✓`;
-  return 'No Bill';
+function billLine({ bill, currencyCode }: CardAccount) {
+  const phase = billPhase(bill);
+  if (phase === 'none-yet') return 'No Bill yet';
+  if (phase === 'settled') return `Bill ${shortDay(bill.statementDate!)} settled ✓`;
+  const amount = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
+  if (bill.dueDate === null) return amount;
+  return `${amount} ${bill.overdue ? 'overdue since' : 'due'} ${shortDay(bill.dueDate)}`;
 }
 
 /** Each Credit Card that the user owes money on, with its Bill and its spending not billed yet. */
 export function CardsList({
-  accounts,
+  cards,
   onSettle,
 }: {
-  accounts: DeckAccount[];
+  cards: CardAccount[];
   onSettle: (account: DeckAccount) => void;
 }) {
   return (
-    <View style={{ gap: 12, padding: 20 }}>
-      <Text
-        accessibilityRole="header"
-        style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}
-      >
-        Cards
-      </Text>
-      {accounts.map((a) => (
-        <View key={a.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: theme.colors.text, fontWeight: '700' }}>
-              {a.name} · {formatBalance(a.bill!.owedMinor, a.currencyCode)} owed
+    <SettleList
+      title="Cards"
+      cards={cards}
+      onSettle={onSettle}
+      row={(card) => (
+        <>
+          <Text style={{ color: theme.colors.text, fontWeight: '700' }}>
+            {card.name} · {formatBalance(card.bill.owedMinor, card.currencyCode)} owed
+          </Text>
+          <Text
+            style={{
+              color: card.bill.billMinor > 0 ? theme.colors.warning : theme.colors.muted,
+              fontWeight: card.bill.overdue ? '700' : '400',
+            }}
+          >
+            {billLine(card)}
+          </Text>
+          {card.bill.nextStatementDate !== null && (
+            <Text style={{ color: theme.colors.muted }}>
+              {formatBalance(card.bill.unbilledMinor, card.currencyCode)} not billed yet · statement{' '}
+              {shortDay(card.bill.nextStatementDate)}
             </Text>
-            <Text
-              style={{
-                color: a.bill!.billMinor > 0 ? theme.colors.warning : theme.colors.muted,
-                fontWeight: a.bill!.overdue ? '700' : '400',
-              }}
-            >
-              {billLine(a)}
-            </Text>
-            {a.bill!.nextStatementDate !== null && (
-              <Text style={{ color: theme.colors.muted }}>
-                {formatBalance(a.bill!.unbilledMinor, a.currencyCode)} not billed yet · statement{' '}
-                {shortDay(a.bill!.nextStatementDate)}
-              </Text>
-            )}
-          </View>
-          <FormButton label={`Settle ${a.name}`} variant="secondary" onPress={() => onSettle(a)} />
-        </View>
-      ))}
-    </View>
+          )}
+        </>
+      )}
+    />
   );
 }

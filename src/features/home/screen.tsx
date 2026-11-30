@@ -1,6 +1,6 @@
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
-import type { DeckAccount } from './deck';
+import type { CardAccount, DeckAccount } from './deck';
 import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
@@ -92,7 +92,7 @@ function Home({ reset }: { reset: () => void }) {
       pathname: '/quick-add',
       params: accountParams(quickAddAccountId),
     });
-  const [sheetCards, setSheetCards] = useState<DeckAccount[]>([]);
+  const [sheetCards, setSheetCards] = useState<CardAccount[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
     const source =
@@ -160,7 +160,7 @@ function Home({ reset }: { reset: () => void }) {
       {sheet === 'cards' && (
         <AppSheet pending={false} onDismiss={() => setSheet(null)}>
           <ScrollView accessibilityLabel="Cards list" style={{ width, maxHeight: 500 }}>
-            <CardsList accounts={sheetCards} onSettle={settle} />
+            <CardsList cards={sheetCards} onSettle={settle} />
           </ScrollView>
         </AppSheet>
       )}

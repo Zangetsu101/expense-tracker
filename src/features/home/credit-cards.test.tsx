@@ -1,5 +1,6 @@
 import { screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { homeDeckData, homeListPage, homePace, homeTrend } from './read-home';
@@ -61,7 +62,6 @@ const bank: DeckAccount = {
   lastUsedDay: null,
 };
 const cash: DeckAccount = { ...bank, id: 6, name: 'Cash', balanceMinor: 5000, isFavorite: 0 };
-// The statement was on 24 Sep. The Bill was due on 9 Oct. The next statement is on 24 Oct.
 const visa: DeckAccount = {
   id: 2,
   name: 'Visa',
@@ -79,10 +79,10 @@ const visa: DeckAccount = {
     unbilledMinor: 4000,
     creditMinor: 0,
     statementMinor: 9000,
-    firstStatement: false,
-    statementDate: 19990,
-    nextStatementDate: 20020,
-    dueDate: 20005,
+    beforeFirstStatement: false,
+    statementDate: epochDay(new Date(2026, 9, 24)),
+    nextStatementDate: epochDay(new Date(2026, 10, 24)),
+    dueDate: epochDay(new Date(2026, 10, 9)),
     overdue: true,
   },
 };
@@ -95,7 +95,7 @@ const newCard: DeckAccount = {
     owedMinor: 1200,
     unbilledMinor: 1200,
     statementMinor: 0,
-    firstStatement: true,
+    beforeFirstStatement: true,
     overdue: false,
   },
 };
@@ -129,12 +129,12 @@ test('the card shows all owed, the Bill left after a part payment, and spending 
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByText('Owed now')).toBeOnTheScreen();
   expect(within(card).getByLabelText('৳110.00')).toBeOnTheScreen();
-  expect(within(card).getByText('Bill 24 Sep')).toBeOnTheScreen();
+  expect(within(card).getByText('Bill 24 Oct')).toBeOnTheScreen();
   expect(within(card).getByText('৳70.00')).toBeOnTheScreen();
-  expect(within(card).getByText('Overdue since 9 Oct · ৳20.00 paid of ৳90.00')).toBeOnTheScreen();
+  expect(within(card).getByText('Overdue since 9 Nov · ৳20.00 paid of ৳90.00')).toBeOnTheScreen();
   expect(within(card).getByText('Not billed yet')).toBeOnTheScreen();
   expect(within(card).getByText('৳40.00')).toBeOnTheScreen();
-  expect(within(card).getByText('Statement 24 Oct')).toBeOnTheScreen();
+  expect(within(card).getByText('Statement 24 Nov')).toBeOnTheScreen();
   await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/quick-add',
@@ -148,7 +148,7 @@ test('a new card with spending only after its last statement shows the amount ow
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByLabelText('৳12.00')).toBeOnTheScreen();
   expect(within(card).getByText('None yet')).toBeOnTheScreen();
-  expect(within(card).getByText('First statement 24 Oct')).toBeOnTheScreen();
+  expect(within(card).getByText('First statement 24 Nov')).toBeOnTheScreen();
   expect(within(card).getByText('৳12.00')).toBeOnTheScreen();
   expect(within(card).queryByText(/Due|Overdue/)).not.toBeOnTheScreen();
 });
@@ -165,9 +165,46 @@ test('a settled Bill stays visible while new spending is not billed yet', async 
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByLabelText('৳40.00')).toBeOnTheScreen();
-  expect(within(card).getByText('Bill 24 Sep')).toBeOnTheScreen();
+  expect(within(card).getByText('Bill 24 Oct')).toBeOnTheScreen();
   expect(within(card).getByText('Settled ✓')).toBeOnTheScreen();
-  expect(within(card).getByText('Statement 24 Oct')).toBeOnTheScreen();
+  expect(within(card).getByText('Statement 24 Nov')).toBeOnTheScreen();
+});
+
+test('a statement with nothing owed shows its Bill as settled', async () => {
+  deck([
+    bank,
+    {
+      ...visa,
+      balanceMinor: -4000,
+      bill: { ...visa.bill!, billMinor: 0, owedMinor: 4000, statementMinor: 0, overdue: false },
+    },
+  ]);
+  await renderHome();
+  const card = await screen.findByLabelText('Visa');
+  expect(within(card).getByText('Settled ✓')).toBeOnTheScreen();
+  expect(within(card).queryByText('None')).not.toBeOnTheScreen();
+});
+
+test('with a due day and no statement day, the Bill shows its due date and says that no statement day is set', async () => {
+  deck([
+    bank,
+    {
+      ...visa,
+      bill: {
+        ...visa.bill!,
+        statementDay: null,
+        statementDate: null,
+        nextStatementDate: null,
+        billMinor: 11000,
+        unbilledMinor: 0,
+        statementMinor: 0,
+      },
+    },
+  ]);
+  await renderHome();
+  const card = await screen.findByLabelText('Visa');
+  expect(within(card).getByText('Overdue since 9 Nov · no statement day set')).toBeOnTheScreen();
+  expect(within(card).queryByText('Not billed yet')).not.toBeOnTheScreen();
 });
 
 test('without a due day the Bill says so', async () => {
@@ -250,7 +287,7 @@ test('the after-cards line shows the Bill that is due apart from spending not bi
   const parent = await screen.findByLabelText('Bank');
   expect(within(parent).getByRole('button', { name: '৳190.00 after cards' })).toBeOnTheScreen();
   expect(
-    within(parent).getByText('−৳70.00 overdue since 9 Oct · −৳40.00 not billed'),
+    within(parent).getByText('−৳70.00 overdue since 9 Nov · −৳40.00 not billed'),
   ).toBeOnTheScreen();
 });
 
@@ -287,10 +324,10 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
   await user.press(within(parent).getByRole('button', { name: '$178.00 after cards' }));
   const sheet = await screen.findByLabelText('Cards list');
   expect(within(sheet).getByText('First card · $110.00 owed')).toBeOnTheScreen();
-  expect(within(sheet).getByText('Bill $10.00 overdue since 9 Oct')).toBeOnTheScreen();
+  expect(within(sheet).getByText('Bill $10.00 overdue since 9 Nov')).toBeOnTheScreen();
   expect(within(sheet).getByText('Second card · $12.00 owed')).toBeOnTheScreen();
   expect(within(sheet).getByText('No Bill yet')).toBeOnTheScreen();
-  expect(within(sheet).getByText('$12.00 not billed yet · statement 24 Oct')).toBeOnTheScreen();
+  expect(within(sheet).getByText('$12.00 not billed yet · statement 24 Nov')).toBeOnTheScreen();
   await user.press(within(sheet).getByRole('button', { name: 'Settle Second card' }));
   await waitFor(() =>
     expect(router.push).toHaveBeenCalledWith({
@@ -337,6 +374,6 @@ test('without one total for the Accounts, All accounts converts what is owed on 
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByRole('button', { name: '≈ ৳1,310.00 on cards' })).toBeOnTheScreen();
   expect(
-    within(all).getByText('−৳70.00 overdue since 9 Oct · −৳1,240.00 not billed'),
+    within(all).getByText('−৳70.00 overdue since 9 Nov · −৳1,240.00 not billed'),
   ).toBeOnTheScreen();
 });
