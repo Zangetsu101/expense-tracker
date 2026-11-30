@@ -7,7 +7,6 @@ import { theme } from '@/theme';
 import { isCard, type CardAccount, type DeckAccount } from './deck';
 import { shortDay } from './period.ts';
 
-/** A header, then one row for each Credit Card with its own lines and a Settle button. */
 function SettleList({
   title,
   cards,
@@ -79,8 +78,8 @@ export function Bills({
 
 function billLine({ bill, currencyCode }: CardAccount) {
   const phase = billPhase(bill);
-  if (phase === 'none-yet') return 'No Bill yet';
-  if (phase === 'settled') return `Bill ${shortDay(bill.statementDate!)} settled ✓`;
+  if (phase.phase === 'none-yet') return 'No Bill yet';
+  if (phase.phase === 'settled') return `Bill ${shortDay(phase.statementDate)} settled ✓`;
   const amount = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
   if (bill.dueDate === null) return amount;
   return `${amount} ${bill.overdue ? 'overdue since' : 'due'} ${shortDay(bill.dueDate)}`;

@@ -244,21 +244,20 @@ function BillDue({ bill }: { bill: CardBill }) {
   );
 }
 
-/** The Bill row of a Credit Card in each Bill phase. */
 function BillPhaseRow({ card: { bill, currencyCode } }: { card: CardAccount }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
   const { statementDate } = bill;
   const phase = billPhase(bill);
-  if (phase === 'none-yet')
+  if (phase.phase === 'none-yet')
     return (
       <BillRow
         label="Bill"
         value={<Text style={{ color: c.muted }}>None yet</Text>}
-        detail={`First statement ${shortDay(bill.nextStatementDate!)}`}
+        detail={`First statement ${shortDay(phase.firstStatementDate)}`}
       />
     );
   const label = statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`;
-  if (phase === 'settled')
+  if (phase.phase === 'settled')
     return (
       <BillRow
         label={label}

@@ -27,11 +27,18 @@ export type CardBill = CreditCardSettings & {
  * - `none-yet`: the first statement of the card is still to come.
  * - `settled`: the user paid the Bill of the last statement, or that statement had nothing to pay.
  */
-export type BillPhase = 'open' | 'none-yet' | 'settled';
+export type BillPhase =
+  | { phase: 'open' }
+  | { phase: 'none-yet'; firstStatementDate: number }
+  | { phase: 'settled'; statementDate: number };
 
 export function billPhase(bill: CardBill): BillPhase {
-  if (bill.statementDate === null || bill.billMinor > 0) return 'open';
-  return bill.beforeFirstStatement ? 'none-yet' : 'settled';
+  const { statementDate, nextStatementDate } = bill;
+  if (statementDate === null || nextStatementDate === null || bill.billMinor > 0)
+    return { phase: 'open' };
+  return bill.beforeFirstStatement
+    ? { phase: 'none-yet', firstStatementDate: nextStatementDate }
+    : { phase: 'settled', statementDate };
 }
 
 function monthDay(year: number, month: number, day: number) {
