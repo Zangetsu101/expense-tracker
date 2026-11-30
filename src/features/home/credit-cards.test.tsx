@@ -328,6 +328,8 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
   expect(within(sheet).getByText('Second card · $12.00 owed')).toBeOnTheScreen();
   expect(within(sheet).getByText('No Bill yet')).toBeOnTheScreen();
   expect(within(sheet).getByText('$12.00 not billed yet · statement 24 Nov')).toBeOnTheScreen();
+  expect(within(sheet).getAllByText('Settle')).toHaveLength(2);
+  expect(within(sheet).queryByText('Settle Second card')).not.toBeOnTheScreen();
   await user.press(within(sheet).getByRole('button', { name: 'Settle Second card' }));
   await waitFor(() =>
     expect(router.push).toHaveBeenCalledWith({

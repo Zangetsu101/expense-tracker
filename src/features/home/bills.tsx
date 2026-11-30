@@ -31,7 +31,8 @@ function SettleList({
         <View key={card.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}>{row(card)}</View>
           <FormButton
-            label={`Settle ${card.name}`}
+            label="Settle"
+            accessibilityLabel={`Settle ${card.name}`}
             variant="secondary"
             onPress={() => onSettle(card)}
           />
