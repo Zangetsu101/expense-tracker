@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@react-native/virtualized-lists@0.88.1': patches/@react-native__virtualized-lists@0.88.1.patch
