@@ -660,6 +660,36 @@ test('opening a lending balance prefills the person and repayment action and fil
   expect(screen.queryByRole('button', { name: /Bank, BDT/ })).toBeNull();
 });
 
+test('a selected person in a hidden row takes the last spot that shows', async () => {
+  mockParams = { mode: 'PERSON', personId: '5' };
+  const people = ['Rafi', 'Nabila', 'Sam', 'Tania', 'Zara'].map((name, i) => ({ id: i + 1, name }));
+  jest.mocked(listPeople).mockResolvedValue(people);
+  await open();
+  expect(await screen.findByText('With Zara')).toBeOnTheScreen();
+
+  // RNTL does not run native layout. One chip fits in each row, and 2 rows show.
+  const layout = (testID: string, y: number, width: number) =>
+    fireEvent.layout(screen.getByTestId(testID, { includeHiddenElements: true }), {
+      x: 0,
+      y,
+      width,
+      height: 56,
+    });
+  await layout('person-chips', 0, 150);
+  for (const [index, { id }] of people.entries())
+    await layout(`person-chip-${id}`, index * 64, 100);
+
+  const order = screen
+    .getAllByRole('button', { name: /^(Rafi|Nabila|Sam|Tania|Zara)$/, includeHiddenElements: true })
+    .map((chip) => chip.props.accessibilityLabel);
+  expect(order).toEqual(['Rafi', 'Zara', 'Nabila', 'Sam', 'Tania']);
+
+  await layout('person-chip-5', 64, 100);
+  await layout('person-chip-2', 1000, 100);
+  expect(screen.getByRole('button', { name: 'Zara', selected: true })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Nabila' })).toBeNull();
+});
+
 function openWithChoices(people: Awaited<ReturnType<typeof listPeople>>) {
   const client = createQueryClient();
   client.setQueryData(accountsQuery().queryKey, accounts);

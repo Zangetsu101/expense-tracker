@@ -30,7 +30,10 @@ const categories: ManagedCategory[] = ['Food', 'Travel', 'Coffee', 'Shopping'].m
   parentName: null,
   emoji: null,
 }));
-const names = () => screen.getAllByRole('button').map((button) => button.props.accessibilityLabel);
+const names = ({ includeHiddenElements = false } = {}) =>
+  screen
+    .getAllByRole('button', { includeHiddenElements })
+    .map((button) => button.props.accessibilityLabel);
 // RNTL does not run native layout.
 const layout = (id: number, y: number) =>
   fireEvent.layout(screen.getByTestId(`category-chip-${id}`, { includeHiddenElements: true }), {
@@ -81,24 +84,43 @@ test('search matches parent paths and retains selection callbacks after reorder'
   await user.type(screen.getByLabelText('Search categories'), 'absent');
   expect(screen.queryAllByRole('button')).toHaveLength(0);
   expect(screen.getByText('No matching categories')).toBeOnTheScreen();
-  expect(screen.getByText('Search its name to find its chip.')).toBeOnTheScreen();
+  expect(screen.getByText('Selected: Food › Coffee')).toBeOnTheScreen();
 });
+
+const layoutChips = (rowWidth: number) =>
+  fireEvent.layout(screen.getByTestId('category-chips'), {
+    x: 0,
+    y: 0,
+    width: rowWidth,
+    height: 136,
+  });
 
 test('third-row chips remain accessible, fourth-row chips are hidden, and search reveals them', async () => {
   const user = userEvent.setup();
   const onSelect = jest.fn();
-  await render(<QuickSelectCategory categories={categories} selectedId={4} onSelect={onSelect} />);
+  await render(<QuickSelectCategory categories={categories} onSelect={onSelect} />);
   await layout(3, 96);
   await layout(4, 144);
   expect(screen.getByRole('button', { name: 'Coffee' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Shopping' })).toBeNull();
-  expect(screen.getByText('Selected: Shopping')).toBeOnTheScreen();
-  expect(screen.getByText('Search its name to find its chip.')).toBeOnTheScreen();
   await user.type(screen.getByLabelText('Search categories'), 'shopping');
   await layout(4, 0);
   expect(names()).toEqual(['Shopping']);
-  await user.press(screen.getByRole('button', { name: 'Shopping', selected: true }));
+  await user.press(screen.getByRole('button', { name: 'Shopping' }));
   expect(onSelect).toHaveBeenCalledWith(4);
+});
+
+test('a selected chip in a hidden row takes the last spot that shows', async () => {
+  await render(<QuickSelectCategory categories={categories} selectedId={4} onSelect={jest.fn()} />);
+  // One chip fits in each row, so the fourth chip is in a hidden row.
+  await layoutChips(150);
+  for (const [index, id] of [1, 2, 3, 4].entries()) await layout(id, index * 48);
+  expect(names({ includeHiddenElements: true })).toEqual(['Food', 'Travel', 'Shopping', 'Coffee']);
+
+  await layout(4, 96);
+  await layout(3, 144);
+  expect(screen.getByRole('button', { name: 'Shopping', selected: true })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Coffee' })).toBeNull();
 });
 
 test('disabled choices cannot be selected or searched', async () => {
