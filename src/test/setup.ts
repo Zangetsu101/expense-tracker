@@ -4,6 +4,8 @@ import type * as TestRenderer from 'test-renderer';
 jest.mock('react-native-reanimated/src/initializers', () => ({
   initializeReanimatedModule: jest.fn(),
 }));
+jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
 // Touchable dispatches native button events, which userEvent cannot synthesize.
 jest.mock('react-native-gesture-handler', () => {

@@ -3,25 +3,6 @@ import { render, screen, userEvent, fireEvent } from '@testing-library/react-nat
 import type { ManagedCategory } from '@/lib/categories';
 import { QuickSelectCategory } from './quick-select-category';
 
-jest.mock('react-native-reanimated', () => {
-  const { View } = jest.requireActual('react-native');
-  const builder = { duration: () => builder, reduceMotion: () => builder };
-  return {
-    __esModule: true,
-    default: { View },
-    FadeOut: {},
-    LinearTransition: builder,
-    ReduceMotion: { System: 'system' },
-  };
-});
-
-beforeEach(() => {
-  jest
-    .spyOn(jest.requireActual('react-native'), 'useWindowDimensions')
-    .mockReturnValue({ width: 390, height: 844, scale: 1, fontScale: 1 });
-});
-afterEach(() => jest.restoreAllMocks());
-
 const categories: ManagedCategory[] = ['Food', 'Travel', 'Coffee', 'Shopping'].map((name, i) => ({
   id: i + 1,
   name,
@@ -35,12 +16,12 @@ const names = ({ includeHiddenElements = false } = {}) =>
     .getAllByRole('button', { includeHiddenElements })
     .map((button) => button.props.accessibilityLabel);
 // RNTL does not run native layout.
-const layout = (id: number, y: number) =>
+const layout = (id: number, y: number, height = 40) =>
   fireEvent.layout(screen.getByTestId(`category-chip-${id}`, { includeHiddenElements: true }), {
     x: 0,
     y,
     width: 100,
-    height: 40,
+    height,
   });
 
 test('ranked order changes preserve the selected Category', async () => {
@@ -133,18 +114,15 @@ test('disabled choices cannot be selected or searched', async () => {
 });
 
 test.each([
-  { fontScale: 1, below: 135, at: 136, above: 137 },
-  { fontScale: 2, below: 195, at: 196, above: 197 },
+  { chipHeight: 40, below: 135, at: 136, above: 137 },
+  { chipHeight: 60, below: 195, at: 196, above: 197 },
 ])(
-  'clipping honors the boundary at font scale $fontScale',
-  async ({ fontScale, below, at, above }) => {
-    jest
-      .spyOn(jest.requireActual('react-native'), 'useWindowDimensions')
-      .mockReturnValue({ width: 390, height: 844, scale: 1, fontScale });
+  'clipping honors the three-row boundary for measured chip height $chipHeight',
+  async ({ chipHeight, below, at, above }) => {
     await render(<QuickSelectCategory categories={categories} onSelect={jest.fn()} />);
-    await layout(1, below);
-    await layout(2, at);
-    await layout(3, above);
+    await layout(1, below, chipHeight);
+    await layout(2, at, chipHeight);
+    await layout(3, above, chipHeight);
     expect(screen.getByRole('button', { name: 'Food' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Travel' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Coffee' })).toBeNull();

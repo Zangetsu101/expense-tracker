@@ -5,16 +5,10 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { Text, View } from 'react-native';
-import { LinearTransition, ReduceMotion } from 'react-native-reanimated';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { FormButton } from '@/components/form-controls';
 import { theme } from '@/theme';
-
-export const layoutTransition = LinearTransition.springify()
-  .dampingRatio(2)
-  .duration(300)
-  .reduceMotion(ReduceMotion.System);
 
 export function PeopleChoicesSkeleton() {
   return (
