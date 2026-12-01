@@ -176,6 +176,7 @@ function AccountPill({ account, cutFirst }: { account: Account; cutFirst: boolea
     <View
       style={{
         flexShrink: cutFirst ? 1 : 0,
+        maxWidth: '100%',
         borderRadius: 5,
         paddingHorizontal: 5,
         backgroundColor: c.selected,
