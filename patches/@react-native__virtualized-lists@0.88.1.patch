@@ -1,0 +1,68 @@
+diff --git a/Lists/VirtualizedList.js b/Lists/VirtualizedList.js
+index 413d14d53d29e73cde6f00baf067052af190c03f..9dba4d01c0f20141ff7dae93d4b7c289dfd2caf7 100644
+--- a/Lists/VirtualizedList.js
++++ b/Lists/VirtualizedList.js
+@@ -813,7 +813,8 @@ class VirtualizedList extends StateSafePureComponent<
+       const key = VirtualizedList._keyExtractor(item, ii, this.props);
+ 
+       this._indicesToKeys.set(ii, key);
+-      if (stickyIndicesFromProps.has(ii + stickyOffset)) {
++      const isSticky = stickyIndicesFromProps.has(ii + stickyOffset);
++      if (isSticky) {
+         stickyHeaderIndices.push(cells.length);
+       }
+ 
+@@ -842,6 +843,14 @@ class VirtualizedList extends StateSafePureComponent<
+           {...(shouldListenForLayout && {
+             onCellLayout: this._onCellLayout,
+           })}
++          isSticky={isSticky}
++          // ScrollViewStickyHeader calls the `onLayout` of its child with the
++          // layout of its wrapper. Inside the wrapper, the cell is always at 0.
++          {...(shouldListenForLayout &&
++            isSticky && {
++              onLayout: (e: LayoutChangeEvent) =>
++                this._onCellLayout(e, key, ii),
++            })}
+         />,
+       );
+       prevCellKey = key;
+diff --git a/Lists/VirtualizedListCellRenderer.js b/Lists/VirtualizedListCellRenderer.js
+index 35573a9d703cd3069a91007c16bdd05f8fa89ec5..5150cfeccf41aff9eec54e14f0da522d4eecef9b 100644
+--- a/Lists/VirtualizedListCellRenderer.js
++++ b/Lists/VirtualizedListCellRenderer.js
+@@ -40,6 +40,8 @@ export type Props<ItemT> = {
+     index: number,
+   ) => void,
+   onCellFocusCapture?: (cellKey: string) => void,
++  isSticky?: boolean,
++  onLayout?: (event: LayoutChangeEvent) => void,
+   onUnmount: (cellKey: string) => void,
+   onUpdateSeparators: (
+     cellKeys: Array<?string>,
+@@ -183,6 +185,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
+       item,
+       index,
+       inversionStyle,
++      isSticky,
+       onCellLayout,
+       renderItem,
+     } = this.props;
+@@ -215,7 +218,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
+       <View
+         style={cellStyle}
+         onFocusCapture={this._onCellFocusCapture}
+-        {...(onCellLayout && {onLayout: this._onLayout})}>
++        {...(onCellLayout && !isSticky && {onLayout: this._onLayout})}>
+         {element}
+         {itemSeparator}
+       </View>
+@@ -226,7 +229,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
+         item={item}
+         style={cellStyle}
+         onFocusCapture={this._onCellFocusCapture}
+-        {...(onCellLayout && {onLayout: this._onLayout})}>
++        {...(onCellLayout && !isSticky && {onLayout: this._onLayout})}>
+         {element}
+         {itemSeparator}
+       </CellRendererComponent>
