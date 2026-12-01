@@ -20,20 +20,20 @@ const row = (
 
 test('a typed prefix offers the past amount that it completes', () => {
   assert.deepEqual(suggestAmounts([row(450004, 2)], '45', 1, day), [
-    { kind: 'completion', amountMinor: 450004, categoryId: 2, note: '' },
+    { kind: 'completion', amountMinor: 450004, categoryId: 2, note: '', accountId: 1 },
   ]);
 });
 
 test('a typed amount that equals a past amount keeps the typed amount', () => {
   assert.deepEqual(suggestAmounts([row(15000, 3)], '150', 1, day), [
-    { kind: 'match', amountMinor: 15000, categoryId: 3, note: '' },
+    { kind: 'match', amountMinor: 15000, categoryId: 3, note: '', accountId: 1 },
   ]);
 });
 
 test('a past amount within 10% of the typed amount keeps the typed amount', () => {
   const history = [row(285000, 4), row(330000, 5)];
   assert.deepEqual(suggestAmounts(history, '2885', 1, day), [
-    { kind: 'match', amountMinor: 288500, categoryId: 4, note: '' },
+    { kind: 'match', amountMinor: 288500, categoryId: 4, note: '', accountId: 1 },
   ]);
 });
 
@@ -46,8 +46,8 @@ test('suggestions group by Category and repeated note; a one-off note joins the 
     row(20000, 6, ''),
   ];
   assert.deepEqual(suggestAmounts(history, '200', 1, day), [
-    { kind: 'match', amountMinor: 20000, categoryId: 6, note: '' },
-    { kind: 'match', amountMinor: 20000, categoryId: 6, note: 'Office canteen' },
+    { kind: 'match', amountMinor: 20000, categoryId: 6, note: '', accountId: 1 },
+    { kind: 'match', amountMinor: 20000, categoryId: 6, note: 'Office canteen', accountId: 1 },
   ]);
 });
 
@@ -110,6 +110,31 @@ test('at most five suggestions, best first', () => {
 
 test('a typed decimal point completes past amounts with a fractional part', () => {
   assert.deepEqual(suggestAmounts([row(1250, 1)], '12.', 1, day), [
-    { kind: 'completion', amountMinor: 1250, categoryId: 1, note: '' },
+    { kind: 'completion', amountMinor: 1250, categoryId: 1, note: '', accountId: 1 },
   ]);
+});
+
+test('a card has the Account where the habit has the most weight', () => {
+  const shop = (accountId: number) => row(150000, 7, 'Shwapno', { accountId });
+  const history = [shop(1), shop(2), shop(2), shop(2), row(20000, 8, null, { accountId: 3 })];
+  assert.deepEqual(suggestAmounts(history, '1500', 1, day), [
+    { kind: 'match', amountMinor: 150000, categoryId: 7, note: 'Shwapno', accountId: 2 },
+  ]);
+  assert.deepEqual(suggestAmounts(history, '200', 1, day), [
+    { kind: 'match', amountMinor: 20000, categoryId: 8, note: '', accountId: 3 },
+  ]);
+});
+
+test('the open Account counts twice, so it keeps a close split', () => {
+  const lunch = (accountId: number) => row(20000, 8, null, { accountId });
+  assert.deepEqual(
+    suggestAmounts([lunch(1), lunch(2), lunch(2)], '200', 1, day).map((item) => item.accountId),
+    [1],
+  );
+  assert.deepEqual(
+    suggestAmounts([lunch(1), lunch(2), lunch(2), lunch(2)], '200', 1, day).map(
+      (item) => item.accountId,
+    ),
+    [2],
+  );
 });
