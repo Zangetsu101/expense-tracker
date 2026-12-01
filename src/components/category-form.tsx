@@ -1,16 +1,10 @@
 import { useRef, useState } from 'react';
 import { theme as t } from '../theme';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FormButton, FormInput, JoinedChoice } from './form-controls';
 import { AppSheet } from './app-sheet';
+import { SheetKeyboardAvoidingView } from './sheet-keyboard-avoiding-view';
 import { suggestCategoryEmoji } from '../lib/category-emoji-suggestions';
 import { categoryPath } from '../lib/category-taxonomy';
 import {
@@ -94,8 +88,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
   else if (focused) borderColor = c.accent;
   return (
     <AppSheet pending={pending} onDismiss={close}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      <SheetKeyboardAvoidingView
         style={{
           width,
           maxHeight: height * 0.82,
@@ -217,7 +210,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
             />
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </SheetKeyboardAvoidingView>
     </AppSheet>
   );
 }

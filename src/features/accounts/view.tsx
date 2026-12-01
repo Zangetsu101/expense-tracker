@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { reverseAmountSign, type ManagedAccount } from '@/lib/accounts';
 import { countLabel, formatBalance } from '@/lib/transaction-format';
 import { AppSheet } from '@/components/app-sheet';
+import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
 import { AccountChoices } from '@/components/entry-choices';
 import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
@@ -407,129 +408,134 @@ export function AddAccountSheet({
         if (!pending) onClose();
       }}
     >
-      <ScrollView
-        style={{ width, maxHeight: height * 0.82 }}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          padding: theme.spacing.indent,
-          paddingBottom: insets.bottom + theme.spacing.indent,
-          gap: theme.spacing.lg,
-        }}
-      >
-        <Text style={{ color: colors.ink, fontSize: theme.type.heading, fontWeight: '700' }}>
-          {form.id ? 'Edit account' : 'Add account'}
-        </Text>
-        <JoinedChoice
-          value={kind}
-          options={[
-            { value: 'ACCOUNT', label: 'Account' },
-            { value: 'CARD', label: 'Credit card' },
-            { value: 'INVESTMENT', label: 'Investment' },
-          ]}
-          disabled={pending}
-          onChange={(value) => {
-            if (value === kind) return;
-            onChange({
-              ...form,
-              isCreditCard: value === 'CARD',
-              isInvestment: value === 'INVESTMENT',
-              parentAccountId: null,
-              openingBalance:
-                form.id && (value === 'CARD') !== !!form.isCreditCard
-                  ? reverseAmountSign(form.openingBalance)
-                  : form.openingBalance,
-            });
+      <SheetKeyboardAvoidingView style={{ width, maxHeight: height * 0.82 }}>
+        <ScrollView
+          style={{ flexGrow: 0 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{
+            padding: theme.spacing.indent,
+            paddingBottom: insets.bottom + theme.spacing.indent,
+            gap: theme.spacing.lg,
           }}
-        />
-        <FormInput
-          accessibilityLabel="Account name"
-          placeholder="Account name"
-          placeholderTextColor={colors.muted}
-          value={form.name}
-          onChangeText={(name) => onChange({ ...form, name })}
-          maxLength={100}
-          editable={!pending}
-        />
-        <FormInput
-          accessibilityLabel="Currency code"
-          placeholder="Currency (e.g. BDT)"
-          placeholderTextColor={colors.muted}
-          value={form.currencyCode}
-          onChangeText={(currencyCode) => onChange({ ...form, currencyCode })}
-          autoCapitalize="characters"
-          maxLength={3}
-          editable={!pending && !form.id}
-        />
-        <FormInput
-          accessibilityLabel={openingLabel}
-          placeholder={openingLabel}
-          placeholderTextColor={colors.muted}
-          value={form.openingBalance}
-          onChangeText={(openingBalance) => onChange({ ...form, openingBalance })}
-          keyboardType="numbers-and-punctuation"
-          editable={!pending}
-        />
-        {form.isCreditCard && (
-          <>
-            {payers.length > 0 && (
-              <>
-                <Text style={{ color: colors.muted }}>Pays from · optional</Text>
-                <AccountChoices>
-                  {payers.map((account) => {
-                    const selected = account.id === form.parentAccountId;
-                    return (
-                      <AccountChoices.Chip
-                        key={account.id}
-                        account={account}
-                        selected={selected}
-                        disabled={pending}
-                        style={{ backgroundColor: colors.raised }}
-                        onPress={() =>
-                          onChange({ ...form, parentAccountId: selected ? null : account.id })
-                        }
-                      />
-                    );
-                  })}
-                </AccountChoices>
-              </>
-            )}
-            <FormInput
-              accessibilityLabel="Statement day"
-              placeholder="Statement day · optional (1–31)"
-              value={String(form.statementDay ?? '')}
-              keyboardType="number-pad"
-              editable={!pending}
-              onChangeText={(value) =>
-                onChange({ ...form, statementDay: value ? Number(value) : null })
-              }
-            />
-            <FormInput
-              accessibilityLabel="Due day"
-              placeholder="Due day · optional (1–31)"
-              value={String(form.dueDay ?? '')}
-              keyboardType="number-pad"
-              editable={!pending}
-              onChangeText={(value) => onChange({ ...form, dueDay: value ? Number(value) : null })}
-            />
-          </>
-        )}
-        <Text style={{ color: colors.muted }}>
-          {form.isCreditCard
-            ? 'This is the opening amount owed, before recorded transactions. A negative amount represents credit.'
-            : 'Currency is fixed after creation. Opening balance may be negative.'}
-        </Text>
-        {error && (
-          <Text selectable accessibilityRole="alert" style={{ color: colors.negative }}>
-            {error}
+        >
+          <Text style={{ color: colors.ink, fontSize: theme.type.heading, fontWeight: '700' }}>
+            {form.id ? 'Edit account' : 'Add account'}
           </Text>
-        )}
-        <FormButton
-          label={form.id ? 'Save account' : 'Create account'}
-          loading={pending}
-          onPress={onSave}
-        />
-        <FormButton label="Cancel" variant="secondary" disabled={pending} onPress={onClose} />
-      </ScrollView>
+          <JoinedChoice
+            value={kind}
+            options={[
+              { value: 'ACCOUNT', label: 'Account' },
+              { value: 'CARD', label: 'Credit card' },
+              { value: 'INVESTMENT', label: 'Investment' },
+            ]}
+            disabled={pending}
+            onChange={(value) => {
+              if (value === kind) return;
+              onChange({
+                ...form,
+                isCreditCard: value === 'CARD',
+                isInvestment: value === 'INVESTMENT',
+                parentAccountId: null,
+                openingBalance:
+                  form.id && (value === 'CARD') !== !!form.isCreditCard
+                    ? reverseAmountSign(form.openingBalance)
+                    : form.openingBalance,
+              });
+            }}
+          />
+          <FormInput
+            accessibilityLabel="Account name"
+            placeholder="Account name"
+            placeholderTextColor={colors.muted}
+            value={form.name}
+            onChangeText={(name) => onChange({ ...form, name })}
+            maxLength={100}
+            editable={!pending}
+          />
+          <FormInput
+            accessibilityLabel="Currency code"
+            placeholder="Currency (e.g. BDT)"
+            placeholderTextColor={colors.muted}
+            value={form.currencyCode}
+            onChangeText={(currencyCode) => onChange({ ...form, currencyCode })}
+            autoCapitalize="characters"
+            maxLength={3}
+            editable={!pending && !form.id}
+          />
+          <FormInput
+            accessibilityLabel={openingLabel}
+            placeholder={openingLabel}
+            placeholderTextColor={colors.muted}
+            value={form.openingBalance}
+            onChangeText={(openingBalance) => onChange({ ...form, openingBalance })}
+            keyboardType="numbers-and-punctuation"
+            editable={!pending}
+          />
+          {form.isCreditCard && (
+            <>
+              {payers.length > 0 && (
+                <>
+                  <Text style={{ color: colors.muted }}>Pays from · optional</Text>
+                  <AccountChoices>
+                    {payers.map((account) => {
+                      const selected = account.id === form.parentAccountId;
+                      return (
+                        <AccountChoices.Chip
+                          key={account.id}
+                          account={account}
+                          selected={selected}
+                          disabled={pending}
+                          style={{ backgroundColor: colors.raised }}
+                          onPress={() =>
+                            onChange({ ...form, parentAccountId: selected ? null : account.id })
+                          }
+                        />
+                      );
+                    })}
+                  </AccountChoices>
+                </>
+              )}
+              <FormInput
+                accessibilityLabel="Statement day"
+                placeholder="Statement day · optional (1–31)"
+                value={String(form.statementDay ?? '')}
+                keyboardType="number-pad"
+                editable={!pending}
+                onChangeText={(value) =>
+                  onChange({ ...form, statementDay: value ? Number(value) : null })
+                }
+              />
+              <FormInput
+                accessibilityLabel="Due day"
+                placeholder="Due day · optional (1–31)"
+                value={String(form.dueDay ?? '')}
+                keyboardType="number-pad"
+                editable={!pending}
+                onChangeText={(value) =>
+                  onChange({ ...form, dueDay: value ? Number(value) : null })
+                }
+              />
+            </>
+          )}
+          <Text style={{ color: colors.muted }}>
+            {form.isCreditCard
+              ? 'This is the opening amount owed, before recorded transactions. A negative amount represents credit.'
+              : 'Currency is fixed after creation. Opening balance may be negative.'}
+          </Text>
+          {error && (
+            <Text selectable accessibilityRole="alert" style={{ color: colors.negative }}>
+              {error}
+            </Text>
+          )}
+          <FormButton
+            label={form.id ? 'Save account' : 'Create account'}
+            loading={pending}
+            onPress={onSave}
+          />
+          <FormButton label="Cancel" variant="secondary" disabled={pending} onPress={onClose} />
+        </ScrollView>
+      </SheetKeyboardAvoidingView>
     </AppSheet>
   );
 }
