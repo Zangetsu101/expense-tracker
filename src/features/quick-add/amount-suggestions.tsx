@@ -171,11 +171,11 @@ function cardText(
 }
 
 /** The Account that a tap selects, in the green of a selected Account chip. */
-function AccountPill({ account }: { account: Account }) {
+function AccountPill({ account, cutFirst }: { account: Account; cutFirst: boolean }) {
   return (
     <View
       style={{
-        flexShrink: 0,
+        flexShrink: cutFirst ? 1 : 0,
         borderRadius: 5,
         paddingHorizontal: 5,
         backgroundColor: c.selected,
@@ -207,7 +207,7 @@ function SuggestionCard({
   const { title, detail, noteMissing, label, pillLine } = cardText(suggestion, currency, incoming);
   const { switchTo } = suggestion;
   const pill = (line: typeof pillLine) =>
-    switchTo && pillLine === line && <AccountPill account={switchTo} />;
+    switchTo && pillLine === line && <AccountPill account={switchTo} cutFirst={line === 'title'} />;
   const style = cardStyles[suggestion.kind];
   return (
     <Pressable
@@ -232,7 +232,7 @@ function SuggestionCard({
         <Text
           numberOfLines={1}
           style={{
-            flexShrink: 1,
+            flexShrink: pillLine === 'title' ? 0 : 1,
             color: style.titleColor,
             fontSize: 13,
             lineHeight: 17,
