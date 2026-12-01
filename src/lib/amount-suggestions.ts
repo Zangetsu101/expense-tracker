@@ -11,11 +11,13 @@ export type AmountSuggestion = {
   amountMinor: number;
   categoryId: number;
   note: string;
-  /** The Account with the most weight for this habit. The open Account wins a tie. */
+  /** The Account with the most weight in the past rows of this card. The open Account wins a tie. */
   accountId: number;
 };
 
-type Group = Omit<AmountSuggestion, 'accountId'> & {
+type SuggestionWithoutAccount = Omit<AmountSuggestion, 'accountId'>;
+
+type ScoredSuggestion = SuggestionWithoutAccount & {
   score: number;
   accountScores: Map<number, number>;
 };
@@ -46,13 +48,13 @@ export function suggestAmounts(
     const key = noteKey(row.categoryId, row.note?.trim() ?? '');
     noteCounts.set(key, (noteCounts.get(key) ?? 0) + 1);
   }
-  const groups = new Map<string, Group>();
+  const groups = new Map<string, ScoredSuggestion>();
   for (const row of history) {
     const { amountMinor, categoryId } = row;
     const trimmed = row.note?.trim() ?? '';
     const note = trimmed && noteCounts.get(noteKey(categoryId, trimmed))! >= 2 ? trimmed : '';
     const distance = Math.abs(amountMinor - typedMinor) / Math.max(amountMinor, typedMinor);
-    let suggestion: Omit<AmountSuggestion, 'accountId'>;
+    let suggestion: SuggestionWithoutAccount;
     let score: number;
     if (distance !== 0 && formatAmountMinor(amountMinor).startsWith(keypadText)) {
       suggestion = { kind: 'completion', amountMinor, categoryId, note };

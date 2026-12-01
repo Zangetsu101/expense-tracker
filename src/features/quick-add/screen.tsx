@@ -198,8 +198,7 @@ function QuickAddForm() {
     setReceivedAmountMinor(received);
   }, []);
   const [accountId, setAccountId] = useState(() => parseRouteId(params.accountId));
-  // After the user taps an Account chip, amount suggestions keep that Account.
-  const [accountTapped, setAccountTapped] = useState(false);
+  const [accountChosen, setAccountChosen] = useState(false);
   const [toId, setToId] = useState<number | undefined>(
     () => parseRouteId(params.toId) ?? undefined,
   );
@@ -550,7 +549,7 @@ function QuickAddForm() {
                       disabled={saving}
                       onSelect={({ id }) => {
                         setAccountId(id);
-                        setAccountTapped(true);
+                        setAccountChosen(true);
                         setDividendSelected(false);
                         setToId((current) => (current !== id ? current : undefined));
                         setError('');
@@ -735,7 +734,8 @@ function QuickAddForm() {
             <AmountSuggestions
               scope={categoryScope}
               categories={categoryRead.data}
-              switchAccounts={accountTapped ? [] : accounts.filter((item) => !item.isInvestment)}
+              accounts={accounts.filter((item) => !item.isInvestment)}
+              accountChosen={accountChosen}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}
               onSelect={fillSuggestion}
