@@ -34,6 +34,10 @@ app launches, use a fresh client and read from the backing store.
 
 - Prefer `screen.getByRole` with an accessible name. Use `getByLabelText` for inputs.
   Distinguish similar controls with specific names or scoped queries.
+- Use a `testID` only for an element that cannot be an accessibility element. Before you
+  add one, make sure that no role, label or text query can find the element. For example,
+  `fireEvent.layout` needs the view that has `onLayout`, because RNTL does not send a layout
+  event to a parent view. If that view is a layout wrapper, a `testID` is correct.
 - Use `queryBy*` for absence and `findBy*` for asynchronously appearing results.
 - Create a fresh `userEvent.setup()` instance per interactive test and await its
   interactions.

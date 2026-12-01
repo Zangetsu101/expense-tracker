@@ -11,6 +11,7 @@ import type { ShownPerson } from './split-expense';
 
 const AnimatedFormButton = Animated.createAnimatedComponent(FormButton);
 const c = theme.colors;
+const peopleGap = 8;
 
 function PersonChip({
   item,
@@ -32,6 +33,7 @@ function PersonChip({
   const isPending = !!item.pending;
   return (
     <Animated.View
+      testID={`person-chip-${item.id}`}
       layout={layoutTransition}
       style={{ maxWidth: '100%' }}
       onLayout={clipping.onLayout(item.id)}
@@ -114,8 +116,7 @@ export function PersonBlock({
   const search = query.trim().toLocaleLowerCase();
   const { fontScale } = useWindowDimensions();
   const personChipHeight = 20 + 36 * fontScale;
-  const peopleMaxHeight = personChipHeight * 2 + 8;
-  const peopleClipping = useClippedChips(peopleMaxHeight);
+  const peopleClipping = useClippedChips({ rows: 2, rowHeight: personChipHeight, gap: peopleGap });
   return (
     <View style={{ gap: 10 }}>
       <View style={{ gap: 10 }}>
@@ -131,7 +132,10 @@ export function PersonBlock({
       <ChoicesSection options={peopleQuery()} label="people" pending={<PeopleChoicesSkeleton />}>
         {(readyPeople) => {
           const choices = people ?? readyPeople.people;
-          const matches = choices.filter((item) => item.name.toLocaleLowerCase().includes(search));
+          const matches = peopleClipping.orderWithSelectedShown(
+            choices.filter((item) => item.name.toLocaleLowerCase().includes(search)),
+            personId,
+          );
           const canCreatePerson =
             onAddPerson &&
             !!search &&
@@ -139,13 +143,15 @@ export function PersonBlock({
           return (
             <View style={{ gap: 10 }}>
               <Animated.View
+                testID="person-chips"
                 layout={layoutTransition}
+                onLayout={peopleClipping.onContainerLayout}
                 style={{
-                  maxHeight: peopleMaxHeight,
+                  maxHeight: peopleClipping.maxHeight,
                   overflow: 'hidden',
                   flexDirection: 'row',
                   flexWrap: 'wrap',
-                  gap: 8,
+                  gap: peopleGap,
                 }}
               >
                 {matches.map((item) => (

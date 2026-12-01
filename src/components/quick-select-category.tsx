@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import Animated, { LinearTransition, ReduceMotion } from 'react-native-reanimated';
 import { Skeleton } from './loading';
-import { useClippedChips } from './use-clipped-chips';
+import { clippedChipsHeight, useClippedChips } from './use-clipped-chips';
 import type { ManagedCategory } from '@/lib/categories';
 
 const ink = '#f2f4f0';
@@ -31,7 +31,8 @@ const styles = StyleSheet.create({
 function useChipLayout() {
   const { fontScale } = useWindowDimensions();
   const chipHeight = 20 + 20 * fontScale;
-  return { chipHeight, maxHeight: chipRows * chipHeight + (chipRows - 1) * chipGap };
+  const rows = { rows: chipRows, rowHeight: chipHeight, gap: chipGap };
+  return { chipHeight, rows, maxHeight: clippedChipsHeight(rows) };
 }
 
 export function CategoryChoicesSkeleton() {
@@ -147,8 +148,9 @@ export function QuickSelectCategory({
   const [hasLaidOut, setHasLaidOut] = useState(false);
   const layout = hasLaidOut ? layoutTransition : undefined;
   const search = query.trim().toLocaleLowerCase();
-  const { chipHeight, maxHeight } = useChipLayout();
-  const clipping = useClippedChips(maxHeight);
+  const { chipHeight, rows } = useChipLayout();
+  const clipping = useClippedChips(rows);
+  const { maxHeight } = clipping;
   const byId = new Map(categories.map((category) => [category.id, category]));
   const path = (category: ManagedCategory) => {
     const names = [category.name];
@@ -163,11 +165,15 @@ export function QuickSelectCategory({
   };
   const activeId = selectedId;
   const active = activeId == null ? undefined : byId.get(activeId);
-  const matches = (orderedIds ?? categories.map((category) => category.id))
-    .map((id) => byId.get(id))
-    .filter(
-      (item): item is ManagedCategory => !!item && path(item).toLocaleLowerCase().includes(search),
-    );
+  const matches = clipping.orderWithSelectedShown(
+    (orderedIds ?? categories.map((category) => category.id))
+      .map((id) => byId.get(id))
+      .filter(
+        (item): item is ManagedCategory =>
+          !!item && path(item).toLocaleLowerCase().includes(search),
+      ),
+    activeId,
+  );
   return (
     <View style={styles.section}>
       <Text selectable accessibilityLiveRegion="polite" style={styles.selection}>
@@ -177,7 +183,11 @@ export function QuickSelectCategory({
       <View style={{ minHeight: search ? undefined : maxHeight }}>
         <Animated.View
           layout={layout}
-          onLayout={hasLaidOut ? undefined : () => setHasLaidOut(true)}
+          testID="category-chips"
+          onLayout={(event) => {
+            clipping.onContainerLayout(event);
+            setHasLaidOut(true);
+          }}
           style={[styles.chips, { maxHeight }]}
         >
           {matches.map((category) => (
@@ -199,11 +209,6 @@ export function QuickSelectCategory({
             {(categories.length === 0 ? emptyMessage : undefined) ?? 'No matching categories'}
           </Text>
         )}
-        {active &&
-          (!matches.some((item) => item.id === active.id) ||
-            clipping.clippedIds.has(active.id)) && (
-            <Text style={{ color: muted, paddingTop: 4 }}>Search its name to find its chip.</Text>
-          )}
       </View>
     </View>
   );
