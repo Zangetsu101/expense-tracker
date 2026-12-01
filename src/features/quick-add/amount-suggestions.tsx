@@ -170,7 +170,7 @@ function cardText(
   } as const;
 }
 
-/** The Account that a tap selects, in the green of a selected Account chip. */
+/** The Account that a tap selects. */
 function AccountPill({ account, cutFirst }: { account: Account; cutFirst: boolean }) {
   return (
     <View
