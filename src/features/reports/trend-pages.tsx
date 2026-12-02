@@ -1,14 +1,15 @@
 import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { parseRouteId } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
-import type { DisplayRate } from '@/lib/display-rate';
+import { needsDisplayRate, type DisplayRate } from '@/lib/display-rate';
 import { investmentReturnTotals } from '@/lib/investments';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
@@ -621,8 +622,10 @@ function NetWorthContent() {
   const scope = useTrendScope();
   const { width } = useWindowDimensions();
   const [span, setSpan] = useState<NetWorthSpan>(12);
+  const [rateSheet, setRateSheet] = useState(false);
   const { data } = useSuspenseQuery(netWorthQuery(scope.accountId ?? null, today));
   const result = netWorth(data, span);
+  const currencies = result.accounts.map((account) => account.currencyCode);
   const singleAccount = scope.accountId !== undefined;
   const combined = result.series.length === 1;
   const chartWidth = width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;
@@ -660,7 +663,33 @@ function NetWorthContent() {
           label={headlineLabel(series.currencyCode)}
         />
       ))}
-      {!combined && <Note>Set a Display Rate in Settings to see one total.</Note>}
+      {!combined &&
+        (needsDisplayRate(currencies, data.rate) ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setRateSheet(true)}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              justifyContent: 'center',
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Text style={{ color: c.accent, fontSize: theme.type.caption, fontWeight: '600' }}>
+              Set a Display Rate to combine{' '}
+              {currencies.find((code) => code !== data.mainCurrency) ?? currencies[0]} ›
+            </Text>
+          </Pressable>
+        ) : (
+          <Note>Net worth combines two Currencies only.</Note>
+        ))}
+      {rateSheet && (
+        <DisplayRateSheet
+          currencies={currencies}
+          mainCurrency={data.mainCurrency}
+          rate={data.rate}
+          onClose={() => setRateSheet(false)}
+        />
+      )}
       <WorthBreakdown result={result} rate={data.rate} singleAccount={singleAccount} />
       {singleAccount ? (
         <Note>

@@ -18,7 +18,14 @@ import { currencySymbol } from '@/lib/currency';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
-import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
+import {
+  convertTo,
+  formatDisplayRate,
+  needsDisplayRate,
+  rowsInCurrency,
+  validDisplayRate,
+  type DisplayRate,
+} from '@/lib/display-rate';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
 import {
@@ -84,6 +91,7 @@ export type CardContext = {
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: CreditCardAccount[]) => void;
+  onSetDisplayRate: () => void;
 };
 
 /** The balance on the day that a touch on the chart selects. */
@@ -198,9 +206,35 @@ export function HomeCard({
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
+          {!account && <DisplayRateLink context={context} />}
         </>
       )}
     </View>
+  );
+}
+
+/**
+ * Opens the Display Rate sheet when the accounts use exactly two Currencies and no rate
+ * combines them. With three or more, one rate cannot help, so the link does not show.
+ */
+function DisplayRateLink({ context }: { context: CardContext }) {
+  const currencies = context.accounts.map((a) => a.currencyCode);
+  if (!needsDisplayRate(currencies, context.displayRate)) return null;
+  const other = currencies.find((code) => code !== context.mainCurrency) ?? currencies[0];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={context.onSetDisplayRate}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        justifyContent: 'center',
+        opacity: pressed ? 0.65 : 1,
+      })}
+    >
+      <Text style={{ color: c.accent, fontSize: 12.5, fontWeight: '600' }}>
+        Set a Display Rate to combine {other} ›
+      </Text>
+    </Pressable>
   );
 }
 
@@ -455,7 +489,7 @@ function AllBalance({ summary }: { summary: ReturnType<typeof paceSummary> }) {
           {summary.parts
             .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
             .join(' + ')}{' '}
-          · 1 {summary.rate.base} = {summary.rate.rate} {summary.rate.quote}
+          · {formatDisplayRate(summary.rate)}
         </Text>
       </View>
     );

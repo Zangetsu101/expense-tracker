@@ -1,3 +1,5 @@
+import { formatTransferRate } from './transfer-amounts.ts';
+
 export type DisplayRate = { base: string; quote: string; rate: number };
 
 export function validDisplayRate(value: DisplayRate): boolean {
@@ -13,6 +15,78 @@ export function validDisplayRate(value: DisplayRate): boolean {
 /** The rate when it is valid, or null. */
 export function usableRate(rate: DisplayRate | null): DisplayRate | null {
   return rate && validDisplayRate(rate) ? rate : null;
+}
+
+/** Whether the rate converts between the only two Currencies. */
+function convertsPair(rate: DisplayRate | null, currencies: Set<string>): boolean {
+  const usable = usableRate(rate);
+  return (
+    currencies.size === 2 && !!usable && currencies.has(usable.base) && currencies.has(usable.quote)
+  );
+}
+
+/**
+ * Whether a link to set a Display Rate helps: the accounts use exactly two Currencies, and no
+ * saved rate converts them. With three or more Currencies, no single rate can combine them.
+ */
+export function needsDisplayRate(currencies: Iterable<string>, rate: DisplayRate | null): boolean {
+  const set = new Set(currencies);
+  return set.size === 2 && !convertsPair(rate, set);
+}
+
+/** The rate before the user changes it. `rate` is null when the field starts empty. */
+export type DisplayRateStart = { base: string; quote: string; rate: number | null };
+
+/**
+ * What the Display Rate setting offers for the Currencies of the accounts.
+ *
+ * - `hidden`: one Currency and no saved rate, so there is nothing to combine or remove.
+ * - `disabled`: three or more Currencies, which one rate cannot combine.
+ * - `active`: the sheet starts on `start`. With two Currencies, the start is the saved rate
+ *   when it converts them. Otherwise it is "1 other = x main" with no number. `unused` lists
+ *   the Currencies of the saved rate that no account uses.
+ */
+export function displayRateSetting(
+  currencies: Iterable<string>,
+  mainCurrency: string,
+  rate: DisplayRate | null,
+):
+  | { kind: 'hidden' }
+  | { kind: 'disabled' }
+  | { kind: 'active'; start: DisplayRateStart; unused: string[] } {
+  const set = new Set(currencies);
+  const saved = usableRate(rate);
+  if (set.size > 2) return { kind: 'disabled' };
+  if (set.size < 2 && !saved) return { kind: 'hidden' };
+  const unused = saved ? [saved.base, saved.quote].filter((code) => !set.has(code)) : [];
+  if (set.size < 2) return { kind: 'active', start: saved!, unused };
+  if (convertsPair(saved, set)) return { kind: 'active', start: saved!, unused };
+  const [first, second] = [...set].sort();
+  const quote = set.has(mainCurrency) ? mainCurrency : first;
+  const base = quote === first ? second : first;
+  return { kind: 'active', start: { base, quote, rate: null }, unused };
+}
+
+/** The amount of the other Currency of the rate for one `base`. */
+export function rateFor(rate: DisplayRate, base: string): number {
+  return rate.base === base ? rate.rate : 1 / rate.rate;
+}
+
+/** The rate for the other direction, with 6 significant digits, so that two flips give the start value. */
+export function invertRate(rate: number): number {
+  return Number((1 / rate).toPrecision(6));
+}
+
+/** A typed rate, or null unless the text is a plain number above zero. */
+export function parseRate(text: string): number | null {
+  if (!/^\d*\.?\d*$/.test(text)) return null;
+  const rate = Number(text);
+  return text !== '.' && Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/** The rate as the Transfer form shows it: "1 USD = 122.50 BDT". */
+export function formatDisplayRate(rate: DisplayRate): string {
+  return `1 ${rate.base} = ${formatTransferRate(rate.rate)} ${rate.quote}`;
 }
 
 export function combinedMinor(

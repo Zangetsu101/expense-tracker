@@ -37,9 +37,20 @@ registerHooks({
     return next(url, context);
   },
 });
-const { combinedMinor, combinedCategorySpending, rowsInCurrency, usableRate } =
-  await import('./display-rate.ts');
+const {
+  combinedMinor,
+  combinedCategorySpending,
+  displayRateSetting,
+  formatDisplayRate,
+  invertRate,
+  needsDisplayRate,
+  parseRate,
+  rateFor,
+  rowsInCurrency,
+  usableRate,
+} = await import('./display-rate.ts');
 const { saveDisplayRate, getDisplayRate } = await import('./display-rate-store.ts');
+const { subscribeDataChanges } = await import('./data-changes.ts');
 
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
 test('combined totals require an exact pair and explicit rate', () => {
@@ -84,14 +95,20 @@ test('category totals convert quote-only and shared categories into base currenc
 
 test('save writes only the displayRate row and can clear the rate', async () => {
   settings.set('favoriteAccountId', '7');
+  let changes = 0;
+  const unsubscribe = subscribeDataChanges(() => changes++);
   await saveDisplayRate(rate);
+  assert.equal(changes, 1);
   assert.deepEqual(JSON.parse(settings.get('displayRate')), rate);
   assert.deepEqual(await getDisplayRate(), rate);
   await saveDisplayRate(null);
   assert.equal(settings.has('displayRate'), false);
   assert.equal(await getDisplayRate(), null);
+  assert.equal(changes, 2);
   assert.equal(settings.get('favoriteAccountId'), '7');
   await assert.rejects(saveDisplayRate({ ...rate, rate: Infinity }));
+  assert.equal(changes, 2);
+  unsubscribe();
 });
 
 test('usableRate keeps a valid Display Rate only', () => {
@@ -119,4 +136,88 @@ test('rowsInCurrency converts each row at the Display Rate, or leaves out the ot
     leftOutOthers: true,
   });
   assert.equal(rowsInCurrency(rows.slice(0, 1), null, 'BDT').leftOutOthers, false);
+});
+
+test('a link to set a Display Rate helps only with two Currencies and no rate for them', () => {
+  assert.equal(needsDisplayRate(['BDT', 'USD', 'BDT'], null), true);
+  assert.equal(needsDisplayRate(['BDT', 'USD'], rate), false);
+  assert.equal(needsDisplayRate(['BDT', 'USD'], { ...rate, base: 'EUR' }), true);
+  assert.equal(needsDisplayRate(['BDT', 'USD'], { ...rate, rate: 0 }), true);
+  assert.equal(needsDisplayRate(['BDT'], null), false);
+  assert.equal(needsDisplayRate(['BDT', 'USD', 'EUR'], null), false);
+});
+
+test('the setting starts on the saved rate when it converts the two Currencies', () => {
+  assert.deepEqual(displayRateSetting(['BDT', 'USD'], 'BDT', null), {
+    kind: 'active',
+    start: { base: 'USD', quote: 'BDT', rate: null },
+    unused: [],
+  });
+  assert.deepEqual(displayRateSetting(['USD', 'BDT'], 'USD', null), {
+    kind: 'active',
+    start: { base: 'BDT', quote: 'USD', rate: null },
+    unused: [],
+  });
+  const flipped = { base: 'BDT', quote: 'USD', rate: 0.0082 };
+  assert.deepEqual(displayRateSetting(['BDT', 'USD'], 'BDT', flipped), {
+    kind: 'active',
+    start: flipped,
+    unused: [],
+  });
+});
+
+test('the setting names the Currencies of a saved rate that no account uses', () => {
+  const euro = { base: 'EUR', quote: 'BDT', rate: 140 };
+  assert.deepEqual(displayRateSetting(['BDT', 'USD'], 'BDT', euro), {
+    kind: 'active',
+    start: { base: 'USD', quote: 'BDT', rate: null },
+    unused: ['EUR'],
+  });
+  assert.deepEqual(displayRateSetting(['BDT'], 'BDT', euro), {
+    kind: 'active',
+    start: euro,
+    unused: ['EUR'],
+  });
+  assert.deepEqual(displayRateSetting(['BDT'], 'BDT', rate), {
+    kind: 'active',
+    start: rate,
+    unused: ['USD'],
+  });
+});
+
+test('the setting hides with one Currency and no rate, and is disabled with three', () => {
+  assert.deepEqual(displayRateSetting(['BDT'], 'BDT', null), { kind: 'hidden' });
+  assert.deepEqual(displayRateSetting([], 'BDT', null), { kind: 'hidden' });
+  assert.deepEqual(displayRateSetting(['BDT', 'USD', 'EUR'], 'BDT', rate), { kind: 'disabled' });
+});
+
+test('a main Currency that no account uses gives the first Currency as the quote', () => {
+  assert.deepEqual(displayRateSetting(['USD', 'EUR'], 'BDT', null), {
+    kind: 'active',
+    start: { base: 'USD', quote: 'EUR', rate: null },
+    unused: [],
+  });
+});
+
+test('rates read in one direction, invert without drift, and format like Transfer rates', () => {
+  assert.equal(rateFor(rate, 'USD'), 100);
+  assert.equal(rateFor(rate, 'BDT'), 0.01);
+  assert.equal(invertRate(122.5), 0.00816327);
+  assert.equal(invertRate(invertRate(122.5)), 122.5);
+  assert.equal(formatDisplayRate({ base: 'USD', quote: 'BDT', rate: 122.5 }), '1 USD = 122.50 BDT');
+  assert.equal(
+    formatDisplayRate({ base: 'BDT', quote: 'USD', rate: 0.00816327 }),
+    '1 BDT = 0.0082 USD',
+  );
+});
+
+test('a typed rate must be a plain number above zero', () => {
+  assert.equal(parseRate('122.5'), 122.5);
+  assert.equal(parseRate('.5'), 0.5);
+  assert.equal(parseRate(''), null);
+  assert.equal(parseRate('0'), null);
+  assert.equal(parseRate('1.2.3'), null);
+  assert.equal(parseRate('-3'), null);
+  assert.equal(parseRate('1e3'), null);
+  assert.equal(parseRate('.'), null);
 });

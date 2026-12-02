@@ -1,3 +1,4 @@
+import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
 import type { CreditCardAccount, DeckAccount } from './deck';
@@ -51,7 +52,7 @@ function Home({ reset }: { reset: () => void }) {
   const cards = deckCards(deck.accounts);
   const [selected, setSelected] = useState(() => cards[0].accountId);
   const [setting, setSetting] = useState(() => deck.period);
-  const [sheet, setSheet] = useState<'period' | 'accounts' | 'cards' | null>(null);
+  const [sheet, setSheet] = useState<'period' | 'accounts' | 'cards' | 'displayRate' | null>(null);
   const deckRef = useRef<FlatList<DeckItem>>(null);
   const savePeriod = useMutation({
     mutationFn: savePeriodSetting,
@@ -125,6 +126,7 @@ function Home({ reset }: { reset: () => void }) {
       setSheet('cards');
     },
     onOpenPeriod: () => setSheet('period'),
+    onSetDisplayRate: () => setSheet('displayRate'),
   };
   return (
     <HomeLayout
@@ -163,6 +165,14 @@ function Home({ reset }: { reset: () => void }) {
             <CardsList cards={sheetCards} onSettle={settle} />
           </ScrollView>
         </AppSheet>
+      )}
+      {sheet === 'displayRate' && (
+        <DisplayRateSheet
+          currencies={deck.accounts.map((account) => account.currencyCode)}
+          mainCurrency={context.mainCurrency}
+          rate={deck.displayRate}
+          onClose={() => setSheet(null)}
+        />
       )}
       {sheet === 'period' && (
         <PeriodSheet
