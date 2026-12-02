@@ -181,18 +181,15 @@ export async function reimbursementReceipt(id: number, type: 'EXPENSE' | 'INCOME
 
 const periodSettingKey = 'homePeriod';
 
-/**
- * Accounts with their balance as of `today` and the last local date that a Transaction used them.
- * `currencies` also includes the Currencies of investment accounts, which the deck leaves out.
- */
+/** Accounts with their balance as of `today` and the last local date that a Transaction used them. */
 export async function homeDeckData(today: number): Promise<{
   accounts: DeckAccount[];
-  currencies: string[];
+  allCurrencies: string[];
   displayRate: DisplayRate | null;
   period: PeriodSetting;
 }> {
   const db = await database();
-  const [accounts, currencies, displayRate, setting] = await Promise.all([
+  const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
     db.getAllAsync<DeckAccount>(
       `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
       a.openingBalanceMinor
@@ -219,7 +216,7 @@ export async function homeDeckData(today: number): Promise<{
       ...account,
       bill: bills.find((bill) => bill.accountId === account.id),
     })),
-    currencies: currencies.map((row) => row.currencyCode),
+    allCurrencies: allCurrencies.map((row) => row.currencyCode),
     displayRate,
     period: parsePeriodSetting(setting?.value),
   };

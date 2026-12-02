@@ -83,7 +83,7 @@ const account = (id: number, name: string): DeckAccount => ({
 const accounts = [account(1, 'Cash'), account(2, 'Bank'), account(3, 'Savings')];
 const deck = {
   accounts,
-  currencies: ['BDT'],
+  allCurrencies: ['BDT'],
   displayRate: null,
   period: { range: 'month', monthStart: 1 } as const,
 };
@@ -408,7 +408,7 @@ test('monthly spending compares against prior months and opens Pace in Reports',
 test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const wise = { ...account(4, 'Wise'), currencyCode: 'USD', balanceMinor: 1000 };
-  const twoCurrencies = { ...deck, accounts: [...accounts, wise], currencies: ['BDT', 'USD'] };
+  const twoCurrencies = { ...deck, accounts: [...accounts, wise], allCurrencies: ['BDT', 'USD'] };
   jest.mocked(homeDeckData).mockResolvedValue(twoCurrencies);
   jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
     jest.mocked(homeDeckData).mockResolvedValue({ ...twoCurrencies, displayRate: rate });
@@ -431,7 +431,7 @@ test('with three Currencies, All accounts shows no Display Rate link', async () 
   jest.mocked(homeDeckData).mockResolvedValue({
     ...deck,
     accounts: [...accounts, wise],
-    currencies: ['BDT', 'EUR', 'USD'],
+    allCurrencies: ['BDT', 'EUR', 'USD'],
   });
   await open();
   const all = within(await screen.findByLabelText('All accounts'));

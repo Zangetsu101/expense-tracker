@@ -91,8 +91,7 @@ export type CardContext = {
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: CreditCardAccount[]) => void;
-  /** The Currencies of all accounts, with investment accounts. */
-  currencies: string[];
+  allCurrencies: string[];
   onSetDisplayRate: () => void;
 };
 
@@ -210,7 +209,7 @@ export function HomeCard({
           <CardBody card={card} context={context} onScrub={setScrub} />
           {!account && (
             <DisplayRateLink
-              currencies={context.currencies}
+              currencies={context.allCurrencies}
               mainCurrency={context.mainCurrency}
               rate={context.displayRate}
               onPress={context.onSetDisplayRate}

@@ -626,7 +626,8 @@ function NetWorthContent() {
   const [rateSheet, setRateSheet] = useState(false);
   const { data } = useSuspenseQuery(netWorthQuery(scope.accountId ?? null, today));
   const result = netWorth(data, span);
-  const currencies = result.accounts.map((account) => account.currencyCode);
+  // Lending entries also split the totals, so read the Currencies from the series.
+  const currencies = result.series.map((series) => series.currencyCode);
   const singleAccount = scope.accountId !== undefined;
   const combined = result.series.length === 1;
   const chartWidth = width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;

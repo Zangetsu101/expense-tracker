@@ -229,7 +229,7 @@ test('the deck read gives balances as of today, the last day of use, and saved s
   const saved = await homeDeckData(today);
   assert.deepEqual(saved.period, { range: 'week', monthStart: 25 });
   assert.deepEqual(saved.displayRate, { base: 'USD', quote: 'BDT', rate: 120 });
-  assert.deepEqual(saved.currencies, ['BDT', 'USD']);
+  assert.deepEqual(saved.allCurrencies, ['BDT', 'USD']);
 
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor)
     VALUES (4, 'Fund', 'EUR', 0);
@@ -240,7 +240,7 @@ test('the deck read gives balances as of today, the last day of use, and saved s
     [2, 1, 3],
   );
   assert.deepEqual(
-    withFund.currencies,
+    withFund.allCurrencies,
     ['BDT', 'EUR', 'USD'],
     'the Currencies include investment accounts, which the deck leaves out',
   );

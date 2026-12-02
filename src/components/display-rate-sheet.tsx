@@ -23,7 +23,7 @@ import { pressableOpacity, theme } from '@/theme';
 
 const { colors: c, spacing } = theme;
 
-/** The latest Transfer between the two Currencies. The key does not depend on the direction. */
+/** The latest Transfer between the two Currencies. */
 function lastTransferQuery(a: string, b: string) {
   const [first, second] = [a, b].sort();
   return queryOptions({
@@ -62,7 +62,7 @@ function RateForm({
   const insets = useSafeAreaInsets();
   const [{ base, quote }, setPair] = useState({ base: start.base, quote: start.quote });
   const [text, setText] = useState(start.rate === null ? '' : String(start.rate));
-  const typed = parseRate(text);
+  const typedRate = parseRate(text);
   const [pending, startSave] = useTransition();
   const [failed, setFailed] = useState(false);
   const save = (rate: DisplayRate | null) => {
@@ -77,11 +77,11 @@ function RateForm({
     });
   };
   const submit = () => {
-    if (typed !== null) save({ base, quote, rate: typed });
+    if (typedRate !== null) save({ base, quote, rate: typedRate });
   };
   const swap = () => {
     setPair({ base: quote, quote: base });
-    setText(typed === null ? '' : String(invertRate(typed)));
+    setText(typedRate === null ? '' : String(invertRate(typedRate)));
   };
   const caption = { color: c.muted, fontSize: theme.type.caption, lineHeight: 18 };
   return (
@@ -114,42 +114,18 @@ function RateForm({
               style={{ flex: 1, fontSize: theme.type.heading, fontVariant: ['tabular-nums'] }}
             />
             <Text style={{ color: c.text, fontSize: theme.type.heading }}>{quote}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Swap Currencies"
-              disabled={pending}
-              onPress={swap}
-              style={({ pressed }) => ({
-                width: theme.controlHeight,
-                height: theme.controlHeight,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: theme.controlHeight / 2,
-                borderWidth: 1,
-                borderColor: c.line,
-                opacity: pressableOpacity(
-                  { disabled: pending, pressed },
-                  { disabled: 0.45, pressed: 0.6 },
-                ),
-              })}
-            >
-              <SymbolView
-                name={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz' }}
-                size={20}
-                tintColor={c.accent}
-              />
-            </Pressable>
+            <SwapButton disabled={pending} onPress={swap} />
           </View>
-          {typed !== null && (
+          {typedRate !== null && (
             <Text style={caption}>
-              1 {quote} = {formatTransferRate(invertRate(typed))} {base}
+              1 {quote} = {formatTransferRate(invertRate(typedRate))} {base}
             </Text>
           )}
           <QueryBoundary pending={null} error={() => null}>
             <LastTransferChip
               base={base}
               quote={quote}
-              typed={typed}
+              typedRate={typedRate}
               disabled={pending}
               onUse={(rate) => setText(String(rate))}
             />
@@ -163,27 +139,13 @@ function RateForm({
               Could not save the rate. Your number is still here. Try again.
             </Text>
           )}
-          <FormButton label="Save" loading={pending} disabled={typed === null} onPress={submit} />
-          {saved && (
-            <Pressable
-              accessibilityRole="button"
-              disabled={pending}
-              onPress={() => save(null)}
-              style={({ pressed }) => ({
-                minHeight: 44,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: pressableOpacity(
-                  { disabled: pending, pressed },
-                  { disabled: 0.45, pressed: 0.6 },
-                ),
-              })}
-            >
-              <Text style={{ color: c.warning, fontSize: theme.type.body, fontWeight: '600' }}>
-                Remove rate
-              </Text>
-            </Pressable>
-          )}
+          <FormButton
+            label="Save"
+            loading={pending}
+            disabled={typedRate === null}
+            onPress={submit}
+          />
+          {saved && <RemoveRateButton disabled={pending} onPress={() => save(null)} />}
         </View>
       </SheetKeyboardAvoidingView>
     </AppSheet>
@@ -194,20 +156,20 @@ function RateForm({
 function LastTransferChip({
   base,
   quote,
-  typed,
+  typedRate,
   disabled,
   onUse,
 }: {
   base: string;
   quote: string;
-  typed: number | null;
+  typedRate: number | null;
   disabled: boolean;
   onUse: (rate: number) => void;
 }) {
   const last = useSuspenseQuery(lastTransferQuery(base, quote)).data;
   if (!last) return null;
   const suggestion = Number(rateFor(savedTransferRate(last), base).toPrecision(6));
-  if (suggestion === typed) return null;
+  if (suggestion === typedRate) return null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -229,6 +191,56 @@ function LastTransferChip({
         Use{' '}
         <Text style={{ color: c.accent, fontWeight: '600' }}>{formatTransferRate(suggestion)}</Text>{' '}
         from your Transfer on {formatShortDay(last.date)}
+      </Text>
+    </Pressable>
+  );
+}
+
+const buttonOpacity = (disabled: boolean, pressed: boolean) =>
+  pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.6 });
+
+function SwapButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Swap Currencies"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: theme.controlHeight,
+        height: theme.controlHeight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: theme.controlHeight / 2,
+        borderWidth: 1,
+        borderColor: c.line,
+        opacity: buttonOpacity(disabled, pressed),
+      })}
+    >
+      <SymbolView
+        name={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz' }}
+        size={20}
+        tintColor={c.accent}
+      />
+    </Pressable>
+  );
+}
+
+function RemoveRateButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: buttonOpacity(disabled, pressed),
+      })}
+    >
+      <Text style={{ color: c.warning, fontSize: theme.type.body, fontWeight: '600' }}>
+        Remove rate
       </Text>
     </Pressable>
   );
