@@ -18,7 +18,14 @@ import { currencySymbol } from '@/lib/currency';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
-import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
+import {
+  convertTo,
+  formatDisplayRate,
+  rowsInCurrency,
+  validDisplayRate,
+  type DisplayRate,
+} from '@/lib/display-rate';
+import { DisplayRateLink } from '@/components/display-rate-link';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
 import {
@@ -84,6 +91,8 @@ export type CardContext = {
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: CreditCardAccount[]) => void;
+  allCurrencies: string[];
+  onSetDisplayRate: () => void;
 };
 
 /** The balance on the day that a touch on the chart selects. */
@@ -198,6 +207,14 @@ export function HomeCard({
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
+          {!account && (
+            <DisplayRateLink
+              currencies={context.allCurrencies}
+              mainCurrency={context.mainCurrency}
+              rate={context.displayRate}
+              onPress={context.onSetDisplayRate}
+            />
+          )}
         </>
       )}
     </View>
@@ -455,7 +472,7 @@ function AllBalance({ summary }: { summary: ReturnType<typeof paceSummary> }) {
           {summary.parts
             .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
             .join(' + ')}{' '}
-          · 1 {summary.rate.base} = {summary.rate.rate} {summary.rate.quote}
+          · {formatDisplayRate(summary.rate)}
         </Text>
       </View>
     );

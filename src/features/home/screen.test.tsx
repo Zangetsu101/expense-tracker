@@ -3,6 +3,7 @@ import { periodsBack, usualPeriods, type PeriodKind } from '@/lib/usual-spending
 import { AppState } from 'react-native';
 import { focusManager, notifyManager, type QueryClient } from '@tanstack/react-query';
 import { notifyDataChanged } from '@/lib/data-changes';
+import { saveDisplayRate } from '@/lib/display-rate-store';
 import { act, fireEvent, screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { QueryTimeContext } from '@/lib/query-time';
@@ -49,6 +50,9 @@ jest.mock('./read-home', () => ({
   savePeriodSetting: jest.fn(),
 }));
 
+jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
+jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: async () => null }));
+
 jest.mock('./trend-chart.tsx', () => {
   const { Pressable } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
@@ -77,7 +81,12 @@ const account = (id: number, name: string): DeckAccount => ({
   lastUsedDay: null,
 });
 const accounts = [account(1, 'Cash'), account(2, 'Bank'), account(3, 'Savings')];
-const deck = { accounts, displayRate: null, period: { range: 'month', monthStart: 1 } as const };
+const deck = {
+  accounts,
+  allCurrencies: ['BDT'],
+  displayRate: null,
+  period: { range: 'month', monthStart: 1 } as const,
+};
 const today = Date.UTC(2026, 10, 14) / 86400000;
 function spending(kind: PeriodKind, amountMinor = 6000) {
   const periods = periodsBack(kind, today, 1, usualPeriods);
@@ -394,4 +403,38 @@ test('monthly spending compares against prior months and opens Pace in Reports',
     pathname: '/reports/pace',
     params: { currency: 'BDT' },
   });
+});
+
+test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them', async () => {
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  const wise = { ...account(4, 'Wise'), currencyCode: 'USD', balanceMinor: 1000 };
+  const twoCurrencies = { ...deck, accounts: [...accounts, wise], allCurrencies: ['BDT', 'USD'] };
+  jest.mocked(homeDeckData).mockResolvedValue(twoCurrencies);
+  jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
+    jest.mocked(homeDeckData).mockResolvedValue({ ...twoCurrencies, displayRate: rate });
+    notifyDataChanged();
+  });
+  await open();
+  const all = within(await screen.findByLabelText('All accounts'));
+  await user.press(await all.findByRole('button', { name: 'Set a Display Rate to combine USD ›' }));
+  await user.type(screen.getByLabelText('Rate, BDT for one USD'), '120');
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+
+  expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 120 });
+  expect(await all.findByText(/1 USD = 120.00 BDT/)).toBeOnTheScreen();
+  expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+});
+
+test('with three Currencies, All accounts shows no Display Rate link', async () => {
+  const wise = { ...account(4, 'Wise'), currencyCode: 'USD' };
+  // An investment account in EUR is not on the deck, but its Currency counts.
+  jest.mocked(homeDeckData).mockResolvedValue({
+    ...deck,
+    accounts: [...accounts, wise],
+    allCurrencies: ['BDT', 'EUR', 'USD'],
+  });
+  await open();
+  const all = within(await screen.findByLabelText('All accounts'));
+  await all.findByText('In your accounts');
+  expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
 });

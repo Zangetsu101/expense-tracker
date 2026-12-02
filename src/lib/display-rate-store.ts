@@ -1,4 +1,5 @@
 import { database } from './database.ts';
+import { notifyDataChanged } from './data-changes.ts';
 import { usableRate, validDisplayRate, type DisplayRate } from './display-rate.ts';
 
 export async function getDisplayRate(): Promise<DisplayRate | null> {
@@ -9,6 +10,7 @@ export async function getDisplayRate(): Promise<DisplayRate | null> {
   return usableRate(row ? (JSON.parse(row.value) as DisplayRate) : null);
 }
 
+/** Saves or removes the rate. Every screen that converts amounts then reads again. */
 export async function saveDisplayRate(rate: DisplayRate | null): Promise<void> {
   if (rate && !validDisplayRate(rate))
     throw new Error('Enter two different currency codes and a positive rate.');
@@ -19,4 +21,5 @@ export async function saveDisplayRate(rate: DisplayRate | null): Promise<void> {
       [JSON.stringify(rate)],
     );
   else await db.runAsync("DELETE FROM app_settings WHERE key = 'displayRate'");
+  notifyDataChanged();
 }

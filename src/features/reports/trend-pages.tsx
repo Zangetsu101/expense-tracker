@@ -2,6 +2,8 @@ import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text, useWindowDimensions, View } from 'react-native';
+import { DisplayRateLink } from '@/components/display-rate-link';
+import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { parseRouteId } from '@/lib/account-selection';
@@ -621,8 +623,11 @@ function NetWorthContent() {
   const scope = useTrendScope();
   const { width } = useWindowDimensions();
   const [span, setSpan] = useState<NetWorthSpan>(12);
+  const [rateSheet, setRateSheet] = useState(false);
   const { data } = useSuspenseQuery(netWorthQuery(scope.accountId ?? null, today));
   const result = netWorth(data, span);
+  // Lending entries also split the totals, so read the Currencies from the series.
+  const currencies = result.series.map((series) => series.currencyCode);
   const singleAccount = scope.accountId !== undefined;
   const combined = result.series.length === 1;
   const chartWidth = width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;
@@ -660,7 +665,23 @@ function NetWorthContent() {
           label={headlineLabel(series.currencyCode)}
         />
       ))}
-      {!combined && <Note>Set a Display Rate in Settings to see one total.</Note>}
+      {!combined && (
+        <DisplayRateLink
+          currencies={currencies}
+          mainCurrency={data.mainCurrency}
+          rate={data.rate}
+          onPress={() => setRateSheet(true)}
+        />
+      )}
+      {new Set(currencies).size > 2 && <Note>Net worth combines two Currencies only.</Note>}
+      {rateSheet && (
+        <DisplayRateSheet
+          currencies={currencies}
+          mainCurrency={data.mainCurrency}
+          rate={data.rate}
+          onClose={() => setRateSheet(false)}
+        />
+      )}
       <WorthBreakdown result={result} rate={data.rate} singleAccount={singleAccount} />
       {singleAccount ? (
         <Note>

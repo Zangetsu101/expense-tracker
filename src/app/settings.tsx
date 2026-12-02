@@ -1,4 +1,5 @@
 import { SettingsDataActions } from '@/components/settings-data-actions';
+import { DisplayRateSettings } from '@/components/display-rate-settings';
 import { SettingsGroup } from '@/components/settings-controls';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState } from 'react';
@@ -33,6 +34,7 @@ export default function SettingsScreen() {
         importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
         style={{ gap: theme.spacing.indent, opacity: busy ? 0.45 : 1 }}
       >
+        <DisplayRateSettings />
         <SettingsGroup title="App">
           <UpdatesRow />
         </SettingsGroup>

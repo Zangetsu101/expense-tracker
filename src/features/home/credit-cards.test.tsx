@@ -102,7 +102,8 @@ const newCard: DeckAccount = {
 const period = { range: 'month', monthStart: 1 } as const;
 
 function deck(accounts: DeckAccount[], displayRate: DisplayRate | null = null) {
-  jest.mocked(homeDeckData).mockResolvedValue({ accounts, displayRate, period });
+  const allCurrencies = [...new Set(accounts.map((account) => account.currencyCode))];
+  jest.mocked(homeDeckData).mockResolvedValue({ accounts, allCurrencies, displayRate, period });
 }
 
 beforeEach(() => {

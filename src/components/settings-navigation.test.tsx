@@ -1,8 +1,10 @@
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
 import SettingsScreen from '@/app/settings';
 import { AppUpdatesProvider } from './app-updates';
 import { shareBackup } from '@/lib/backup';
 import { disconnectedState as mockDisconnectedState } from '@/lib/drive-backups';
+import type { ManagedAccount } from '@/lib/accounts';
+import { renderWithQueries } from '@/test/render-with-queries';
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
@@ -22,15 +24,38 @@ jest.mock('@/lib/backup-background-task', () => ({
   withBackupChangeNotice: (operation: () => Promise<unknown>) => operation(),
 }));
 jest.mock('@/lib/export-csv', () => ({ exportTransactionsCsv: jest.fn() }));
+jest.mock('@/lib/accounts', () => {
+  const accounts: ManagedAccount[] = [
+    {
+      id: 1,
+      name: 'Cash',
+      currencyCode: 'BDT',
+      openingBalanceMinor: 0,
+      isFavorite: 1,
+      isInvestment: 0,
+    },
+    {
+      id: 2,
+      name: 'Wise',
+      currencyCode: 'USD',
+      openingBalanceMinor: 0,
+      isFavorite: 0,
+      isInvestment: 0,
+    },
+  ];
+  return { listManagedAccounts: async () => accounts };
+});
+jest.mock('@/lib/display-rate-store', () => ({ getDisplayRate: async () => null }));
 test('Settings exposes data actions and hides other navigation until a backup finishes', async () => {
   const user = userEvent.setup();
   const pending = Promise.withResolvers<Awaited<ReturnType<typeof shareBackup>>>();
   jest.mocked(shareBackup).mockReturnValueOnce(pending.promise);
-  await render(
+  await renderWithQueries(
     <AppUpdatesProvider>
       <SettingsScreen />
     </AppUpdatesProvider>,
   );
+  expect(await screen.findByRole('button', { name: 'Display Rate' })).toBeEnabled();
   for (const name of ['Restore', 'Export transactions CSV', /^Version /]) {
     expect(screen.getByRole('button', { name })).toBeOnTheScreen();
   }
@@ -40,8 +65,10 @@ test('Settings exposes data actions and hides other navigation until a backup fi
     screen.queryByRole('button', { name: 'Lending & borrowing', includeHiddenElements: true }),
   ).toBeNull();
   expect(screen.queryByRole('button', { name: /^Version / })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Display Rate' })).toBeNull();
   await act(async () => pending.resolve(undefined));
   expect(screen.getByRole('button', { name: /^Version / })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Display Rate' })).toBeEnabled();
   for (const name of ['Import from MoneyLover', 'Review transfer candidates']) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }

@@ -2,8 +2,12 @@ import { screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { listManagedAccounts, type ManagedAccount } from '@/lib/accounts';
 import { spendDays } from '@/lib/reports';
+import { notifyDataChanged } from '@/lib/data-changes';
+import type { DisplayRate } from '@/lib/display-rate';
+import { saveDisplayRate } from '@/lib/display-rate-store';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { MoversScreen, NetWorthScreen, PaceScreen } from './index';
+import type { LendingMove } from './net-worth.ts';
 import { netWorthData, reportSettings } from './read-reports.ts';
 
 const mockParams: Record<string, string | undefined> = {};
@@ -16,6 +20,9 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 jest.mock('@/lib/accounts', () => ({ listManagedAccounts: jest.fn() }));
+jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-sheet.tsx'));
+jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
+jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: async () => null }));
 jest.mock('@/lib/reports', () => {
   // spendHistory uses the real periods and reads its rows through the spendDays mock.
   const { periodsBack } =
@@ -209,4 +216,66 @@ test('the balance of one Account has no lending block', async () => {
     ),
   ).toBeOnTheScreen();
   await waitFor(() => expect(netWorthData).toHaveBeenLastCalledWith(9, day(2026, 3, 15)));
+});
+
+/** Net worth data with one more Account in each of the given Currencies. */
+function mockNetWorthWith(
+  codes: string[],
+  rate: DisplayRate | null = null,
+  lending: LendingMove[] = [],
+) {
+  const others = codes.map((currencyCode, k) => ({
+    ...cash,
+    id: 20 + k,
+    name: currencyCode,
+    currencyCode,
+  }));
+  jest.mocked(netWorthData).mockImplementation(async (_, today) => ({
+    accounts: [cash, card, ...others],
+    changes: [],
+    lending,
+    rate,
+    mainCurrency: 'USD',
+    today,
+  }));
+}
+
+test('Net worth with two Currencies links to the Display Rate sheet, and a saved rate gives one total', async () => {
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  mockNetWorthWith(['BDT']);
+  jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
+    mockNetWorthWith(['BDT'], rate);
+    notifyDataChanged();
+  });
+  await renderWithQueries(<NetWorthScreen />);
+  await user.press(
+    await screen.findByRole('button', { name: 'Set a Display Rate to combine BDT ›' }),
+  );
+  await user.type(screen.getByLabelText('Rate, USD for one BDT'), '0.0082');
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+
+  expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'BDT', quote: 'USD', rate: 0.0082 });
+  expect(await screen.findByText('All Accounts, in USD at your Display Rate')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+});
+
+test('Net worth with three Currencies says that it combines two only', async () => {
+  mockNetWorthWith(['BDT', 'EUR']);
+  await renderWithQueries(<NetWorthScreen />);
+  expect(await screen.findByText('Net worth combines two Currencies only.')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+});
+
+test('a lending entry in a third Currency also counts', async () => {
+  const lent: LendingMove = {
+    personId: 1,
+    kind: 'LEND',
+    currencyCode: 'EUR',
+    amountMinor: 5000,
+    date: day(2026, 1, 10),
+  };
+  mockNetWorthWith(['BDT'], { base: 'USD', quote: 'BDT', rate: 120 }, [lent]);
+  await renderWithQueries(<NetWorthScreen />);
+  expect(await screen.findByText('Net worth combines two Currencies only.')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
 });

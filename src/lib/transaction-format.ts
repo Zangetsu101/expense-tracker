@@ -24,6 +24,15 @@ export function formatEpochDay(day: number): string {
   return new Date(day * 86400000).toISOString().slice(0, 10);
 }
 
+/** An epoch day as a short local date, such as "12 Nov". */
+export function formatShortDay(day: number): string {
+  return new Date(day * 86400000).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
 export function countLabel(
   count: number,
   singular: string,
