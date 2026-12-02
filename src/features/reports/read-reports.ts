@@ -1,4 +1,4 @@
-import { defaultCurrencyCode } from '@/lib/currency';
+import { mainCurrencyOf } from '@/lib/currency';
 import { database, isFavoriteSql } from '@/lib/database';
 import { lendingEntryRows } from '@/lib/ledger-store';
 import { investmentBalances } from '@/lib/investments';
@@ -76,7 +76,6 @@ export async function netWorthData(
       : Promise.resolve([]),
     getDisplayRate(),
   ]);
-  const favorite = accounts.find((account) => account.isFavorite) ?? accounts[0];
   return {
     accounts: accounts.map(({ isFavorite: _, ...account }) => ({
       ...account,
@@ -85,7 +84,7 @@ export async function netWorthData(
     changes,
     lending,
     rate,
-    mainCurrency: favorite?.currencyCode ?? defaultCurrencyCode,
+    mainCurrency: mainCurrencyOf(accounts),
     today,
   };
 }

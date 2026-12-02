@@ -9,7 +9,7 @@ import {
 import { router } from 'expo-router';
 import { AccountSheet, AccountTitle } from '@/components/account-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { defaultCurrencyCode } from '@/lib/currency';
+import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { changeMark, currencyTotals, scopeCurrencies } from '@/lib/report-presentation';
@@ -113,12 +113,7 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
   const [sheet, setSheet] = useState<'range' | 'scope' | null>(null);
   const account = accounts.find((item) => item.id === selected);
   const accountId = account?.id;
-  const favorite = accounts.find((item) => item.isFavorite) ?? accounts[0];
-  const currencies = scopeCurrencies(
-    accounts,
-    accountId,
-    favorite?.currencyCode ?? defaultCurrencyCode,
-  );
+  const currencies = scopeCurrencies(accounts, accountId, mainCurrencyOf(accounts));
   const currency =
     chosenCurrency && currencies.includes(chosenCurrency)
       ? chosenCurrency

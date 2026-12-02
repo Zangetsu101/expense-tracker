@@ -26,6 +26,7 @@ import {
   validDisplayRate,
   type DisplayRate,
 } from '@/lib/display-rate';
+import { DisplayRateLink } from '@/components/display-rate-sheet';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
 import {
@@ -206,35 +207,23 @@ export function HomeCard({
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
-          {!account && <DisplayRateLink context={context} />}
+          {!account && <SetRateLink context={context} />}
         </>
       )}
     </View>
   );
 }
 
-/**
- * Opens the Display Rate sheet when the accounts use exactly two Currencies and no rate
- * combines them. With three or more, one rate cannot help, so the link does not show.
- */
-function DisplayRateLink({ context }: { context: CardContext }) {
+/** Shows the link to the Display Rate sheet when a rate would combine the totals. */
+function SetRateLink({ context }: { context: CardContext }) {
   const currencies = context.accounts.map((a) => a.currencyCode);
   if (!needsDisplayRate(currencies, context.displayRate)) return null;
-  const other = currencies.find((code) => code !== context.mainCurrency) ?? currencies[0];
   return (
-    <Pressable
-      accessibilityRole="button"
+    <DisplayRateLink
+      currencies={currencies}
+      mainCurrency={context.mainCurrency}
       onPress={context.onSetDisplayRate}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        justifyContent: 'center',
-        opacity: pressed ? 0.65 : 1,
-      })}
-    >
-      <Text style={{ color: c.accent, fontSize: 12.5, fontWeight: '600' }}>
-        Set a Display Rate to combine {other} ›
-      </Text>
-    </Pressable>
+    />
   );
 }
 

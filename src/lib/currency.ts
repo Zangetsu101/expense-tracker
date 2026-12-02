@@ -1,6 +1,12 @@
 /** The Currency of the Cash Account that a new install creates. */
 export const defaultCurrencyCode = 'BDT';
 
+/** The Currency of the favorite Account, or of the first Account when none is the favorite. */
+export function mainCurrencyOf(accounts: { currencyCode: string; isFavorite: number }[]): string {
+  const favorite = accounts.find((account) => account.isFavorite) ?? accounts[0];
+  return favorite?.currencyCode ?? defaultCurrencyCode;
+}
+
 /** The short symbol of a Currency. */
 export function currencySymbol(currency: string): string {
   if (currency === 'BDT') return '৳';

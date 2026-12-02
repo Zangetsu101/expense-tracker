@@ -16,6 +16,7 @@ import { formatLineItemAmount } from '@/lib/line-item-amount';
 import { currencySymbol } from '@/lib/currency';
 import { AmountCalculator } from './amount-calculator.tsx';
 import { theme } from '@/theme';
+import { formatShortDay } from '@/lib/transaction-format';
 
 const c = theme.colors;
 type AmountContext = {
@@ -303,7 +304,7 @@ export function TransferAmountInput({
             context.rate.date !== undefined && (
               <Text
                 style={{ color: c.muted }}
-              >{`(from ${new Date(context.rate.date * 86400000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })})`}</Text>
+              >{`(from ${formatShortDay(context.rate.date)})`}</Text>
             )}
         </View>
       )}

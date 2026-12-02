@@ -1,8 +1,8 @@
 import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
-import { DisplayRateSheet } from '@/components/display-rate-sheet';
+import { Text, useWindowDimensions, View } from 'react-native';
+import { DisplayRateLink, DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { parseRouteId } from '@/lib/account-selection';
@@ -665,20 +665,11 @@ function NetWorthContent() {
       ))}
       {!combined &&
         (needsDisplayRate(currencies, data.rate) ? (
-          <Pressable
-            accessibilityRole="button"
+          <DisplayRateLink
+            currencies={currencies}
+            mainCurrency={data.mainCurrency}
             onPress={() => setRateSheet(true)}
-            style={({ pressed }) => ({
-              minHeight: 44,
-              justifyContent: 'center',
-              opacity: pressed ? 0.65 : 1,
-            })}
-          >
-            <Text style={{ color: c.accent, fontSize: theme.type.caption, fontWeight: '600' }}>
-              Set a Display Rate to combine{' '}
-              {currencies.find((code) => code !== data.mainCurrency) ?? currencies[0]} ›
-            </Text>
-          </Pressable>
+          />
         ) : (
           <Note>Net worth combines two Currencies only.</Note>
         ))}

@@ -55,12 +55,12 @@ export function displayRateSetting(
   | { kind: 'disabled' }
   | { kind: 'active'; start: DisplayRateStart; unused: string[] } {
   const set = new Set(currencies);
-  const saved = usableRate(rate);
   if (set.size > 2) return { kind: 'disabled' };
-  if (set.size < 2 && !saved) return { kind: 'hidden' };
+  const saved = usableRate(rate);
   const unused = saved ? [saved.base, saved.quote].filter((code) => !set.has(code)) : [];
-  if (set.size < 2) return { kind: 'active', start: saved!, unused };
-  if (convertsPair(saved, set)) return { kind: 'active', start: saved!, unused };
+  if (saved && (set.size < 2 || convertsPair(saved, set)))
+    return { kind: 'active', start: saved, unused };
+  if (set.size < 2) return { kind: 'hidden' };
   const [first, second] = [...set].sort();
   const quote = set.has(mainCurrency) ? mainCurrency : first;
   const base = quote === first ? second : first;

@@ -3,7 +3,6 @@ import { listManagedAccounts, type ManagedAccount } from '@/lib/accounts';
 import { notifyDataChanged } from '@/lib/data-changes';
 import type { DisplayRate } from '@/lib/display-rate';
 import { getDisplayRate, saveDisplayRate } from '@/lib/display-rate-store';
-import { createQueryClient } from '@/lib/query-client';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { DisplayRateSettings } from './display-rate-settings';
 
@@ -36,9 +35,7 @@ function data(accounts: ManagedAccount[], rate: DisplayRate | null = null) {
 }
 
 async function renderSettings() {
-  const client = createQueryClient();
-  client.setDefaultOptions({ ...client.getDefaultOptions(), mutations: { gcTime: Infinity } });
-  return renderWithQueries(<DisplayRateSettings />, client);
+  return renderWithQueries(<DisplayRateSettings />);
 }
 
 const row = () => screen.getByRole('button', { name: 'Display Rate' });
@@ -114,7 +111,10 @@ test('with one Currency, the group hides unless a rate is saved', async () => {
 
   data([account(1, 'BDT', true)], { base: 'USD', quote: 'BDT', rate: 120 });
   await renderSettings();
-  expect(await screen.findByText('No account uses USD')).toBeOnTheScreen();
+  expect(
+    await screen.findByText('Your accounts use one Currency. Home does not use this rate.'),
+  ).toBeOnTheScreen();
+  expect(screen.getByText('1 USD = 120.00 BDT')).toBeOnTheScreen();
   expect(row()).toBeEnabled();
 });
 

@@ -3,6 +3,7 @@ import SettingsScreen from '@/app/settings';
 import { AppUpdatesProvider } from './app-updates';
 import { shareBackup } from '@/lib/backup';
 import { disconnectedState as mockDisconnectedState } from '@/lib/drive-backups';
+import type { ManagedAccount } from '@/lib/accounts';
 import { renderWithQueries } from '@/test/render-with-queries';
 
 jest.mock('expo-router', () => ({
@@ -23,12 +24,27 @@ jest.mock('@/lib/backup-background-task', () => ({
   withBackupChangeNotice: (operation: () => Promise<unknown>) => operation(),
 }));
 jest.mock('@/lib/export-csv', () => ({ exportTransactionsCsv: jest.fn() }));
-jest.mock('@/lib/accounts', () => ({
-  listManagedAccounts: async () => [
-    { id: 1, name: 'Cash', currencyCode: 'BDT', openingBalanceMinor: 0, isFavorite: 1 },
-    { id: 2, name: 'Wise', currencyCode: 'USD', openingBalanceMinor: 0, isFavorite: 0 },
-  ],
-}));
+jest.mock('@/lib/accounts', () => {
+  const accounts: ManagedAccount[] = [
+    {
+      id: 1,
+      name: 'Cash',
+      currencyCode: 'BDT',
+      openingBalanceMinor: 0,
+      isFavorite: 1,
+      isInvestment: 0,
+    },
+    {
+      id: 2,
+      name: 'Wise',
+      currencyCode: 'USD',
+      openingBalanceMinor: 0,
+      isFavorite: 0,
+      isInvestment: 0,
+    },
+  ];
+  return { listManagedAccounts: async () => accounts };
+});
 jest.mock('@/lib/display-rate-store', () => ({ getDisplayRate: async () => null }));
 test('Settings exposes data actions and hides other navigation until a backup finishes', async () => {
   const user = userEvent.setup();

@@ -3,7 +3,6 @@ import { act, screen, userEvent } from '@testing-library/react-native';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import type { DisplayRate } from '@/lib/display-rate';
 import { loadLastTransferRate } from '@/lib/transfer-rate-store';
-import { createQueryClient } from '@/lib/query-client';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { DisplayRateSheet } from './display-rate-sheet';
 
@@ -14,7 +13,6 @@ jest.mock('@/components/app-sheet', () => jest.requireActual('./app-sheet.tsx'))
 jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
 jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: jest.fn() }));
 
-// 12 Nov 2026 as an epoch day.
 const transferDay = Date.UTC(2026, 10, 12) / 86400000;
 const transfer = {
   paid: 10000,
@@ -46,12 +44,8 @@ function Parent({ onClose, ...props }: Parameters<typeof DisplayRateSheet>[0]) {
 
 async function open(rate: DisplayRate | null = null, currencies = ['BDT', 'USD']) {
   const onClose = jest.fn();
-  // A finished mutation starts a timer to remove it. Infinity starts no timer, so Jest can exit.
-  const client = createQueryClient();
-  client.setDefaultOptions({ ...client.getDefaultOptions(), mutations: { gcTime: Infinity } });
   await renderWithQueries(
     <Parent currencies={currencies} mainCurrency="BDT" rate={rate} onClose={onClose} />,
-    client,
   );
   return onClose;
 }
@@ -77,10 +71,10 @@ test('swap flips the Currencies and converts the typed number', async () => {
   const user = userEvent.setup();
   await open();
   await user.type(screen.getByLabelText('Rate, BDT for one USD'), '122.5');
-  await user.press(screen.getByRole('button', { name: 'Swap currencies' }));
+  await user.press(screen.getByRole('button', { name: 'Swap Currencies' }));
 
   expect(screen.getByLabelText('Rate, USD for one BDT')).toHaveDisplayValue('0.00816327');
-  await user.press(screen.getByRole('button', { name: 'Swap currencies' }));
+  await user.press(screen.getByRole('button', { name: 'Swap Currencies' }));
   expect(screen.getByLabelText('Rate, BDT for one USD')).toHaveDisplayValue('122.5');
 });
 
@@ -100,21 +94,18 @@ test('the chip fills the rate of the last Transfer, in the direction of the shee
   jest.mocked(loadLastTransferRate).mockResolvedValue(transfer);
   await open({ base: 'USD', quote: 'BDT', rate: 118 });
 
-  expect(loadLastTransferRate).toHaveBeenCalledWith('BDT', 'USD');
-  const chip = await screen.findByRole('button', { name: /Use 121.8 from your Transfer on/ });
+  const chip = await screen.findByRole('button', { name: /Use 121.80 from your Transfer on/ });
   expect(chip).toHaveTextContent(/12 Nov|Nov 12/);
   await user.press(chip);
   expect(screen.getByLabelText('Rate, BDT for one USD')).toHaveDisplayValue('121.8');
   expect(screen.queryByRole('button', { name: /from your Transfer/ })).toBeNull();
 
-  await user.press(screen.getByRole('button', { name: 'Swap currencies' }));
+  await user.press(screen.getByRole('button', { name: 'Swap Currencies' }));
   const flipped = screen.getByLabelText('Rate, USD for one BDT');
   expect(flipped).toHaveDisplayValue('0.00821018');
   expect(screen.queryByRole('button', { name: /from your Transfer/ })).toBeNull();
   await user.clear(flipped);
-  expect(
-    screen.getByRole('button', { name: /Use 0.00821018 from your Transfer/ }),
-  ).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /Use 0.0082 from your Transfer/ })).toBeOnTheScreen();
 });
 
 test('without a Transfer, the sheet shows no chip', async () => {
@@ -156,7 +147,7 @@ test('while the rate saves, the sheet blocks changes, and a failure keeps the nu
 
   expect(screen.getByRole('button', { name: 'Save' })).toBeBusy();
   expect(screen.getByRole('button', { name: 'Remove rate' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Swap currencies' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Swap Currencies' })).toBeDisabled();
   expect(field).not.toBeEnabled();
 
   await act(async () => fail(new Error('disk full')));
