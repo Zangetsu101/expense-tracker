@@ -2,14 +2,15 @@ import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text, useWindowDimensions, View } from 'react-native';
-import { DisplayRateLink, DisplayRateSheet } from '@/components/display-rate-sheet';
+import { DisplayRateLink } from '@/components/display-rate-link';
+import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { parseRouteId } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
-import { needsDisplayRate, type DisplayRate } from '@/lib/display-rate';
+import type { DisplayRate } from '@/lib/display-rate';
 import { investmentReturnTotals } from '@/lib/investments';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
@@ -663,16 +664,15 @@ function NetWorthContent() {
           label={headlineLabel(series.currencyCode)}
         />
       ))}
-      {!combined &&
-        (needsDisplayRate(currencies, data.rate) ? (
-          <DisplayRateLink
-            currencies={currencies}
-            mainCurrency={data.mainCurrency}
-            onPress={() => setRateSheet(true)}
-          />
-        ) : (
-          <Note>Net worth combines two Currencies only.</Note>
-        ))}
+      {!combined && (
+        <DisplayRateLink
+          currencies={currencies}
+          mainCurrency={data.mainCurrency}
+          rate={data.rate}
+          onPress={() => setRateSheet(true)}
+        />
+      )}
+      {new Set(currencies).size > 2 && <Note>Net worth combines two Currencies only.</Note>}
       {rateSheet && (
         <DisplayRateSheet
           currencies={currencies}

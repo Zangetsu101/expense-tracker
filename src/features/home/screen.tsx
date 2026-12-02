@@ -111,6 +111,7 @@ function Home({ reset }: { reset: () => void }) {
   };
   const context: CardContext = {
     accounts: deck.accounts,
+    currencies: deck.currencies,
     displayRate: deck.displayRate,
     mainCurrency: favorite?.currencyCode ?? defaultCurrencyCode,
     now,
@@ -168,7 +169,7 @@ function Home({ reset }: { reset: () => void }) {
       )}
       {sheet === 'displayRate' && (
         <DisplayRateSheet
-          currencies={deck.accounts.map((account) => account.currencyCode)}
+          currencies={deck.currencies}
           mainCurrency={context.mainCurrency}
           rate={deck.displayRate}
           onClose={() => setSheet(null)}

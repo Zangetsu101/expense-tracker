@@ -2,9 +2,10 @@ import { useState, useTransition } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { AppSheet } from './app-sheet';
 import { FormButton, FormInput } from './form-controls';
+import { QueryBoundary } from './query-error-boundary';
 import { SheetKeyboardAvoidingView } from './sheet-keyboard-avoiding-view';
 import {
   displayRateSetting,
@@ -31,38 +32,7 @@ function lastTransferQuery(a: string, b: string) {
   });
 }
 
-/** The link that Home and Net worth show when a Display Rate would combine their totals. */
-export function DisplayRateLink({
-  currencies,
-  mainCurrency,
-  onPress,
-}: {
-  currencies: string[];
-  mainCurrency: string;
-  onPress: () => void;
-}) {
-  const other = currencies.find((code) => code !== mainCurrency) ?? currencies[0];
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        justifyContent: 'center',
-        opacity: pressed ? 0.65 : 1,
-      })}
-    >
-      <Text style={{ color: c.accent, fontSize: theme.type.caption, fontWeight: '600' }}>
-        Set a Display Rate to combine {other} ›
-      </Text>
-    </Pressable>
-  );
-}
-
-/**
- * The sheet that sets, changes or removes the Display Rate. Home, Reports and Settings open it
- * with the Currencies of their accounts. It shows nothing when the setting is not active.
- */
+/** The sheet that sets, changes or removes the Display Rate. It shows nothing when the setting is not active. */
 export function DisplayRateSheet({
   currencies,
   mainCurrency,
@@ -95,9 +65,6 @@ function RateForm({
   const typed = parseRate(text);
   const [pending, startSave] = useTransition();
   const [failed, setFailed] = useState(false);
-  // The chip is optional, so its read does not suspend the form.
-  const last = useQuery(lastTransferQuery(base, quote)).data;
-  const suggestion = last ? Number(rateFor(savedTransferRate(last), base).toPrecision(6)) : null;
   const save = (rate: DisplayRate | null) => {
     setFailed(false);
     startSave(async () => {
@@ -178,32 +145,15 @@ function RateForm({
               1 {quote} = {formatTransferRate(invertRate(typed))} {base}
             </Text>
           )}
-          {last && suggestion !== null && suggestion !== typed && (
-            <Pressable
-              accessibilityRole="button"
+          <QueryBoundary pending={null} error={() => null}>
+            <LastTransferChip
+              base={base}
+              quote={quote}
+              typed={typed}
               disabled={pending}
-              onPress={() => setText(String(suggestion))}
-              style={({ pressed }) => ({
-                alignSelf: 'flex-start',
-                minHeight: 40,
-                justifyContent: 'center',
-                paddingHorizontal: spacing.md,
-                borderRadius: theme.radius.group,
-                borderWidth: 1,
-                borderColor: c.line,
-                backgroundColor: c.raised,
-                opacity: pressed ? 0.6 : 1,
-              })}
-            >
-              <Text style={{ color: c.text, fontSize: theme.type.detail }}>
-                Use{' '}
-                <Text style={{ color: c.accent, fontWeight: '600' }}>
-                  {formatTransferRate(suggestion)}
-                </Text>{' '}
-                from your Transfer on {formatShortDay(last.date)}
-              </Text>
-            </Pressable>
-          )}
+              onUse={(rate) => setText(String(rate))}
+            />
+          </QueryBoundary>
           <Text style={caption}>
             Home and Reports use this rate to show one total for your {base} and {quote} accounts.
             It does not change any amounts.
@@ -237,5 +187,49 @@ function RateForm({
         </View>
       </SheetKeyboardAvoidingView>
     </AppSheet>
+  );
+}
+
+/** Offers the rate of the last Transfer between the two Currencies, in the direction of the sheet. */
+function LastTransferChip({
+  base,
+  quote,
+  typed,
+  disabled,
+  onUse,
+}: {
+  base: string;
+  quote: string;
+  typed: number | null;
+  disabled: boolean;
+  onUse: (rate: number) => void;
+}) {
+  const last = useSuspenseQuery(lastTransferQuery(base, quote)).data;
+  if (!last) return null;
+  const suggestion = Number(rateFor(savedTransferRate(last), base).toPrecision(6));
+  if (suggestion === typed) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={() => onUse(suggestion)}
+      style={({ pressed }) => ({
+        alignSelf: 'flex-start',
+        minHeight: 40,
+        justifyContent: 'center',
+        paddingHorizontal: spacing.md,
+        borderRadius: theme.radius.group,
+        borderWidth: 1,
+        borderColor: c.line,
+        backgroundColor: c.raised,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Text style={{ color: c.text, fontSize: theme.type.detail }}>
+        Use{' '}
+        <Text style={{ color: c.accent, fontWeight: '600' }}>{formatTransferRate(suggestion)}</Text>{' '}
+        from your Transfer on {formatShortDay(last.date)}
+      </Text>
+    </Pressable>
   );
 }

@@ -218,7 +218,7 @@ test('the balance of one Account has no lending block', async () => {
 });
 
 /** Net worth data with one more Account in each of the given Currencies. */
-function otherCurrencies(codes: string[], rate: DisplayRate | null = null) {
+function mockNetWorthWith(codes: string[], rate: DisplayRate | null = null) {
   const others = codes.map((currencyCode, k) => ({
     ...cash,
     id: 20 + k,
@@ -237,9 +237,9 @@ function otherCurrencies(codes: string[], rate: DisplayRate | null = null) {
 
 test('Net worth with two Currencies links to the Display Rate sheet, and a saved rate gives one total', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  otherCurrencies(['BDT']);
+  mockNetWorthWith(['BDT']);
   jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
-    otherCurrencies(['BDT'], rate);
+    mockNetWorthWith(['BDT'], rate);
     notifyDataChanged();
   });
   await renderWithQueries(<NetWorthScreen />);
@@ -255,7 +255,7 @@ test('Net worth with two Currencies links to the Display Rate sheet, and a saved
 });
 
 test('Net worth with three Currencies says that it combines two only', async () => {
-  otherCurrencies(['BDT', 'EUR']);
+  mockNetWorthWith(['BDT', 'EUR']);
   await renderWithQueries(<NetWorthScreen />);
   expect(await screen.findByText('Net worth combines two Currencies only.')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();

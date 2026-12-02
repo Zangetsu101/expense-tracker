@@ -81,7 +81,12 @@ const account = (id: number, name: string): DeckAccount => ({
   lastUsedDay: null,
 });
 const accounts = [account(1, 'Cash'), account(2, 'Bank'), account(3, 'Savings')];
-const deck = { accounts, displayRate: null, period: { range: 'month', monthStart: 1 } as const };
+const deck = {
+  accounts,
+  currencies: ['BDT'],
+  displayRate: null,
+  period: { range: 'month', monthStart: 1 } as const,
+};
 const today = Date.UTC(2026, 10, 14) / 86400000;
 function spending(kind: PeriodKind, amountMinor = 6000) {
   const periods = periodsBack(kind, today, 1, usualPeriods);
@@ -403,7 +408,7 @@ test('monthly spending compares against prior months and opens Pace in Reports',
 test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const wise = { ...account(4, 'Wise'), currencyCode: 'USD', balanceMinor: 1000 };
-  const twoCurrencies = { ...deck, accounts: [...accounts, wise] };
+  const twoCurrencies = { ...deck, accounts: [...accounts, wise], currencies: ['BDT', 'USD'] };
   jest.mocked(homeDeckData).mockResolvedValue(twoCurrencies);
   jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
     jest.mocked(homeDeckData).mockResolvedValue({ ...twoCurrencies, displayRate: rate });
@@ -422,8 +427,12 @@ test('with two Currencies, All accounts links to the Display Rate sheet, and a s
 
 test('with three Currencies, All accounts shows no Display Rate link', async () => {
   const wise = { ...account(4, 'Wise'), currencyCode: 'USD' };
-  const savings = { ...account(5, 'Euro'), currencyCode: 'EUR' };
-  jest.mocked(homeDeckData).mockResolvedValue({ ...deck, accounts: [...accounts, wise, savings] });
+  // An investment account in EUR is not on the deck, but its Currency counts.
+  jest.mocked(homeDeckData).mockResolvedValue({
+    ...deck,
+    accounts: [...accounts, wise],
+    currencies: ['BDT', 'EUR', 'USD'],
+  });
   await open();
   const all = within(await screen.findByLabelText('All accounts'));
   await all.findByText('In your accounts');

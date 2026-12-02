@@ -229,6 +229,21 @@ test('the deck read gives balances as of today, the last day of use, and saved s
   const saved = await homeDeckData(today);
   assert.deepEqual(saved.period, { range: 'week', monthStart: 25 });
   assert.deepEqual(saved.displayRate, { base: 'USD', quote: 'BDT', rate: 120 });
+  assert.deepEqual(saved.currencies, ['BDT', 'USD']);
+
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor)
+    VALUES (4, 'Fund', 'EUR', 0);
+    INSERT INTO investments (accountId) VALUES (4);`);
+  const withFund = await homeDeckData(today);
+  assert.deepEqual(
+    withFund.accounts.map((account) => account.id),
+    [2, 1, 3],
+  );
+  assert.deepEqual(
+    withFund.currencies,
+    ['BDT', 'EUR', 'USD'],
+    'the Currencies include investment accounts, which the deck leaves out',
+  );
 });
 
 test('the trend read gives the end-of-day balance from the day before the period to today', async () => {

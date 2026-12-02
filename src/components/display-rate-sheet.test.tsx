@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import type { DisplayRate } from '@/lib/display-rate';
 import { loadLastTransferRate } from '@/lib/transfer-rate-store';
@@ -64,7 +64,7 @@ test('a new rate starts as one unit of the other Currency in the main Currency',
 
   expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 122.5 });
   expect(onClose).toHaveBeenCalled();
-  expect(screen.queryByText('Display Rate')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Display Rate' })).toBeNull();
 });
 
 test('swap flips the Currencies and converts the typed number', async () => {
@@ -110,7 +110,7 @@ test('the chip fills the rate of the last Transfer, in the direction of the shee
 
 test('without a Transfer, the sheet shows no chip', async () => {
   await open();
-  await act(async () => {});
+  await waitFor(() => expect(loadLastTransferRate).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: /from your Transfer/ })).toBeNull();
 });
 
@@ -160,5 +160,5 @@ test('while the rate saves, the sheet blocks changes, and a failure keeps the nu
 
 test('with three Currencies, the sheet shows nothing', async () => {
   await open(null, ['BDT', 'USD', 'EUR']);
-  expect(screen.queryByText('Display Rate')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Display Rate' })).toBeNull();
 });

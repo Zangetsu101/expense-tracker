@@ -24,7 +24,7 @@ function displayRateSettingQuery() {
   });
 }
 
-function Group({ children }: { children: ReactNode }) {
+function CurrenciesGroup({ children }: { children: ReactNode }) {
   return <SettingsGroup title="Currencies">{children}</SettingsGroup>;
 }
 
@@ -32,12 +32,12 @@ export function DisplayRateSettings() {
   return (
     <QueryBoundary
       pending={
-        <Group>
+        <CurrenciesGroup>
           <SettingsRow first label={label} pendingValue disabled onPress={() => {}} />
-        </Group>
+        </CurrenciesGroup>
       }
       error={(retry) => (
-        <Group>
+        <CurrenciesGroup>
           <SettingsRow
             first
             label={label}
@@ -46,7 +46,7 @@ export function DisplayRateSettings() {
             warning
             onPress={retry}
           />
-        </Group>
+        </CurrenciesGroup>
       )}
     >
       <DisplayRateRow />
@@ -67,7 +67,7 @@ function DisplayRateRow() {
     description = 'Your accounts use one Currency. Home does not use this rate.';
   else if (unused.length) description = `No account uses ${unused.join(', ')}`;
   return (
-    <Group>
+    <CurrenciesGroup>
       <SettingsRow
         first
         label={label}
@@ -85,6 +85,6 @@ function DisplayRateRow() {
           onClose={() => setOpen(false)}
         />
       )}
-    </Group>
+    </CurrenciesGroup>
   );
 }

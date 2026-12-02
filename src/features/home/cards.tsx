@@ -21,12 +21,11 @@ import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import {
   convertTo,
   formatDisplayRate,
-  needsDisplayRate,
   rowsInCurrency,
   validDisplayRate,
   type DisplayRate,
 } from '@/lib/display-rate';
-import { DisplayRateLink } from '@/components/display-rate-sheet';
+import { DisplayRateLink } from '@/components/display-rate-link';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
 import {
@@ -92,6 +91,8 @@ export type CardContext = {
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: CreditCardAccount[]) => void;
+  /** The Currencies of all accounts, with investment accounts. */
+  currencies: string[];
   onSetDisplayRate: () => void;
 };
 
@@ -207,23 +208,17 @@ export function HomeCard({
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
-          {!account && <SetRateLink context={context} />}
+          {!account && (
+            <DisplayRateLink
+              currencies={context.currencies}
+              mainCurrency={context.mainCurrency}
+              rate={context.displayRate}
+              onPress={context.onSetDisplayRate}
+            />
+          )}
         </>
       )}
     </View>
-  );
-}
-
-/** Shows the link to the Display Rate sheet when a rate would combine the totals. */
-function SetRateLink({ context }: { context: CardContext }) {
-  const currencies = context.accounts.map((a) => a.currencyCode);
-  if (!needsDisplayRate(currencies, context.displayRate)) return null;
-  return (
-    <DisplayRateLink
-      currencies={currencies}
-      mainCurrency={context.mainCurrency}
-      onPress={context.onSetDisplayRate}
-    />
   );
 }
 
