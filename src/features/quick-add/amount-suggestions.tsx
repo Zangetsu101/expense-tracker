@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { categoryDisplayEmoji, type ManagedCategory } from '@/lib/categories';
@@ -7,6 +7,7 @@ import { suggestAmounts, type AmountSuggestion } from '@/lib/amount-suggestions'
 import { formatBalance } from '@/lib/transaction-format';
 import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import type { Account } from '@/lib/database';
 import { theme } from '@/theme';
 import { categoryEvidenceQuery, type CategoryScope } from '@/features/transaction-form/queries.ts';
 
@@ -36,16 +37,24 @@ const cardStyles = {
   },
 } as const;
 
-/** A suggestion with the Category and the emoji that its card shows. */
+const cardLine = { flexDirection: 'row', alignItems: 'center', gap: 5 } as const;
+
+/** A suggestion with the Category, the emoji and the Account change that its card shows. */
 type ShownSuggestion = AmountSuggestion & {
   category: ManagedCategory;
   emoji: string | null;
+  /** The Account that a tap selects, when it is not the open Account. */
+  switchTo?: Account;
 };
 
 type Props = {
   scope: CategoryScope;
   /** The loaded Categories of the scope. The row shows a card only for one of them. */
   categories: ManagedCategory[];
+  /** The Accounts that a card may select. */
+  accounts: Account[];
+  /** The user chose the Account, so the cards keep it. */
+  accountChosen: boolean;
   keypadText: string;
   open: boolean;
   onSelect: (suggestion: AmountSuggestion) => void;
@@ -63,7 +72,15 @@ export function AmountSuggestions(props: Props) {
   );
 }
 
-function SuggestionRow({ scope, categories, keypadText, open, onSelect }: Props) {
+function SuggestionRow({
+  scope,
+  categories,
+  accounts,
+  accountChosen,
+  keypadText,
+  open,
+  onSelect,
+}: Props) {
   const { data: history } = useSuspenseQuery(categoryEvidenceQuery(scope));
   const { account, day } = scope;
   const suggestions = useMemo((): ShownSuggestion[] => {
@@ -72,9 +89,19 @@ function SuggestionRow({ scope, categories, keypadText, open, onSelect }: Props)
     return suggestAmounts(known, keypadText, account.id, day).map((suggestion) => {
       const category = byId.get(suggestion.categoryId)!;
       const parent = category.parentId == null ? undefined : byId.get(category.parentId);
-      return { ...suggestion, category, emoji: categoryDisplayEmoji(category, parent) };
+      const usual = accountChosen
+        ? undefined
+        : accounts.find((item) => item.id === suggestion.accountId);
+      const switchTo = usual && usual.id !== account.id ? usual : undefined;
+      return {
+        ...suggestion,
+        accountId: switchTo?.id ?? account.id,
+        category,
+        emoji: categoryDisplayEmoji(category, parent),
+        switchTo,
+      };
     });
-  }, [categories, history, keypadText, account.id, day]);
+  }, [categories, accounts, accountChosen, history, keypadText, account.id, day]);
   const { fontScale } = useWindowDimensions();
   const cardHeight = Math.round(14 + 30 * fontScale);
   const shown = open && suggestions.length > 0;
@@ -103,6 +130,7 @@ function SuggestionRow({ scope, categories, keypadText, open, onSelect }: Props)
               key={`${suggestion.kind}:${suggestion.amountMinor}:${suggestion.categoryId}:${suggestion.note}`}
               suggestion={suggestion}
               currency={account.currencyCode}
+              incoming={scope.type === 'INCOME'}
               height={cardHeight}
               onSelect={onSelect}
             />
@@ -115,37 +143,72 @@ function SuggestionRow({ scope, categories, keypadText, open, onSelect }: Props)
 /**
  * A completion card shows the past amount over the Category and note.
  * A match card shows the Category over the note.
+ * A card that selects another Account names it on the line with the amount, or before the note.
  */
-function cardText({ kind, amountMinor, category, emoji, note }: ShownSuggestion, currency: string) {
+function cardText(
+  { kind, amountMinor, category, emoji, note, switchTo }: ShownSuggestion,
+  currency: string,
+  incoming: boolean,
+) {
   const name = [emoji, category.name].filter(Boolean).join(' ');
+  const accountLabel = switchTo ? [`${incoming ? 'into' : 'from'} ${switchTo.name}`] : [];
   if (kind === 'match')
     return {
       title: name,
       detail: note || 'No note',
       noteMissing: !note,
-      label: `Fill ${category.name}, ${note || 'no note'}`,
-    };
+      label: `Fill ${[category.name, note || 'no note', ...accountLabel].join(', ')}`,
+      pillLine: 'detail',
+    } as const;
   const amount = formatBalance(amountMinor, currency);
   return {
     title: amount,
     detail: [name, note].filter(Boolean).join(' · '),
     noteMissing: false,
-    label: `Fill ${[amount, category.name, note].filter(Boolean).join(', ')}`,
-  };
+    label: `Fill ${[amount, category.name, note, ...accountLabel].filter(Boolean).join(', ')}`,
+    pillLine: 'title',
+  } as const;
+}
+
+/** The Account that a tap selects. */
+function AccountPill({ account, cutFirst }: { account: Account; cutFirst: boolean }) {
+  return (
+    <View
+      style={{
+        flexShrink: cutFirst ? 1 : 0,
+        maxWidth: '100%',
+        borderRadius: 5,
+        paddingHorizontal: 5,
+        backgroundColor: c.selected,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{ color: c.onSelected, fontSize: 11, lineHeight: 15, fontWeight: '600' }}
+      >
+        {account.name}
+      </Text>
+    </View>
+  );
 }
 
 function SuggestionCard({
   suggestion,
   currency,
+  incoming,
   height,
   onSelect,
 }: {
   suggestion: ShownSuggestion;
   currency: string;
+  incoming: boolean;
   height: number;
   onSelect: (suggestion: AmountSuggestion) => void;
 }) {
-  const { title, detail, noteMissing, label } = cardText(suggestion, currency);
+  const { title, detail, noteMissing, label, pillLine } = cardText(suggestion, currency, incoming);
+  const { switchTo } = suggestion;
+  const pill = (line: typeof pillLine) =>
+    switchTo && pillLine === line && <AccountPill account={switchTo} cutFirst={line === 'title'} />;
   const style = cardStyles[suggestion.kind];
   return (
     <Pressable
@@ -166,29 +229,37 @@ function SuggestionCard({
         backgroundColor: pressed ? style.pressed : style.rest,
       })}
     >
-      <Text
-        numberOfLines={1}
-        style={{
-          color: style.titleColor,
-          fontSize: 13,
-          lineHeight: 17,
-          fontWeight: style.titleWeight,
-          fontVariant: ['tabular-nums'],
-        }}
-      >
-        {title}
-      </Text>
-      <Text
-        numberOfLines={1}
-        style={{
-          color: c.muted,
-          fontSize: 12,
-          lineHeight: 15,
-          fontStyle: noteMissing ? 'italic' : 'normal',
-        }}
-      >
-        {detail}
-      </Text>
+      <View style={cardLine}>
+        <Text
+          numberOfLines={1}
+          style={{
+            flexShrink: pillLine === 'title' ? 0 : 1,
+            color: style.titleColor,
+            fontSize: 13,
+            lineHeight: 17,
+            fontWeight: style.titleWeight,
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {title}
+        </Text>
+        {pill('title')}
+      </View>
+      <View style={cardLine}>
+        {pill('detail')}
+        <Text
+          numberOfLines={1}
+          style={{
+            flexShrink: 1,
+            color: c.muted,
+            fontSize: 12,
+            lineHeight: 15,
+            fontStyle: noteMissing ? 'italic' : 'normal',
+          }}
+        >
+          {detail}
+        </Text>
+      </View>
     </Pressable>
   );
 }

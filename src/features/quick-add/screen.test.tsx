@@ -332,6 +332,71 @@ test('Transfer mode offers no amount suggestions', async () => {
   expectCards([]);
 });
 
+const bankLunch = { ...lunch, accountId: 2 };
+
+test('a card fills the usual Account of its habit and names it', async () => {
+  jest.mocked(listCategoryEvidence).mockResolvedValue([lunch, bankLunch, bankLunch, bankLunch]);
+  const { amount, press } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+
+  await amount(['1', '2'], false);
+  expectCards(['Fill Food, no note, from Bank']);
+  expect(screen.getByText('Bank')).toBeOnTheScreen();
+  await press('Fill Food, no note, from Bank');
+
+  expect(screen.getByRole('button', { name: 'Bank, USD', selected: true })).toBeOnTheScreen();
+  await press('Save expense');
+  expect(addQuickTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: 2, amountMinor: 1200, categoryId: 3 }),
+    '',
+  );
+});
+
+test('a completion card names the Account beside the amount, and Income says into', async () => {
+  const pay = { categoryId: 5, accountId: 2, amountMinor: 450000, day: today(), note: null };
+  jest.mocked(listCategoryEvidence).mockResolvedValue([pay, pay, pay]);
+  const { amount, mode } = await open();
+  await mode('Income');
+  await screen.findByRole('button', { name: 'Salary' });
+
+  await amount(['4', '5'], false);
+  expectCards(['Fill $4,500.00, Salary, into Bank']);
+});
+
+test('a card never selects an Investment Account', async () => {
+  jest
+    .mocked(listAccounts)
+    .mockResolvedValue([
+      ...accounts,
+      { id: 9, name: 'Stocks', currencyCode: 'USD', isFavorite: 0, isInvestment: 1 },
+    ]);
+  const stocksLunch = { ...lunch, accountId: 9 };
+  jest
+    .mocked(listCategoryEvidence)
+    .mockResolvedValue([lunch, stocksLunch, stocksLunch, stocksLunch]);
+  const { amount } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+
+  await amount(['1', '2'], false);
+  expectCards(['Fill Food, no note']);
+});
+
+test('after a tap on an Account chip, the cards keep that Account', async () => {
+  jest.mocked(listCategoryEvidence).mockResolvedValue([lunch, bankLunch, bankLunch, bankLunch]);
+  const { amount, press } = await open();
+  await screen.findByRole('button', { name: 'Food' });
+  await press('Cash, USD, favorite');
+
+  await amount(['1', '2'], false);
+  expectCards(['Fill Food, no note']);
+  await press('Fill Food, no note');
+  await press('Save expense');
+  expect(addQuickTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: 1, categoryId: 3 }),
+    '',
+  );
+});
+
 test.each([undefined, '99'])(
   'an absent or missing Home account (%s) requires an explicit choice',
   async (accountId) => {
