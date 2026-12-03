@@ -395,25 +395,34 @@ export function AddAccountSheet({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  let kind: 'CARD' | 'INVESTMENT' | 'ACCOUNT' = 'ACCOUNT';
+  type AccountKind = 'CARD' | 'INVESTMENT' | 'ACCOUNT';
+  let kind: AccountKind = 'ACCOUNT';
   if (form.isCreditCard) kind = 'CARD';
   else if (form.isInvestment) kind = 'INVESTMENT';
-  let openingLabel = 'Opening balance';
-  if (form.isCreditCard) openingLabel = form.id ? 'Opening amount owed' : 'Owed now';
-  else if (form.isInvestment) openingLabel = 'Already invested (before tracking here)';
-  const namePlaceholder = form.isInvestment
-    ? 'Investment name (e.g. Savings Certificates, Stocks)'
-    : 'Account name';
-  let submitLabel = 'Create account';
-  if (form.id) submitLabel = 'Save account';
-  else if (form.isInvestment) submitLabel = 'Create investment';
-  let helperText = 'Currency is fixed after creation. Opening balance may be negative.';
-  if (form.isCreditCard)
-    helperText =
-      'This is the opening amount owed, before recorded transactions. A negative amount represents credit.';
-  else if (form.isInvestment)
-    helperText =
-      'Use one Investment per asset type (like Savings Certificates or Stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.';
+  const copy = {
+    ACCOUNT: {
+      namePlaceholder: 'Account name',
+      openingLabel: 'Opening balance',
+      createLabel: 'Create account',
+      helperText: 'Currency is fixed after creation. Opening balance may be negative.',
+    },
+    CARD: {
+      namePlaceholder: 'Account name',
+      openingLabel: form.id ? 'Opening amount owed' : 'Owed now',
+      createLabel: 'Create account',
+      helperText:
+        'This is the opening amount owed, before recorded transactions. A negative amount represents credit.',
+    },
+    INVESTMENT: {
+      namePlaceholder: 'Investment name (e.g. Savings Certificates, Stocks)',
+      openingLabel: 'Already invested (before tracking here)',
+      createLabel: 'Create investment',
+      helperText:
+        'Use one Investment per asset type (like Savings Certificates or Stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.',
+    },
+  }[kind];
+  const { namePlaceholder, openingLabel, helperText } = copy;
+  const submitLabel = form.id ? 'Save account' : copy.createLabel;
   const payers = accounts.filter((a) => !a.card && !a.isInvestment && a.id !== form.id);
   return (
     <AppSheet
