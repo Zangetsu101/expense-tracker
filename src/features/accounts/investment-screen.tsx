@@ -400,6 +400,8 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const liquid = overview.accounts.filter((item) => !item.card && !item.isInvestment);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
+  const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
+    router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
 
   return (
     <View style={styles.screen}>
@@ -452,13 +454,9 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
             <FormButton
               label={investLabel}
               onPress={() =>
-                router.push({
-                  pathname: '/quick-add',
-                  params: {
-                    mode: 'TRANSFER',
-                    toId: String(id),
-                    ...(defaultCash && { accountId: String(defaultCash.id) }),
-                  },
+                openTransfer({
+                  toId: String(id),
+                  ...(defaultCash && { accountId: String(defaultCash.id) }),
                 })
               }
             />
@@ -468,14 +466,10 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 disabled={!defaultCash}
                 variant="secondary"
                 onPress={() =>
-                  router.push({
-                    pathname: '/quick-add',
-                    params: {
-                      mode: 'TRANSFER',
-                      accountId: String(id),
-                      dividend: '1',
-                      ...(defaultCash && { toId: String(defaultCash.id) }),
-                    },
+                  openTransfer({
+                    accountId: String(id),
+                    dividend: '1',
+                    ...(defaultCash && { toId: String(defaultCash.id) }),
                   })
                 }
               />
@@ -484,13 +478,9 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 disabled={balance <= 0}
                 variant="secondary"
                 onPress={() =>
-                  router.push({
-                    pathname: '/quick-add',
-                    params: {
-                      mode: 'TRANSFER',
-                      accountId: String(id),
-                      ...(defaultCash && { toId: String(defaultCash.id) }),
-                    },
+                  openTransfer({
+                    accountId: String(id),
+                    ...(defaultCash && { toId: String(defaultCash.id) }),
                   })
                 }
               />

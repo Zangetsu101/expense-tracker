@@ -418,7 +418,7 @@ export function AddAccountSheet({
       openingLabel: 'Already invested (before tracking here)',
       createLabel: 'Create investment',
       helperText:
-        'Use one Investment per asset type (like Savings Certificates or Stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.',
+        'Use one Investment per asset type to hold recurring purchases (like yearly savings certificates or stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.',
     },
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
