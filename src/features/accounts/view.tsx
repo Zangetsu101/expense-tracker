@@ -395,11 +395,34 @@ export function AddAccountSheet({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  let kind: 'CARD' | 'INVESTMENT' | 'ACCOUNT' = 'ACCOUNT';
+  type AccountKind = 'CARD' | 'INVESTMENT' | 'ACCOUNT';
+  let kind: AccountKind = 'ACCOUNT';
   if (form.isCreditCard) kind = 'CARD';
   else if (form.isInvestment) kind = 'INVESTMENT';
-  let openingLabel = 'Opening balance';
-  if (form.isCreditCard) openingLabel = form.id ? 'Opening amount owed' : 'Owed now';
+  const copy = {
+    ACCOUNT: {
+      namePlaceholder: 'Account name',
+      openingLabel: 'Opening balance',
+      createLabel: 'Create account',
+      helperText: 'Currency is fixed after creation. Opening balance may be negative.',
+    },
+    CARD: {
+      namePlaceholder: 'Account name',
+      openingLabel: form.id ? 'Opening amount owed' : 'Owed now',
+      createLabel: 'Create account',
+      helperText:
+        'This is the opening amount owed, before recorded transactions. A negative amount represents credit.',
+    },
+    INVESTMENT: {
+      namePlaceholder: 'e.g. Savings Certificates, Stocks',
+      openingLabel: 'Already invested (before tracking here)',
+      createLabel: 'Create investment',
+      helperText:
+        'Use one Investment per asset type to hold recurring purchases (like yearly savings certificates or stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.',
+    },
+  }[kind];
+  const { namePlaceholder, openingLabel, helperText } = copy;
+  const submitLabel = form.id ? 'Save account' : copy.createLabel;
   const payers = accounts.filter((a) => !a.card && !a.isInvestment && a.id !== form.id);
   return (
     <AppSheet
@@ -446,7 +469,7 @@ export function AddAccountSheet({
           />
           <FormInput
             accessibilityLabel="Account name"
-            placeholder="Account name"
+            placeholder={namePlaceholder}
             placeholderTextColor={colors.muted}
             value={form.name}
             onChangeText={(name) => onChange({ ...form, name })}
@@ -463,6 +486,7 @@ export function AddAccountSheet({
             maxLength={3}
             editable={!pending && !form.id}
           />
+          {form.isInvestment && <Text style={{ color: colors.muted }}>{openingLabel}</Text>}
           <FormInput
             accessibilityLabel={openingLabel}
             placeholder={openingLabel}
@@ -518,21 +542,13 @@ export function AddAccountSheet({
               />
             </>
           )}
-          <Text style={{ color: colors.muted }}>
-            {form.isCreditCard
-              ? 'This is the opening amount owed, before recorded transactions. A negative amount represents credit.'
-              : 'Currency is fixed after creation. Opening balance may be negative.'}
-          </Text>
+          <Text style={{ color: colors.muted }}>{helperText}</Text>
           {error && (
             <Text selectable accessibilityRole="alert" style={{ color: colors.negative }}>
               {error}
             </Text>
           )}
-          <FormButton
-            label={form.id ? 'Save account' : 'Create account'}
-            loading={pending}
-            onPress={onSave}
-          />
+          <FormButton label={submitLabel} loading={pending} onPress={onSave} />
           <FormButton label="Cancel" variant="secondary" disabled={pending} onPress={onClose} />
         </ScrollView>
       </SheetKeyboardAvoidingView>

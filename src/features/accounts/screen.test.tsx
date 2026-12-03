@@ -547,3 +547,31 @@ test('separates card bills and credit from the money in other Accounts', async (
   expect(screen.getAllByText('$15.00')).toHaveLength(2);
   expect(screen.queryByText('$8.00')).not.toBeOnTheScreen();
 });
+
+test('creating an Investment frames it as a pooled bucket with an Already invested balance', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
+  jest.mocked(createAccount).mockResolvedValue();
+  await renderScreen();
+  await screen.findByText('Accounts (1)');
+
+  await user.press(screen.getByRole('button', { name: 'Add account' }));
+  await user.press(screen.getByRole('radio', { name: 'Investment' }));
+  expect(screen.getByLabelText('Already invested (before tracking here)')).toBeOnTheScreen();
+  expect(screen.getByText(/Use one Investment per asset type/i)).toBeOnTheScreen();
+  await user.type(screen.getByLabelText('Account name'), 'Savings Certificates');
+  await user.type(screen.getByLabelText('Currency code'), 'BDT');
+  await user.press(screen.getByRole('button', { name: 'Create investment' }));
+
+  await waitFor(() =>
+    expect(createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Savings Certificates',
+        currencyCode: 'BDT',
+        openingBalance: '0',
+        isInvestment: true,
+      }),
+    ),
+  );
+});

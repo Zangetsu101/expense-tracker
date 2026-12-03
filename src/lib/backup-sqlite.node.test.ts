@@ -966,13 +966,15 @@ test('a backdated Transfer preserves the gain from a Valuation and a Dividend co
   const { fund, investment, addDividend, day } = await investmentFixture();
   const { addTransfer } = await import('./transfers.ts');
   const { accountBalances, rangeReport } = await import('./reports.ts');
+  const [beforeValuation] = await investment.investmentBalances(day);
+  assert.equal(beforeValuation.hasValuations, false);
   await investment.recordValuation(fund.id, 12000, day);
   await addTransfer({
     fromAccountId: 1,
     toAccountId: fund.id,
     amountMinor: 24000,
     receivedAmountMinor: 2000,
-    note: null,
+    note: '2025 savings cert',
     date: new Date(2025, 0, 1),
   });
   await addDividend();
@@ -981,15 +983,19 @@ test('a backdated Transfer preserves the gain from a Valuation and a Dividend co
   const [balance] = await investment.investmentBalances(day);
   assert.equal(balance.investedMinor, 12000);
   assert.equal(balance.growthMinor, 2000);
+  assert.equal(balance.hasValuations, true);
   assert.deepEqual(balance.dividends, [{ currencyCode: 'BDT', amountMinor: 6000 }]);
   assert.deepEqual(
     investment.investmentReturnTotals(balance, { base: 'USD', quote: 'BDT', rate: 120 }),
     [{ currencyCode: 'USD', amountMinor: 2050 }],
   );
+  const history = await investment.investmentHistory(fund.id);
   assert.deepEqual(
-    (await investment.investmentHistory(fund.id)).map(({ kind }) => kind),
+    history.map(({ kind }) => kind),
     ['INCOME', 'VALUATION', 'TRANSFER'],
   );
+  assert.equal(history.find(({ kind }) => kind === 'TRANSFER')?.note, '2025 savings cert');
+  assert.equal(history.find(({ kind }) => kind === 'INCOME')?.note, null);
   const { summaries } = await rangeReport(day - 1, day + 1);
   assert.deepEqual(
     summaries.find(({ currencyCode }) => currencyCode === 'USD'),
