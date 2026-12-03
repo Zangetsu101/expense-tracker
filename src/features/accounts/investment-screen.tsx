@@ -37,7 +37,12 @@ const c = theme.colors;
 const currentValueLineHeight = 40;
 const metricLineHeight = 20;
 const historyDateLineHeight = 17;
-const historyLabels = { VALUATION: 'Valuation', INCOME: 'Dividend', TRANSFER: 'Transfer' };
+const historyLabels = { VALUATION: 'Valuation', INCOME: 'Dividend' };
+
+function historyLabel(row: InvestmentHistoryRow) {
+  if (row.kind === 'TRANSFER') return row.amountMinor >= 0 ? 'Invested' : 'Withdrew';
+  return historyLabels[row.kind];
+}
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.background },
@@ -92,11 +97,29 @@ function Metric({ label, value }: { label: string; value?: string }) {
   );
 }
 
-function InvestmentSummary({ value, children }: { value?: string; children: ReactNode }) {
+function InvestmentSummary({
+  value,
+  headerAction,
+  children,
+}: {
+  value?: string;
+  headerAction?: ReactNode;
+  children: ReactNode;
+}) {
   const { fontScale } = useWindowDimensions();
   return (
     <View style={[styles.summary, value === undefined && { backgroundColor: c.surface }]}>
-      <Text style={{ color: c.muted }}>Current value</Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <Text style={{ color: c.muted }}>Current value</Text>
+        {headerAction}
+      </View>
       {value === undefined ? (
         <View
           style={{
@@ -116,15 +139,35 @@ function InvestmentSummary({ value, children }: { value?: string; children: Reac
   );
 }
 
+function UpdateValueLink({ disabled, onPress }: { disabled?: boolean; onPress?: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={{ opacity: disabled ? 0.45 : 1 }}
+    >
+      <Text
+        style={[styles.metricText, { color: disabled ? c.muted : c.accent, fontWeight: '600' }]}
+      >
+        Update value
+      </Text>
+    </Pressable>
+  );
+}
+
 function NeedsLiquidAccount() {
   return <Text style={{ color: c.muted }}>Add a liquid Account to receive dividends.</Text>;
 }
 
-function InvestmentDetailSkeleton({ today }: { today: number }) {
+function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) {
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const client = useQueryClient();
   const overview = client.getQueryData(accountsOverviewQuery(today).queryKey);
+  const cachedMetrics = overview?.investments.find((item) => item.id === id);
+  const showFullMetrics = cachedMetrics?.hasValuations ?? false;
   return (
     <ScrollView
       style={styles.screen}
@@ -134,17 +177,21 @@ function InvestmentDetailSkeleton({ today }: { today: number }) {
       <View style={{ gap: 8 }}>
         <View style={styles.sections}>
           <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading investment">
-            <InvestmentSummary>
+            <InvestmentSummary headerAction={<UpdateValueLink disabled />}>
               <Metric label="Invested" />
-              <Metric label="Total return" />
-              <Metric label="Value growth" />
+              {showFullMetrics && (
+                <>
+                  <Metric label="Total return" />
+                  <Metric label="Value growth" />
+                </>
+              )}
               <Metric label="Dividends paid" />
             </InvestmentSummary>
           </View>
-          <FormButton label="Update value" disabled />
+          <FormButton label="Invest more" disabled />
           <View style={styles.actionRow}>
             <FormButton label="Dividend" variant="secondary" disabled />
-            <FormButton label="Transfer" variant="secondary" disabled />
+            <FormButton label="Withdraw" variant="secondary" disabled />
           </View>
           {overview &&
             !overview.accounts.some((account) => !account.card && !account.isInvestment) && (
@@ -310,13 +357,15 @@ function ValuationSheet({
 }
 
 function HistoryRow({ row }: { row: InvestmentHistoryRow }) {
+  const note = row.note?.trim();
   return (
     <Link href={{ pathname: '/transaction/[id]', params: { id: String(row.id) } }} asChild>
       <Pressable accessibilityRole="link" style={styles.historyRow}>
         <Metric
-          label={historyLabels[row.kind]}
+          label={historyLabel(row)}
           value={formatSignedMoney(row.amountMinor, row.currencyCode)}
         />
+        {!!note && <Text style={[styles.metricText, { color: c.text }]}>{note}</Text>}
         <Text style={styles.historyDate}>
           {row.otherAccount ? `${row.otherAccount} · ` : ''}
           {formatEpochDay(row.date)}
@@ -350,6 +399,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
     .join(' · ');
   const liquid = overview.accounts.filter((item) => !item.card && !item.isInvestment);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
+  const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
 
   return (
     <View style={styles.screen}>
@@ -374,10 +424,20 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         keyExtractor={(row) => String(row.id)}
         ListHeaderComponent={
           <View style={styles.sections}>
-            <InvestmentSummary value={formatBalance(balance, currency)}>
+            <InvestmentSummary
+              value={formatBalance(balance, currency)}
+              headerAction={<UpdateValueLink onPress={() => setUpdating(true)} />}
+            >
               <Metric label="Invested" value={formatBalance(metrics.investedMinor, currency)} />
-              <Metric label="Total return" value={totalReturn} />
-              <Metric label="Value growth" value={formatBalance(metrics.growthMinor, currency)} />
+              {metrics.hasValuations && (
+                <>
+                  <Metric label="Total return" value={totalReturn} />
+                  <Metric
+                    label="Value growth"
+                    value={formatBalance(metrics.growthMinor, currency)}
+                  />
+                </>
+              )}
               <Metric
                 label="Dividends paid"
                 value={
@@ -389,7 +449,19 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 }
               />
             </InvestmentSummary>
-            <FormButton label="Update value" onPress={() => setUpdating(true)} />
+            <FormButton
+              label={investLabel}
+              onPress={() =>
+                router.push({
+                  pathname: '/quick-add',
+                  params: {
+                    mode: 'TRANSFER',
+                    toId: String(id),
+                    ...(defaultCash && { accountId: String(defaultCash.id) }),
+                  },
+                })
+              }
+            />
             <View style={styles.actionRow}>
               <FormButton
                 label="Dividend"
@@ -408,15 +480,16 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 }
               />
               <FormButton
-                label="Transfer"
+                label="Withdraw"
+                disabled={balance <= 0}
                 variant="secondary"
                 onPress={() =>
                   router.push({
                     pathname: '/quick-add',
                     params: {
                       mode: 'TRANSFER',
-                      toId: String(id),
-                      ...(defaultCash && { accountId: String(defaultCash.id) }),
+                      accountId: String(id),
+                      ...(defaultCash && { toId: String(defaultCash.id) }),
                     },
                   })
                 }
@@ -433,7 +506,12 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
             )}
           </View>
         }
-        ListEmptyComponent={<Text style={{ color: c.muted }}>No activity yet.</Text>}
+        ListEmptyComponent={
+          <Text style={{ color: c.muted }}>
+            No activity yet. Tap Invest to transfer money in from a bank account — add a note to
+            keep recurring purchases easy to scan.
+          </Text>
+        }
         renderItem={({ item }) => <HistoryRow row={item} />}
       />
       {accountSheet.sheet}
@@ -456,7 +534,7 @@ export function InvestmentScreen() {
   return (
     <QueryBoundary
       resetKey={`${id}-${today}`}
-      pending={<InvestmentDetailSkeleton today={today} />}
+      pending={id ? <InvestmentDetailSkeleton id={id} today={today} /> : null}
       error={(retry) => <FormButton label="Retry investment" variant="secondary" onPress={retry} />}
     >
       {id ? (

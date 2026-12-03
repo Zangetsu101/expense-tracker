@@ -400,6 +400,20 @@ export function AddAccountSheet({
   else if (form.isInvestment) kind = 'INVESTMENT';
   let openingLabel = 'Opening balance';
   if (form.isCreditCard) openingLabel = form.id ? 'Opening amount owed' : 'Owed now';
+  else if (form.isInvestment) openingLabel = 'Already invested (before tracking here)';
+  const namePlaceholder = form.isInvestment
+    ? 'Investment name (e.g. Savings Certificates, Stocks)'
+    : 'Account name';
+  let submitLabel = 'Create account';
+  if (form.id) submitLabel = 'Save account';
+  else if (form.isInvestment) submitLabel = 'Create investment';
+  let helperText = 'Currency is fixed after creation. Opening balance may be negative.';
+  if (form.isCreditCard)
+    helperText =
+      'This is the opening amount owed, before recorded transactions. A negative amount represents credit.';
+  else if (form.isInvestment)
+    helperText =
+      'Use one Investment per asset type (like Savings Certificates or Stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.';
   const payers = accounts.filter((a) => !a.card && !a.isInvestment && a.id !== form.id);
   return (
     <AppSheet
@@ -446,7 +460,7 @@ export function AddAccountSheet({
           />
           <FormInput
             accessibilityLabel="Account name"
-            placeholder="Account name"
+            placeholder={namePlaceholder}
             placeholderTextColor={colors.muted}
             value={form.name}
             onChangeText={(name) => onChange({ ...form, name })}
@@ -518,21 +532,13 @@ export function AddAccountSheet({
               />
             </>
           )}
-          <Text style={{ color: colors.muted }}>
-            {form.isCreditCard
-              ? 'This is the opening amount owed, before recorded transactions. A negative amount represents credit.'
-              : 'Currency is fixed after creation. Opening balance may be negative.'}
-          </Text>
+          <Text style={{ color: colors.muted }}>{helperText}</Text>
           {error && (
             <Text selectable accessibilityRole="alert" style={{ color: colors.negative }}>
               {error}
             </Text>
           )}
-          <FormButton
-            label={form.id ? 'Save account' : 'Create account'}
-            loading={pending}
-            onPress={onSave}
-          />
+          <FormButton label={submitLabel} loading={pending} onPress={onSave} />
           <FormButton label="Cancel" variant="secondary" disabled={pending} onPress={onClose} />
         </ScrollView>
       </SheetKeyboardAvoidingView>

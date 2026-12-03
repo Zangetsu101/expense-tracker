@@ -7,7 +7,10 @@ import { renderWithQueries } from '@/test/render-with-queries';
 import { InvestmentScreen } from './investment-screen';
 import { accountsOverviewQuery, type AccountsOverview } from './queries';
 
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => children,
+  router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ accountId: '1' }),
 }));
@@ -23,24 +26,59 @@ jest.mock('@/lib/investments', () => ({
 }));
 jest.mock('@/lib/reports', () => ({ accountBalances: jest.fn() }));
 
-function cachedOverview() {
+function cachedOverview(options?: {
+  balanceMinor?: number;
+  investedMinor?: number;
+  growthMinor?: number;
+  hasValuations?: boolean;
+  dividends?: { currencyCode: string; amountMinor: number }[];
+  withLiquid?: boolean;
+}) {
   const today = epochDay(new Date());
   const client = createQueryClient();
+  const balanceMinor = options?.balanceMinor ?? 10000;
+  const investedMinor = options?.investedMinor ?? balanceMinor;
+  const growthMinor = options?.growthMinor ?? 0;
+  const hasValuations = options?.hasValuations ?? growthMinor !== 0;
+  const accounts: AccountsOverview['accounts'] = [
+    {
+      id: 1,
+      name: 'Fund',
+      currencyCode: 'USD',
+      openingBalanceMinor: investedMinor,
+      isFavorite: 0,
+      isInvestment: 1,
+    },
+    ...(options?.withLiquid
+      ? [
+          {
+            id: 2,
+            name: 'Bank',
+            currencyCode: 'USD',
+            openingBalanceMinor: 50000,
+            isFavorite: 1,
+            isInvestment: 0,
+          },
+        ]
+      : []),
+  ];
+  const balances = new Map<number, number>([
+    [1, balanceMinor],
+    ...(options?.withLiquid ? ([[2, 50000]] as [number, number][]) : []),
+  ]);
   const overview = {
-    accounts: [
-      {
-        id: 1,
-        name: 'Fund',
-        currencyCode: 'USD',
-        openingBalanceMinor: 10000,
-        isFavorite: 0,
-        isInvestment: 1,
-      },
-    ],
-    balances: new Map([[1, 10000]]),
+    accounts,
+    balances,
     bills: [],
     investments: [
-      { id: 1, currencyCode: 'USD', investedMinor: 10000, growthMinor: 0, dividends: [] },
+      {
+        id: 1,
+        currencyCode: 'USD',
+        investedMinor,
+        growthMinor,
+        hasValuations,
+        dividends: options?.dividends ?? [],
+      },
     ],
     rate: null,
   } satisfies AccountsOverview;
@@ -48,6 +86,10 @@ function cachedOverview() {
   client.setQueryData(accountsOverviewQuery(today).queryKey, overview);
   return { client, today };
 }
+
+beforeEach(() => {
+  mockPush.mockReset();
+});
 
 const balance = { id: 1, name: 'Fund', currencyCode: 'USD', balanceMinor: 10000 };
 
@@ -65,15 +107,111 @@ test('Investment detail shows disabled actions until the reads finish', async ()
     expect(screen.getByText('History')).toBeOnTheScreen();
     expect(screen.getByText('Add a liquid Account to receive dividends.')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Update value' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Invest more' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Dividend' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Transfer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+    expect(screen.queryByText('Value growth')).toBeNull();
+    expect(screen.queryByText('Total return')).toBeNull();
   } finally {
     await act(async () => history.resolve([]));
   }
   expect(await screen.findByRole('button', { name: 'Update value' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Invest more' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Dividend' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Transfer' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled();
   expect(screen.queryByRole('progressbar', { name: 'Loading investment' })).toBeNull();
+});
+
+test('unvalued bucket hides Total return and Value growth, while a valued bucket shows all 4 metrics', async () => {
+  const unvalued = cachedOverview({
+    balanceMinor: 150000,
+    investedMinor: 150000,
+    dividends: [{ currencyCode: 'USD', amountMinor: 12000 }],
+  });
+  const first = await renderWithQueries(<InvestmentScreen />, unvalued.client);
+  expect(await screen.findByText('Invested')).toBeOnTheScreen();
+  expect(screen.getByText('Dividends paid')).toBeOnTheScreen();
+  expect(screen.queryByText('Total return')).toBeNull();
+  expect(screen.queryByText('Value growth')).toBeNull();
+  await first.unmount();
+
+  const valued = cachedOverview({
+    balanceMinor: 170000,
+    investedMinor: 150000,
+    growthMinor: 20000,
+    hasValuations: true,
+    dividends: [{ currencyCode: 'USD', amountMinor: 12000 }],
+  });
+  await renderWithQueries(<InvestmentScreen />, valued.client);
+  expect(await screen.findByText('Total return')).toBeOnTheScreen();
+  expect(screen.getByText('Value growth')).toBeOnTheScreen();
+  expect(screen.getByText('Invested')).toBeOnTheScreen();
+  expect(screen.getByText('Dividends paid')).toBeOnTheScreen();
+});
+
+test('actions prefill Quick Add for Invest more, Dividend, and Withdraw, and empty bucket disables Withdraw', async () => {
+  const user = userEvent.setup();
+  const empty = cachedOverview({ balanceMinor: 0, investedMinor: 0, withLiquid: true });
+  const first = await renderWithQueries(<InvestmentScreen />, empty.client);
+  expect(await screen.findByRole('button', { name: 'Invest' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+  await first.unmount();
+
+  const funded = cachedOverview({ balanceMinor: 10000, withLiquid: true });
+  await renderWithQueries(<InvestmentScreen />, funded.client);
+  await user.press(await screen.findByRole('button', { name: 'Invest more' }));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', toId: '1', accountId: '2' },
+  });
+  await user.press(screen.getByRole('button', { name: 'Dividend' }));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', accountId: '1', dividend: '1', toId: '2' },
+  });
+  await user.press(screen.getByRole('button', { name: 'Withdraw' }));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', accountId: '1', toId: '2' },
+  });
+});
+
+test('history labels transfers by direction and renders transaction notes inline', async () => {
+  const { client } = cachedOverview({ withLiquid: true });
+  jest.mocked(investmentHistory).mockResolvedValueOnce([
+    {
+      id: 10,
+      kind: 'TRANSFER',
+      date: 20400,
+      amountMinor: 50000,
+      currencyCode: 'USD',
+      otherAccount: 'Bank',
+      note: '2026 5-yr cert',
+    },
+    {
+      id: 11,
+      kind: 'TRANSFER',
+      date: 20390,
+      amountMinor: -30000,
+      currencyCode: 'USD',
+      otherAccount: 'Bank',
+      note: '2021 cert matured',
+    },
+    {
+      id: 12,
+      kind: 'INCOME',
+      date: 20395,
+      amountMinor: 1500,
+      currencyCode: 'USD',
+      otherAccount: 'Bank',
+      note: null,
+    },
+  ]);
+  await renderWithQueries(<InvestmentScreen />, client);
+  expect(await screen.findByText('2026 5-yr cert')).toBeOnTheScreen();
+  expect(screen.getByText('2021 cert matured')).toBeOnTheScreen();
+  expect(screen.getByText('Withdrew')).toBeOnTheScreen();
+  expect(screen.getAllByText('Invested').length).toBeGreaterThanOrEqual(2);
 });
 
 test('Save value stays disabled while the balance loads and the draft stays editable', async () => {

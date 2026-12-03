@@ -10,16 +10,20 @@ export type InvestmentBalance = {
   currencyCode: string;
   investedMinor: number;
   growthMinor: number;
+  hasValuations: boolean;
   dividends: CurrencyTotal[];
 };
 
 export async function investmentBalances(today: number): Promise<InvestmentBalance[]> {
   const db = await database();
   const [balances, dividends] = await Promise.all([
-    db.getAllAsync<Omit<InvestmentBalance, 'dividends'>>(
+    db.getAllAsync<
+      Omit<InvestmentBalance, 'dividends' | 'hasValuations'> & { hasValuations: number }
+    >(
       `SELECT a.id, a.currencyCode,
         a.openingBalanceMinor + COALESCE(SUM(CASE WHEN t.kind <> 'VALUATION' THEN l.amountMinor END), 0) AS investedMinor,
-        COALESCE(SUM(CASE WHEN t.kind = 'VALUATION' THEN l.amountMinor END), 0) AS growthMinor
+        COALESCE(SUM(CASE WHEN t.kind = 'VALUATION' THEN l.amountMinor END), 0) AS growthMinor,
+        COALESCE(MAX(CASE WHEN t.kind = 'VALUATION' THEN 1 ELSE 0 END), 0) AS hasValuations
       FROM investments i JOIN accounts a ON a.id = i.accountId
       LEFT JOIN legs l ON l.accountId = a.id
       LEFT JOIN transactions t ON t.id = l.transactionId AND t.date <= ?
@@ -36,6 +40,7 @@ export async function investmentBalances(today: number): Promise<InvestmentBalan
   ]);
   return balances.map((balance) => ({
     ...balance,
+    hasValuations: Boolean(balance.hasValuations),
     dividends: dividends
       .filter(({ id }) => id === balance.id)
       .map(({ currencyCode, amountMinor }) => ({ currencyCode, amountMinor })),
@@ -113,18 +118,19 @@ export type InvestmentHistoryRow = {
   amountMinor: number;
   currencyCode: string;
   otherAccount: string | null;
+  note: string | null;
 };
 
 export async function investmentHistory(accountId: number) {
   const db = await database();
   return db.getAllAsync<InvestmentHistoryRow>(
-    `SELECT t.id AS id, t.kind, t.date AS date, l.amountMinor, l.currencyCode, a.name AS otherAccount
+    `SELECT t.id AS id, t.kind, t.date AS date, l.amountMinor, l.currencyCode, a.name AS otherAccount, t.note
     FROM legs l JOIN transactions t ON t.id = l.transactionId
     LEFT JOIN legs other ON t.kind = 'TRANSFER' AND other.transactionId = t.id AND other.id <> l.id
     LEFT JOIN accounts a ON a.id = other.accountId
     WHERE l.accountId = ? AND t.kind IN ('TRANSFER', 'VALUATION')
     UNION ALL
-    SELECT t.id, t.kind, t.date, l.amountMinor, l.currencyCode, a.name
+    SELECT t.id, t.kind, t.date, l.amountMinor, l.currencyCode, a.name, t.note
     FROM investment_dividends d JOIN transactions t ON t.id = d.transactionId
     JOIN legs l ON l.transactionId = t.id JOIN accounts a ON a.id = l.accountId
     WHERE d.investmentAccountId = ?
