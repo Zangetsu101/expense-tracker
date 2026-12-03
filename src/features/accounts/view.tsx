@@ -414,7 +414,7 @@ export function AddAccountSheet({
         'This is the opening amount owed, before recorded transactions. A negative amount represents credit.',
     },
     INVESTMENT: {
-      namePlaceholder: 'Investment name (e.g. Savings Certificates, Stocks)',
+      namePlaceholder: 'e.g. Savings Certificates, Stocks',
       openingLabel: 'Already invested (before tracking here)',
       createLabel: 'Create investment',
       helperText:
@@ -486,6 +486,7 @@ export function AddAccountSheet({
             maxLength={3}
             editable={!pending && !form.id}
           />
+          {form.isInvestment && <Text style={{ color: colors.muted }}>{openingLabel}</Text>}
           <FormInput
             accessibilityLabel={openingLabel}
             placeholder={openingLabel}
