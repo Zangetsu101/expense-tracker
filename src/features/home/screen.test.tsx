@@ -405,7 +405,7 @@ test('monthly spending compares against prior months and opens Pace in Reports',
   });
 });
 
-test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them', async () => {
+test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them without showing the rate', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const wise = { ...account(4, 'Wise'), currencyCode: 'USD', balanceMinor: 1000 };
   const twoCurrencies = { ...deck, accounts: [...accounts, wise], allCurrencies: ['BDT', 'USD'] };
@@ -421,8 +421,9 @@ test('with two Currencies, All accounts links to the Display Rate sheet, and a s
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
   expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 120 });
-  expect(await all.findByText(/1 USD = 120.00 BDT/)).toBeOnTheScreen();
-  expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+  await waitFor(() => expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull());
+  expect(all.getByText(/ \+ /)).toBeOnTheScreen();
+  expect(all.queryByText(/1 USD = 120.00 BDT/)).toBeNull();
 });
 
 test('with three Currencies, All accounts shows no Display Rate link', async () => {

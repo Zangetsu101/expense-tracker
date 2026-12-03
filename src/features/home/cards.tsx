@@ -18,13 +18,7 @@ import { currencySymbol } from '@/lib/currency';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
-import {
-  convertTo,
-  formatDisplayRate,
-  rowsInCurrency,
-  validDisplayRate,
-  type DisplayRate,
-} from '@/lib/display-rate';
+import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
 import { DisplayRateLink } from '@/components/display-rate-link';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
@@ -471,8 +465,7 @@ function AllBalance({ summary }: { summary: ReturnType<typeof paceSummary> }) {
         >
           {summary.parts
             .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
-            .join(' + ')}{' '}
-          · {formatDisplayRate(summary.rate)}
+            .join(' + ')}
         </Text>
       </View>
     );
