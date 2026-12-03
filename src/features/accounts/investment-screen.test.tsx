@@ -122,43 +122,45 @@ test('Investment detail shows disabled actions until the reads finish', async ()
   expect(screen.queryByRole('progressbar', { name: 'Loading investment' })).toBeNull();
 });
 
-test('unvalued bucket hides Total return and Value growth, while a valued bucket shows all 4 metrics', async () => {
-  const unvalued = cachedOverview({
+test('unvalued bucket hides Total return and Value growth', async () => {
+  const { client } = cachedOverview({
     balanceMinor: 150000,
     investedMinor: 150000,
     dividends: [{ currencyCode: 'USD', amountMinor: 12000 }],
   });
-  const first = await renderWithQueries(<InvestmentScreen />, unvalued.client);
+  await renderWithQueries(<InvestmentScreen />, client);
   expect(await screen.findByText('Invested')).toBeOnTheScreen();
   expect(screen.getByText('Dividends paid')).toBeOnTheScreen();
   expect(screen.queryByText('Total return')).toBeNull();
   expect(screen.queryByText('Value growth')).toBeNull();
-  await first.unmount();
+});
 
-  const valued = cachedOverview({
+test('valued bucket shows Invested, Total return, Value growth, and Dividends paid', async () => {
+  const { client } = cachedOverview({
     balanceMinor: 170000,
     investedMinor: 150000,
     growthMinor: 20000,
     hasValuations: true,
     dividends: [{ currencyCode: 'USD', amountMinor: 12000 }],
   });
-  await renderWithQueries(<InvestmentScreen />, valued.client);
+  await renderWithQueries(<InvestmentScreen />, client);
   expect(await screen.findByText('Total return')).toBeOnTheScreen();
   expect(screen.getByText('Value growth')).toBeOnTheScreen();
   expect(screen.getByText('Invested')).toBeOnTheScreen();
   expect(screen.getByText('Dividends paid')).toBeOnTheScreen();
 });
 
-test('actions prefill Quick Add for Invest more, Dividend, and Withdraw, and empty bucket disables Withdraw', async () => {
-  const user = userEvent.setup();
-  const empty = cachedOverview({ balanceMinor: 0, investedMinor: 0, withLiquid: true });
-  const first = await renderWithQueries(<InvestmentScreen />, empty.client);
+test('empty bucket labels primary action Invest and disables Withdraw', async () => {
+  const { client } = cachedOverview({ balanceMinor: 0, investedMinor: 0, withLiquid: true });
+  await renderWithQueries(<InvestmentScreen />, client);
   expect(await screen.findByRole('button', { name: 'Invest' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
-  await first.unmount();
+});
 
-  const funded = cachedOverview({ balanceMinor: 10000, withLiquid: true });
-  await renderWithQueries(<InvestmentScreen />, funded.client);
+test('actions prefill Quick Add for Invest more, Dividend, and Withdraw', async () => {
+  const user = userEvent.setup();
+  const { client } = cachedOverview({ balanceMinor: 10000, withLiquid: true });
+  await renderWithQueries(<InvestmentScreen />, client);
   await user.press(await screen.findByRole('button', { name: 'Invest more' }));
   expect(mockPush).toHaveBeenLastCalledWith({
     pathname: '/quick-add',

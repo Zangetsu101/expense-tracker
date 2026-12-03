@@ -139,7 +139,7 @@ function InvestmentSummary({
   );
 }
 
-function UpdateValueLink({ disabled, onPress }: { disabled?: boolean; onPress?: () => void }) {
+function UpdateValueButton({ disabled, onPress }: { disabled?: boolean; onPress?: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -177,7 +177,7 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
       <View style={{ gap: 8 }}>
         <View style={styles.sections}>
           <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading investment">
-            <InvestmentSummary headerAction={<UpdateValueLink disabled />}>
+            <InvestmentSummary headerAction={<UpdateValueButton disabled />}>
               <Metric label="Invested" />
               {showFullMetrics && (
                 <>
@@ -428,7 +428,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
           <View style={styles.sections}>
             <InvestmentSummary
               value={formatBalance(balance, currency)}
-              headerAction={<UpdateValueLink onPress={() => setUpdating(true)} />}
+              headerAction={<UpdateValueButton onPress={() => setUpdating(true)} />}
             >
               <Metric label="Invested" value={formatBalance(metrics.investedMinor, currency)} />
               {metrics.hasValuations && (
