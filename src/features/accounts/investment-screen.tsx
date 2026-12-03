@@ -68,6 +68,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actionButton: { flex: 1 },
   historyHeading: { color: c.text, fontWeight: '700', fontSize: 18 },
   historyRow: { padding: 14, backgroundColor: c.surface, borderRadius: 12, gap: 6 },
 });
@@ -190,8 +191,8 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
           </View>
           <FormButton label="Invest more" disabled />
           <View style={styles.actionRow}>
-            <FormButton label="Dividend" variant="secondary" disabled />
-            <FormButton label="Withdraw" variant="secondary" disabled />
+            <FormButton label="Dividend" variant="secondary" style={styles.actionButton} disabled />
+            <FormButton label="Withdraw" variant="secondary" style={styles.actionButton} disabled />
           </View>
           {overview &&
             !overview.accounts.some((account) => !account.card && !account.isInvestment) && (
@@ -465,6 +466,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 label="Dividend"
                 disabled={!defaultCash}
                 variant="secondary"
+                style={styles.actionButton}
                 onPress={() =>
                   openTransfer({
                     accountId: String(id),
@@ -477,6 +479,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 label="Withdraw"
                 disabled={balance <= 0}
                 variant="secondary"
+                style={styles.actionButton}
                 onPress={() =>
                   openTransfer({
                     accountId: String(id),
