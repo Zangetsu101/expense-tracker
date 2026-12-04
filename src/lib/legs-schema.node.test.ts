@@ -232,7 +232,7 @@ test('the archive migration adds archived = 0 to v2 databases and clears favorit
   } as never;
 
   await openLedger(db);
-  assert.equal(sql.prepare('PRAGMA user_version').get()!.user_version, LEGS_SCHEMA_VERSION);
+  assert.equal(sql.prepare('PRAGMA user_version').get()!.user_version, 3);
   assert.equal(sql.prepare('SELECT archived FROM accounts WHERE id = 1').get()!.archived, 0);
   sql.exec('UPDATE accounts SET archived = 1 WHERE id = 1');
   assert.equal(

@@ -508,14 +508,18 @@ function cardSubtitle(bill: CardBill | undefined, balance: number, currency: str
 function AccountListRow({
   account,
   subtitle,
-  first,
+  accessibilityLabel,
+  muted = false,
+  first = false,
   disabled,
   onSelect,
   trailing,
 }: {
   account: ManagedAccount;
   subtitle: string;
-  first: boolean;
+  accessibilityLabel?: string;
+  muted?: boolean;
+  first?: boolean;
   disabled: boolean;
   onSelect: (account: ManagedAccount) => void;
   trailing: ReactNode;
@@ -523,7 +527,7 @@ function AccountListRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={account.name}
+      accessibilityLabel={accessibilityLabel ?? account.name}
       disabled={disabled}
       onPress={() => onSelect(account)}
       style={({ pressed }) => [
@@ -534,8 +538,8 @@ function AccountListRow({
     >
       <View style={styles.rowLeft}>
         <View style={styles.rowNameLine}>
-          <Text style={styles.rowName}>{account.name}</Text>
-          {!!account.isFavorite && <FavoriteBadge />}
+          <Text style={[styles.rowName, muted && { color: colors.muted }]}>{account.name}</Text>
+          {!muted && !!account.isFavorite && <FavoriteBadge />}
         </View>
         <Text style={styles.rowSub}>{subtitle}</Text>
       </View>
@@ -778,36 +782,25 @@ export function ArchivedAccountsSection({
         archived.map((account) => {
           const balance = overview.balances.get(account.id) ?? 0;
           return (
-            <Pressable
+            <AccountListRow
               key={account.id}
-              accessibilityRole="button"
+              account={account}
               accessibilityLabel={`${account.name}, archived`}
+              subtitle={`${kindLabel(account)} · ${account.currencyCode}`}
+              muted
               disabled={disabled}
-              onPress={() => onSelect(account)}
-              style={({ pressed }) => [
-                styles.insetRow,
-                styles.rowDivider,
-                {
-                  opacity: pressableOpacity(
-                    { disabled, pressed },
-                    { disabled: 0.45, pressed: 0.7 },
-                  ),
-                },
-              ]}
-            >
-              <View style={styles.rowLeft}>
-                <Text style={[styles.rowName, { color: colors.muted }]}>{account.name}</Text>
-                <Text style={styles.rowSub}>
-                  {kindLabel(account)} · {account.currencyCode}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.rowAmount, { color: colors.muted, fontSize: 14 }]}>
-                  {formatBalance(balance, account.currencyCode)}
-                </Text>
-                <Text style={{ color: colors.muted, fontSize: 16 }}>›</Text>
-              </View>
-            </Pressable>
+              onSelect={onSelect}
+              trailing={
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={[styles.rowAmount, { color: colors.muted, fontSize: 14 }]}>
+                    {formatBalance(balance, account.currencyCode)}
+                  </Text>
+                  <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
+                    ›
+                  </Text>
+                </View>
+              }
+            />
           );
         })}
     </View>

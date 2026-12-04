@@ -318,6 +318,18 @@ async function ensureArchivedColumn(db: MainConnection) {
   }
 }
 
+async function runExclusiveMigration(db: MainConnection, work: () => Promise<void>) {
+  if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
+  await db.execAsync('BEGIN EXCLUSIVE');
+  try {
+    await work();
+    await db.execAsync('COMMIT');
+  } catch (error) {
+    if (db.isInTransactionSync()) await db.execAsync('ROLLBACK');
+    throw error;
+  }
+}
+
 /** Rebuilds the kind constraint without deleting the children of any Transaction. */
 async function migrateInvestments(db: MainConnection) {
   if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
@@ -325,40 +337,32 @@ async function migrateInvestments(db: MainConnection) {
     await db.execAsync('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON;');
     const foreignKeys = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
     if (foreignKeys?.foreign_keys !== 0) throw new Error('Could not turn foreign keys off.');
-    await db.execAsync(`BEGIN EXCLUSIVE;
-      DROP VIEW report_transactions;
-      DROP VIEW split_share_progress;
-      DROP TRIGGER leg_fits_on_insert;
-      DROP TRIGGER leg_fits_on_update;
-      ${transactionTable('new_transactions')}
-      INSERT INTO new_transactions SELECT * FROM transactions;
-      DROP TABLE transactions;
-      ALTER TABLE new_transactions RENAME TO transactions;`);
-    await ensureArchivedColumn(db);
-    await db.execAsync(`${legsSchema}
-      PRAGMA user_version = ${LEGS_SCHEMA_VERSION};`);
-    await checkLedger(db);
-    await db.execAsync('COMMIT');
-  } catch (error) {
-    if (db.isInTransactionSync()) await db.execAsync('ROLLBACK');
-    throw error;
+    await runExclusiveMigration(db, async () => {
+      await db.execAsync(`
+        DROP VIEW report_transactions;
+        DROP VIEW split_share_progress;
+        DROP TRIGGER leg_fits_on_insert;
+        DROP TRIGGER leg_fits_on_update;
+        ${transactionTable('new_transactions')}
+        INSERT INTO new_transactions SELECT * FROM transactions;
+        DROP TABLE transactions;
+        ALTER TABLE new_transactions RENAME TO transactions;`);
+      await ensureArchivedColumn(db);
+      await db.execAsync(`${legsSchema}
+        PRAGMA user_version = ${LEGS_SCHEMA_VERSION};`);
+      await checkLedger(db);
+    });
   } finally {
     await db.execAsync('PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON;');
   }
 }
 
 async function migrateArchivedAccounts(db: MainConnection) {
-  if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
-  await db.execAsync('BEGIN EXCLUSIVE');
-  try {
+  await runExclusiveMigration(db, async () => {
     await ensureArchivedColumn(db);
     await db.execAsync(legsSchema);
     await db.execAsync(`PRAGMA user_version = ${LEGS_SCHEMA_VERSION}`);
-    await db.execAsync('COMMIT');
-  } catch (error) {
-    if (db.isInTransactionSync()) await db.execAsync('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 /**

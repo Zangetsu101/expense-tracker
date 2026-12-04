@@ -107,17 +107,14 @@ export async function restoreLegsRows(tx: Writer, data: BackupV2 | BackupV3) {
     data.schemaVersion === 3 ? data : { ...data, investments: [], investmentDividends: [] };
   for (const name of Object.keys(backupV3Tables) as (keyof typeof backupV3Tables)[]) {
     const tableDef = backupV3Tables[name];
-    const columns =
-      name === 'accounts'
-        ? [...Object.keys(tableDef.fields), 'archived']
-        : Object.keys(tableDef.fields);
-    const tableRows =
-      name === 'accounts'
-        ? rows.accounts.map((account) => ({
-            ...account,
-            archived: 'archived' in account ? Boolean(account.archived) : false,
-          }))
-        : rows[name];
+    const optionalFields = 'optional' in tableDef ? Object.keys(tableDef.optional) : [];
+    const columns = [...Object.keys(tableDef.fields), ...optionalFields];
+    const tableRows = optionalFields.length
+      ? (rows[name] as Record<string, unknown>[]).map((row) => ({
+          ...Object.fromEntries(optionalFields.map((field) => [field, false])),
+          ...row,
+        }))
+      : rows[name];
     await insertRows(tx, tableDef.table, columns, tableRows);
   }
   const { favoriteAccountId, displayRate } = data.settings;
