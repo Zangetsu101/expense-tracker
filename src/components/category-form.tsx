@@ -101,7 +101,6 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
         <ScrollView
           style={{ flexGrow: 0 }}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
           contentContainerStyle={{
             padding: t.spacing.xl,
             paddingBottom: insets.bottom + t.spacing.indent,

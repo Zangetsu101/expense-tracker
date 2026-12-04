@@ -412,7 +412,6 @@ export function AddAccountSheet({
         <ScrollView
           style={{ flexGrow: 0 }}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
           contentContainerStyle={{
             padding: theme.spacing.indent,
             paddingBottom: insets.bottom + theme.spacing.indent,
