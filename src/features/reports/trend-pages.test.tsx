@@ -189,7 +189,7 @@ test('Movers compares last month in full, opens a parent, and links a child to i
 
   expect(await screen.findByText('$14.00 above usual')).toBeOnTheScreen();
   expect(screen.getByText('Against your usual for a full month')).toBeOnTheScreen();
-  expect(screen.getByRole('radio', { name: 'February 2026' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'February' })).toBeChecked();
   expect(screen.queryByRole('radio', { name: /so far/ })).not.toBeOnTheScreen();
   const food = screen.getByRole('button', { name: 'Food, $26.00' });
   expect(screen.getByText('$26.00 spent · usually $12.00')).toBeOnTheScreen();
@@ -214,9 +214,18 @@ test('Movers compares the month before last with the 6 months before it', async 
   await renderWithQueries(<MoversScreen />);
   await screen.findByText('$14.00 above usual');
 
-  await user.press(screen.getByRole('radio', { name: 'January 2026' }));
+  await user.press(screen.getByRole('radio', { name: 'January' }));
   expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
   expect(screen.getByText('No Category changed against usual.')).toBeOnTheScreen();
+});
+
+test('Movers names a month that starts on another day by its dates, without the year', async () => {
+  jest.mocked(reportSettings).mockResolvedValue({ monthStart: 25, fiscalStart: 6 });
+  jest.mocked(spendDays).mockResolvedValue([]);
+  await renderWithQueries(<MoversScreen />);
+
+  expect(await screen.findByRole('radio', { name: '25 Jan – 24 Feb' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: '25 Dec – 24 Jan' })).toBeOnTheScreen();
 });
 
 test('Movers for a week compares last week and the week before it', async () => {

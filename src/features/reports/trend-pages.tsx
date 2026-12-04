@@ -18,7 +18,7 @@ import { LineChart } from './charts.tsx';
 import { parseKind, transactionsHref, type TrendParams } from '@/lib/report-links';
 import { netWorth, type NetWorth, type NetWorthSeries, type NetWorthSpan } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames } from '@/lib/periods';
+import { dayParts, monthNames, type DayRange } from '@/lib/periods';
 import { aboveText, monthPeriodName, signed } from './trends.tsx';
 import {
   moverRows,
@@ -315,6 +315,15 @@ function MoverValue({
   );
 }
 
+/** The name of a Movers tab without the year: "November", or "25 Oct – 24 Nov" for a month that starts on another day. */
+function tabName({ start, end }: DayRange) {
+  const first = dayParts(start);
+  if (first.date === 1) return monthNames[first.month];
+  const last = dayParts(end - 1);
+  const short = (month: number) => monthNames[month].slice(0, 3);
+  return `${first.date} ${short(first.month)} – ${last.date} ${short(last.month)}`;
+}
+
 function MoversContent() {
   const today = useToday();
   const scope = useTrendScope();
@@ -330,7 +339,7 @@ function MoversContent() {
         const name =
           scope.kind === 'week'
             ? ['Last week', '2 weeks ago'][value - 1]
-            : monthPeriodName(data.periods[value], today, scope.monthStart);
+            : tabName(data.periods[value]);
         return { value, text: name, label: name };
       })}
       selected={periodsAgo}
