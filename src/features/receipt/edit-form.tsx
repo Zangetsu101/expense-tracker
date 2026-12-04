@@ -97,18 +97,14 @@ function WriteOffContext({
 
 export function EditForm({
   receipt,
-  deleting,
   onCancel,
-  onDelete,
   onDirtyChange,
   saving,
   startSaving,
   onSaved,
 }: {
   receipt: EditableReceipt;
-  deleting: boolean;
   onCancel: () => void;
-  onDelete: () => void;
   onDirtyChange: (dirty: boolean) => void;
   saving: boolean;
   startSaving: TransitionStartFunction;
@@ -167,7 +163,7 @@ export function EditForm({
   const inherited = !!expense?.row.excludeFromReport;
   const incoming = isIncomingMovement(kind, action);
   const cross = !!destination && destination.currencyCode !== source?.currencyCode;
-  const locked = saving || committed || deleting;
+  const locked = saving || committed;
   const day = epochDay(date);
   const paid = new Map<number, number>();
   for (const payment of editable?.payments ?? []) {
@@ -237,7 +233,7 @@ export function EditForm({
   }
 
   function save() {
-    if (saving || deleting || (!committed && (!valid || !amount))) return;
+    if (saving || (!committed && (!valid || !amount))) return;
     setError('');
     startSaving(async () => {
       try {
@@ -311,12 +307,12 @@ export function EditForm({
               headerTintColor: c.text,
               gestureEnabled: false,
               headerLeft: () => (
-                <HeaderAction label="Cancel" disabled={saving || deleting} onPress={onCancel} />
+                <HeaderAction label="Cancel" disabled={saving} onPress={onCancel} />
               ),
               headerRight: () => (
                 <HeaderAction
                   label={committed ? 'Retry' : 'Save'}
-                  disabled={saving || deleting || (!committed && (!valid || editing))}
+                  disabled={saving || (!committed && (!valid || editing))}
                   onPress={() => {
                     if (committed || !editing) save();
                   }}
@@ -491,12 +487,6 @@ export function EditForm({
                   onChange={setExcluded}
                 />
               )}
-              <FormButton
-                label={deleting ? 'Deleting…' : `Delete ${kindName}`}
-                variant="danger"
-                disabled={locked}
-                onPress={onDelete}
-              />
             </View>
           </ScrollView>
           {keypad}

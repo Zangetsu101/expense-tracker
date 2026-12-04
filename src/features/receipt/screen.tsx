@@ -23,6 +23,7 @@ import {
 import { TransactionReceipt, TransferReceipt } from '@/components/transaction-receipt';
 import { ExpenseReimbursementPanels, ReimbursedExpense } from '@/components/reimbursement-receipt';
 import { EditForm } from './edit-form';
+import { editKindNames } from './edit-submit';
 import { deleteLendingEntry } from '@/lib/lending';
 import { writeWithOverpaidCreditCheck } from '@/features/lending/view';
 import { parseOpeningBalance } from '@/lib/accounts';
@@ -43,8 +44,10 @@ import { NotFound, ReceiptError, ReceiptRefreshAlert, ReceiptSkeleton } from './
 
 function PostedTransactionReceipt({
   transaction,
+  children,
 }: {
   transaction: Exclude<Receipt, EditableTransfer | ValuationReceipt>;
+  children: ReactNode;
 }) {
   const writeOff = transaction.type === 'WRITE_OFF';
   const reimbursement = writeOff ? undefined : transaction.reimbursementDetails;
@@ -85,8 +88,17 @@ function PostedTransactionReceipt({
           />
         </>
       )}
+      {children}
     </TransactionReceipt>
   );
+}
+
+function deleteLabel(receipt: Receipt) {
+  if (receipt.type === 'VALUATION') return 'Delete Valuation';
+  if (receipt.type === 'TRANSFER') return 'Delete transfer';
+  if (receipt.type === 'WRITE_OFF') return 'Delete write-off';
+  if (receipt.kind === 'LENDING') return 'Delete lending transaction';
+  return `Delete ${editKindNames[receipt.kind]}`;
 }
 
 function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
@@ -96,8 +108,8 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   // The form edits this copy. Thus a refresh does not change an open form.
   const [snapshot, setSnapshot] = useState<Receipt>();
   const editing = snapshot !== undefined;
-  // After a delete the screen closes. It keeps the form so that it never shows "Not found".
-  const [closing, setClosing] = useState(false);
+  // After a delete the screen closes. It keeps the deleted receipt so that it never shows "Not found".
+  const [closing, setClosing] = useState<Receipt>();
   const [dirty, setDirty] = useState(false);
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
@@ -111,7 +123,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   const pendingNavigation = useRef<(() => void) | null>(null);
   const confirmDiscard = useCallback(
     (discard: () => void) => {
-      if (saving || deleting || confirming.current) return;
+      if (saving || confirming.current) return;
       if (!dirty) {
         setDirty(false);
         discard();
@@ -147,15 +159,15 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
         },
       );
     },
-    [dirty, deleting, saving],
+    [dirty, saving],
   );
-  usePreventRemove(editing && !closing && (dirty || saving || deleting), ({ repeat }) => {
+  usePreventRemove(editing && (dirty || saving), ({ repeat }) => {
     confirmDiscard(() => {
       pendingNavigation.current = repeat;
       exitEditing();
     });
   });
-  function runDelete() {
+  function runDelete(receipt: Receipt) {
     startDeleting(async () => {
       let deleted;
       try {
@@ -172,14 +184,10 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
       }
       if (!deleted) return;
       // React does not keep updates after an await in the transition. Wrap them again.
-      startDeleting(() => {
-        setDirty(false);
-        setClosing(true);
-      });
+      startDeleting(() => setClosing(receipt));
     });
   }
-  function confirmDelete() {
-    if (saving || deleting) return;
+  function confirmDelete(receipt: Receipt) {
     Alert.alert(
       writeOff ? 'Delete write-off?' : 'Delete transaction?',
       writeOff
@@ -187,7 +195,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
         : 'It will be removed from Account balances and reports. You cannot undo this.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: runDelete },
+        { text: 'Delete', style: 'destructive', onPress: () => runDelete(receipt) },
       ],
     );
   }
@@ -217,8 +225,10 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
     if (!refreshed) throw new Error('Transaction not found after saving');
     exitEditing();
   };
-  if (!editing && !data) return <NotFound />;
-  const canEdit = !isFetching && !error;
+  const shown = data ?? closing;
+  if (!editing && !shown) return <NotFound />;
+  const busy = deleting || !!closing;
+  const canEdit = !isFetching && !error && !busy;
   let content: ReactNode = null;
   if (snapshot?.type === 'VALUATION') {
     content = (
@@ -233,14 +243,14 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
             headerLeft: () => (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: saving || deleting }}
-                disabled={saving || deleting}
+                accessibilityState={{ disabled: saving }}
+                disabled={saving}
                 onPress={() => confirmDiscard(exitEditing)}
                 style={{
                   minHeight: 44,
                   justifyContent: 'center',
                   paddingHorizontal: 8,
-                  opacity: saving || deleting ? 0.45 : 1,
+                  opacity: saving ? 0.45 : 1,
                 }}
               >
                 <Text style={{ color: theme.colors.accent, fontSize: 16 }}>Cancel</Text>
@@ -251,11 +261,9 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
         />
         <ValuationEditor
           valuation={snapshot}
-          disabled={deleting || closing}
           saving={saving}
           startSaving={startSaving}
           onDirtyChange={setDirty}
-          onDelete={confirmDelete}
           onSaved={onSaved}
         />
       </>
@@ -264,16 +272,14 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
     content = (
       <EditForm
         receipt={snapshot}
-        deleting={deleting || closing}
         onDirtyChange={setDirty}
         saving={saving}
         startSaving={startSaving}
         onCancel={() => confirmDiscard(exitEditing)}
-        onDelete={confirmDelete}
         onSaved={onSaved}
       />
     );
-  } else if (data) {
+  } else if (shown) {
     content = (
       <>
         <Stack.Screen
@@ -288,7 +294,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
                 accessibilityRole="button"
                 disabled={!canEdit}
                 accessibilityState={{ disabled: !canEdit }}
-                onPress={() => setSnapshot(data)}
+                onPress={() => setSnapshot(shown)}
                 style={{ opacity: canEdit ? 1 : 0.45 }}
               >
                 <Text style={{ color: theme.colors.accent, fontSize: 16, fontWeight: '600' }}>
@@ -299,10 +305,17 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
           }}
         />
         <ReceiptView
-          receipt={data}
+          receipt={shown}
           showRefreshAlert={!!error && !isFetching}
           onRetry={() => void refetch()}
-        />
+        >
+          <FormButton
+            label={busy ? 'Deleting…' : deleteLabel(shown)}
+            variant="danger"
+            disabled={!canEdit}
+            onPress={() => confirmDelete(shown)}
+          />
+        </ReceiptView>
       </>
     );
   }
@@ -322,13 +335,20 @@ function ReceiptView({
   receipt,
   showRefreshAlert,
   onRetry,
+  children,
 }: {
   receipt: Receipt;
   showRefreshAlert: boolean;
   onRetry: () => void;
+  children: ReactNode;
 }) {
   let body;
-  if (receipt.type === 'TRANSFER') body = <TransferReceipt key={receipt.id} transfer={receipt} />;
+  if (receipt.type === 'TRANSFER')
+    body = (
+      <TransferReceipt key={receipt.id} transfer={receipt}>
+        {children}
+      </TransferReceipt>
+    );
   else if (receipt.type === 'VALUATION') {
     body = (
       <TransactionReceipt>
@@ -337,9 +357,15 @@ function ReceiptView({
           {formatSignedMoney(receipt.amountMinor, receipt.currencyCode)}
         </Text>
         <Text style={{ color: theme.colors.muted }}>{formatEpochDay(receipt.date)}</Text>
+        {children}
       </TransactionReceipt>
     );
-  } else body = <PostedTransactionReceipt key={receipt.id} transaction={receipt} />;
+  } else
+    body = (
+      <PostedTransactionReceipt key={receipt.id} transaction={receipt}>
+        {children}
+      </PostedTransactionReceipt>
+    );
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
       {showRefreshAlert && <ReceiptRefreshAlert retry={onRetry} />}
@@ -350,19 +376,15 @@ function ReceiptView({
 
 function ValuationEditor({
   valuation,
-  disabled,
   saving,
   startSaving,
   onDirtyChange,
-  onDelete,
   onSaved,
 }: {
   valuation: ValuationReceipt;
-  disabled: boolean;
   saving: boolean;
   startSaving: TransitionStartFunction;
   onDirtyChange: (value: boolean) => void;
-  onDelete: () => void;
   onSaved: () => Promise<void>;
 }) {
   const initial = (valuation.amountMinor / 100).toFixed(2);
@@ -371,7 +393,7 @@ function ValuationEditor({
   const [error, setError] = useState<string>();
 
   function save() {
-    if (saving || disabled) return;
+    if (saving) return;
     setError(undefined);
     startSaving(async () => {
       let didCommit = committed;
@@ -402,7 +424,7 @@ function ValuationEditor({
           setAmount(value);
           onDirtyChange(value !== initial);
         }}
-        editable={!disabled && !saving && !committed}
+        editable={!saving && !committed}
         keyboardType="numbers-and-punctuation"
       />
       {error && (
@@ -413,14 +435,8 @@ function ValuationEditor({
       <FormButton
         label={committed ? 'Retry receipt' : 'Save Valuation'}
         loading={saving}
-        disabled={disabled || saving || (!committed && amount === initial)}
+        disabled={saving || (!committed && amount === initial)}
         onPress={save}
-      />
-      <FormButton
-        label="Delete Valuation"
-        variant="danger"
-        disabled={disabled || saving || committed}
-        onPress={onDelete}
       />
     </ScrollView>
   );
