@@ -11,6 +11,7 @@ import type { ManagedAccount } from '@/lib/accounts';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { hasChildren, type CategoryShare, type CurrencyTotals } from '@/lib/report-presentation';
 import { formatBalance } from '@/lib/transaction-format';
+import type { AgainstUsual } from '@/lib/usual-spending';
 import { pressableOpacity, theme } from '@/theme';
 import { dayParts, monthNames } from '@/lib/periods';
 import {
@@ -434,7 +435,7 @@ export function RangeSheet({
 }
 
 /** All choices stay in view, so one tap changes the choice. */
-export function SegmentedSwitch<T extends string>({
+export function SegmentedSwitch<T extends string | number>({
   options,
   selected,
   onSelect,
@@ -525,19 +526,30 @@ function SummaryLine({
   );
 }
 
-type Mark = 'up' | 'down' | null;
 /** A parent and its own Expenses can have the same id, so each level has its own map. */
-export type Marks = { parents: Map<number | null, Mark>; children: Map<number | null, Mark> };
+export type Marks = {
+  parents: Map<number | null, AgainstUsual>;
+  children: Map<number | null, AgainstUsual>;
+};
 const categoryName = (name: string | null) => name ?? 'Uncategorized';
 
-function MarkText({ mark }: { mark: Mark }) {
-  if (!mark) return null;
+const markStyle = { color: c.warning, fontSize: theme.type.caption };
+
+function AboveUsualArrow() {
   return (
-    <Text
-      accessibilityLabel={mark === 'up' ? 'above usual' : 'below usual'}
-      style={{ color: mark === 'up' ? c.warning : c.accent, fontSize: theme.type.caption }}
-    >
-      {mark === 'up' ? ' ▲' : ' ▼'}
+    <Text accessibilityLabel="above usual month" style={markStyle}>
+      {' ▲'}
+    </Text>
+  );
+}
+
+function AboveUsualLine({ mark, currency }: { mark: AgainstUsual; currency: string }) {
+  const above = formatBalance(mark.nowMinor - mark.usualMinor, currency);
+  return (
+    <Text style={markStyle}>
+      {mark.usualMinor <= 0
+        ? 'Usually nothing in a month'
+        : `${above} above your usual month of ${formatBalance(mark.usualMinor, currency)}`}
     </Text>
   );
 }
@@ -553,7 +565,7 @@ function ShareRow({
   row: CategoryShare;
   currency: string;
   top: number;
-  mark: Mark;
+  mark: AgainstUsual | null;
   toggle?: { open: boolean };
   small?: boolean;
 }) {
@@ -566,7 +578,7 @@ function ShareRow({
         <Text style={{ color: c.text, flex: 1, fontSize: small ? theme.type.detail : undefined }}>
           {name}
           {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
-          <MarkText mark={mark} />
+          {mark && <AboveUsualArrow />}
         </Text>
         <Text
           style={{
@@ -589,6 +601,7 @@ function ShareRow({
           }}
         />
       </View>
+      {mark && <AboveUsualLine mark={mark} currency={currency} />}
     </View>
   );
 }
@@ -792,8 +805,10 @@ export function TotalsView({
             onOpenTransactions={onOpenTransactions}
           />
         )}
-        {marks && marks.parents.size > 0 && (
-          <Note>▲ ▼ show a change of a fifth or more against your usual amount by this day.</Note>
+        {marks && marks.parents.size + marks.children.size > 0 && (
+          <Note>
+            ▲ shows a Category that is already a fifth or more above its usual full month.
+          </Note>
         )}
       </Card>
     </View>

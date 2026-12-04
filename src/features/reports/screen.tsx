@@ -12,7 +12,7 @@ import { QueryBoundary } from '@/components/query-error-boundary';
 import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
-import { changeMark, currencyTotals, scopeCurrencies } from '@/lib/report-presentation';
+import { currencyTotals, isAboveUsual, scopeCurrencies } from '@/lib/report-presentation';
 import { transactionsHref } from '@/lib/report-links';
 import {
   managedAccountsQuery,
@@ -31,7 +31,7 @@ import {
 } from './range.ts';
 import { saveFiscalStart } from './read-reports.ts';
 import { TrendCards } from './trends.tsx';
-import { moverRows } from '@/lib/usual-spending';
+import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
 import {
   LoadError,
   Note,
@@ -50,7 +50,10 @@ type TotalsRequest = { range: ReportRange; accountId: number | undefined; curren
 const requestKey = ({ range, accountId, currency }: TotalsRequest) =>
   `${range.start}-${range.end}-${accountId ?? 'all'}-${currency}`;
 
-/** ▲ and ▼ for each Category, when the range is the current month. Totals do not wait for them. */
+/**
+ * ▲ for each Category that is already above its usual full month, when the range is the
+ * current month. Totals do not wait for them.
+ */
 function useMarks(request: TotalsRequest, settings: RangeSettings, today: number): Marks | null {
   const current = matchingShortcut(request.range, today, settings) === 'month';
   const { data } = useQuery({
@@ -58,15 +61,14 @@ function useMarks(request: TotalsRequest, settings: RangeSettings, today: number
     enabled: current,
   });
   if (!current || !data) return null;
-  const movers = moverRows(data.rows, data.periods, today, request.currency, 'current');
-  if (movers.status !== 'ready') return null;
-  const level = (rows: { id: number | null; nowMinor: number; usualMinor: number }[]) =>
-    new Map(rows.map((row) => [row.id, changeMark(row.nowMinor, row.usualMinor)]));
-  const marks: Marks = {
-    parents: level(movers.rows),
-    children: level(movers.rows.flatMap((parent) => parent.children)),
+  const soFar = periodSoFar(data.rows, data.periods, today, request.currency);
+  if (soFar.status !== 'ready') return null;
+  const level = (rows: (AgainstUsual & { id: number | null })[]) =>
+    new Map(rows.filter(isAboveUsual).map((row) => [row.id, row]));
+  return {
+    parents: level(soFar.rows),
+    children: level(soFar.rows.flatMap((parent) => parent.children)),
   };
-  return marks;
 }
 
 function Totals({

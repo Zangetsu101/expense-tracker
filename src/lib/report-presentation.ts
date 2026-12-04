@@ -1,3 +1,4 @@
+import type { AgainstUsual } from './usual-spending.ts';
 import { byMainCurrency } from './currency.ts';
 import type { CategorySpending, MonthlySummary } from './reports';
 
@@ -11,7 +12,7 @@ export type CategoryShare = {
 export type CategoryNode = CategoryShare & { children: CategoryShare[] };
 export type CurrencyTotals = MonthlySummary & { netMinor: number; categories: CategoryNode[] };
 
-/** A change against usual of at least this part of usual gets a marker. */
+/** Spending above usual by at least this part of usual gets a marker. */
 export const markerChange = 0.2;
 
 /** The Currencies of the Accounts in scope, the main Currency first. */
@@ -84,10 +85,8 @@ export function hasChildren(node: { id: number | null; children: { id: number | 
   return node.children.length > 1 || node.children.some((child) => child.id !== node.id);
 }
 
-/** 'up' or 'down' when spending differs from usual by at least a fifth of usual. */
-export function changeMark(nowMinor: number, usualMinor: number): 'up' | 'down' | null {
-  if (usualMinor <= 0) return nowMinor > 0 ? 'up' : null;
-  const change = (nowMinor - usualMinor) / usualMinor;
-  if (change >= markerChange) return 'up';
-  return change <= -markerChange ? 'down' : null;
+/** True when spending is above usual by at least a fifth of usual. */
+export function isAboveUsual({ nowMinor, usualMinor }: AgainstUsual): boolean {
+  if (usualMinor <= 0) return nowMinor > 0;
+  return (nowMinor - usualMinor) / usualMinor >= markerChange;
 }

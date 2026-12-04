@@ -3,7 +3,7 @@ import { listManagedAccounts } from '@/lib/accounts';
 import { rangeReport, spendHistory } from '@/lib/reports';
 import { netWorthData, reportSettings } from './read-reports.ts';
 import type { ReportRange } from './range.ts';
-import type { PeriodKind } from '@/lib/usual-spending';
+import { historyPeriods, type PeriodKind } from '@/lib/usual-spending';
 
 const reportsKey = ['reports'] as const;
 
@@ -22,7 +22,7 @@ export function rangeReportQuery(range: ReportRange, accountId: number | undefin
   });
 }
 
-/** Daily spending for the current period and the 7 periods before it: enough for Pace and both Movers modes. */
+/** Daily spending for the current period and the periods before it that Pace and Movers use. */
 export function trendQuery(
   accountId: number | null,
   kind: PeriodKind,
@@ -31,7 +31,7 @@ export function trendQuery(
 ) {
   return queryOptions({
     queryKey: [...reportsKey, 'trend', accountId, kind, monthStart, today],
-    queryFn: () => spendHistory(accountId, kind, monthStart, today, 7),
+    queryFn: () => spendHistory(accountId, kind, monthStart, today, historyPeriods),
   });
 }
 
