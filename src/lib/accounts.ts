@@ -8,6 +8,7 @@ export type ManagedAccount = {
   currencyCode: string;
   openingBalanceMinor: number;
   isFavorite: number;
+  archived?: number;
   isInvestment?: number;
   card?: CreditCardSettings;
 };
@@ -33,9 +34,10 @@ export async function listManagedAccounts(): Promise<ManagedAccount[]> {
   const [cards, accounts] = await Promise.all([
     db.getAllAsync<CreditCardSettings>('SELECT * FROM credit_cards'),
     db.getAllAsync<ManagedAccount>(
-      `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, ${isFavoriteSql('a')} AS isFavorite,
-      EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
-      FROM accounts a ORDER BY isFavorite DESC, a.name COLLATE NOCASE, a.id`,
+      `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
+        ${isFavoriteSql('a')} AS isFavorite,
+        EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
+      FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
     ),
   ]);
   return accounts.map((account) => ({
@@ -99,7 +101,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         throw new Error('Change the cards that pay from this Account before converting it.');
       if (input.isCreditCard && input.parentAccountId != null) {
         const parent = await tx.getFirstAsync<{ currencyCode: string }>(
-          'SELECT currencyCode FROM accounts WHERE id = ? AND id NOT IN (SELECT accountId FROM credit_cards) AND id NOT IN (SELECT accountId FROM investments)',
+          'SELECT currencyCode FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM credit_cards) AND id NOT IN (SELECT accountId FROM investments)',
           [input.parentAccountId],
         );
         if (!parent || input.parentAccountId === id)
@@ -135,6 +137,64 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
     else await tx.runAsync('DELETE FROM credit_cards WHERE accountId = ?', [accountId]);
     if (input.isInvestment)
       await tx.runAsync('INSERT OR IGNORE INTO investments (accountId) VALUES (?)', [accountId]);
+  });
+  notifyDataChanged();
+}
+
+export async function archiveAccount(id: number): Promise<void> {
+  const db = await database();
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const account = await tx.getFirstAsync<{ id: number; isFavorite: number }>(
+      `SELECT a.id, ${isFavoriteSql('a')} AS isFavorite FROM accounts a WHERE a.id = ?`,
+      [id],
+    );
+    if (!account) throw new Error('Account not found.');
+    await tx.runAsync('UPDATE accounts SET archived = 1 WHERE id = ?', [id]);
+    await tx.runAsync('UPDATE credit_cards SET parentAccountId = NULL WHERE parentAccountId = ?', [
+      id,
+    ]);
+    if (account.isFavorite) {
+      const replacement = await tx.getFirstAsync<{ id: number }>(
+        `SELECT a.id FROM accounts a
+        WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
+        ORDER BY a.name COLLATE NOCASE, a.id LIMIT 1`,
+        [],
+      );
+      if (replacement) {
+        await tx.runAsync(
+          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
+          [replacement.id],
+        );
+      } else {
+        await tx.runAsync("DELETE FROM app_settings WHERE key = 'favoriteAccountId'", []);
+      }
+    }
+  });
+  notifyDataChanged();
+}
+
+export async function restoreAccount(id: number): Promise<void> {
+  const db = await database();
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const account = await tx.getFirstAsync<{ id: number; isInvestment: number }>(
+      `SELECT a.id, EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
+      FROM accounts a WHERE a.id = ?`,
+      [id],
+    );
+    if (!account) throw new Error('Account not found.');
+    await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
+    if (!account.isInvestment) {
+      const hasFavorite = await tx.getFirstAsync<{ value: string }>(
+        "SELECT value FROM app_settings WHERE key = 'favoriteAccountId'",
+        [],
+      );
+      if (!hasFavorite) {
+        await tx.runAsync(
+          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
+          [id],
+        );
+      }
+    }
   });
   notifyDataChanged();
 }

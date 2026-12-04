@@ -14,7 +14,8 @@ function displayRateSettingQuery() {
   return queryOptions({
     queryKey: ['settings', 'displayRate'],
     queryFn: async () => {
-      const [accounts, rate] = await Promise.all([listManagedAccounts(), getDisplayRate()]);
+      const [allAccounts, rate] = await Promise.all([listManagedAccounts(), getDisplayRate()]);
+      const accounts = allAccounts.filter((account) => !account.archived);
       const mainCurrency = mainCurrencyOf(accounts);
       const currencies = [...new Set(accounts.map((account) => account.currencyCode))].sort(
         byMainCurrency(mainCurrency),

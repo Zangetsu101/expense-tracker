@@ -102,7 +102,10 @@ export const backupV2Tables = {
 } as const;
 const { accounts, transactions, legs, ...otherV2Tables } = backupV2Tables;
 export const backupV3Tables = {
-  accounts,
+  accounts: {
+    ...accounts,
+    optional: { archived: bool },
+  },
   investments: {
     table: 'investments',
     uniqueKey: ['accountId'],
@@ -139,8 +142,9 @@ export const backupV3Tables = {
   },
 } as const;
 
-export type BackupV3 = Omit<BackupV2, 'schemaVersion'> & {
+export type BackupV3 = Omit<BackupV2, 'schemaVersion' | 'accounts'> & {
   schemaVersion: 3;
+  accounts: (BackupV2['accounts'][number] & { archived?: boolean })[];
   investments: { accountId: number }[];
   investmentDividends: { transactionId: number; investmentAccountId: number }[];
 };
@@ -199,19 +203,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function checkTable(
   name: string,
   rows: unknown,
-  table: { uniqueKey: readonly string[]; fields: Record<string, Check> },
+  table: {
+    uniqueKey: readonly string[];
+    fields: Record<string, Check>;
+    optional?: Record<string, Check>;
+  },
 ) {
   if (!Array.isArray(rows)) throw new Error(`Invalid backup ${name}`);
-  const { uniqueKey, fields } = table;
+  const { uniqueKey, fields, optional = {} } = table;
   const checks: Record<string, Check> = fields;
   const keys = new Set<string>();
   rows.forEach((row: unknown, index) => {
     const where = `backup ${name} row ${index + 1}`;
     if (!isRecord(row)) throw new Error(`Invalid ${where}`);
     for (const field of Object.keys(row))
-      if (!(field in checks)) throw new Error(`Invalid ${where}: ${field}`);
+      if (!(field in checks) && !(field in optional)) throw new Error(`Invalid ${where}: ${field}`);
     for (const [field, check] of Object.entries(checks))
       if (!(field in row) || !check(row[field])) throw new Error(`Invalid ${where}: ${field}`);
+    for (const [field, check] of Object.entries(optional))
+      if (field in row && !check(row[field])) throw new Error(`Invalid ${where}: ${field}`);
     if (!uniqueKey.length) return;
     const id = uniqueKey.map((field) => row[field]).join(':');
     if (keys.has(id)) throw new Error(`Duplicate ${where}`);

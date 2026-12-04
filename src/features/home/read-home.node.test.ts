@@ -405,3 +405,16 @@ test('owed amounts decrease only for the matched person and stop at zero', async
     undefined,
   );
 });
+
+test('homeDeckData omits archived Accounts and their Currencies', async () => {
+  sqlite.exec(`DELETE FROM credit_cards; DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM accounts;
+    INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor, archived) VALUES
+      (1, 'Cash', 'BDT', 5000, 0),
+      (2, 'Old EUR', 'EUR', 9000, 1);`);
+  const deck = await homeDeckData(day(2025, 1, 20));
+  assert.deepEqual(
+    deck.accounts.map((account) => account.name),
+    ['Cash'],
+  );
+  assert.deepEqual(deck.allCurrencies, ['BDT']);
+});

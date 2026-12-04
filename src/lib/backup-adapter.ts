@@ -16,15 +16,18 @@ function selectBackupRows({
   table,
   uniqueKey,
   fields,
+  optional,
 }: {
   table: string;
   uniqueKey: readonly string[];
   fields: object;
+  optional?: object;
 }) {
   // A Leg has no unique key, so the Legs of a Transaction come in the order that the app
   // reads them in (ADR 0014).
   const order = table === 'legs' ? `transactionId, ${legOrder}` : uniqueKey.join(', ');
-  return `SELECT ${Object.keys(fields).join(', ')} FROM ${table} ORDER BY ${order}`;
+  const columns = [...Object.keys(fields), ...(optional ? Object.keys(optional) : [])];
+  return `SELECT ${columns.join(', ')} FROM ${table} ORDER BY ${order}`;
 }
 
 export const backupStore: BackupStore = {
@@ -32,8 +35,10 @@ export const backupStore: BackupStore = {
     const db = await database();
     let snapshot!: BackupV2 | BackupV3;
     await db.withExclusiveTransactionAsync(async (tx) => {
-      const hasInvestments = !!(await tx.getFirstAsync('SELECT 1 FROM investments LIMIT 1'));
-      const backupTables = hasInvestments ? backupV3Tables : backupV2Tables;
+      const hasV3 =
+        !!(await tx.getFirstAsync('SELECT 1 FROM investments LIMIT 1')) ||
+        !!(await tx.getFirstAsync('SELECT 1 FROM accounts WHERE archived = 1 LIMIT 1'));
+      const backupTables = hasV3 ? backupV3Tables : backupV2Tables;
       const { favorite, displayRate, tables } = await readAll({
         favorite: tx.getFirstAsync<{ id: number | null }>(`SELECT ${favoriteAccountIdSql} AS id`),
         displayRate: tx.getFirstAsync<{ value: string }>(
@@ -49,18 +54,26 @@ export const backupStore: BackupStore = {
         ),
       });
       const rows = tables as Omit<BackupV3, 'schemaVersion' | 'settings'>;
-      snapshot = {
-        schemaVersion: hasInvestments ? 3 : 2,
-        ...rows,
-        transactions: rows.transactions.map((row) => ({
-          ...row,
-          excludeFromReport: Boolean(row.excludeFromReport),
-        })),
-        settings: {
-          favoriteAccountId: favorite?.id ?? null,
-          displayRate: displayRate ? JSON.parse(displayRate.value) : null,
-        },
+      const accountRows = rows.accounts.map(({ archived, ...rest }) =>
+        archived ? { ...rest, archived: true } : rest,
+      );
+      const transactions = rows.transactions.map((row) => ({
+        ...row,
+        excludeFromReport: Boolean(row.excludeFromReport),
+      }));
+      const settings = {
+        favoriteAccountId: favorite?.id ?? null,
+        displayRate: displayRate ? JSON.parse(displayRate.value) : null,
       };
+      snapshot = hasV3
+        ? { schemaVersion: 3, ...rows, accounts: accountRows, transactions, settings }
+        : {
+            schemaVersion: 2,
+            ...(rows as unknown as Omit<BackupV2, 'schemaVersion' | 'settings'>),
+            accounts: accountRows,
+            transactions,
+            settings,
+          };
     });
     return snapshot;
   },

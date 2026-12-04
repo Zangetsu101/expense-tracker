@@ -24,7 +24,7 @@ import { checkLedger, type Connection } from './backup-restore.ts';
 //   BORROWED  Account > 0: BORROW   Account < 0: REPAY               no Account: WRITE_OFF_BORROWED
 
 /** PRAGMA user_version of a database with this schema. Version 0 is a new database. */
-export const LEGS_SCHEMA_VERSION = 2;
+export const LEGS_SCHEMA_VERSION = 3;
 
 const transactionTable = (table = 'transactions') => `CREATE TABLE IF NOT EXISTS ${table} (
   id INTEGER PRIMARY KEY,
@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   currencyCode TEXT NOT NULL,
-  openingBalanceMinor INTEGER NOT NULL DEFAULT 0
+  openingBalanceMinor INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS credit_cards (
@@ -265,6 +266,10 @@ END;
 CREATE TRIGGER IF NOT EXISTS clear_investment_favorite AFTER INSERT ON investments BEGIN
   DELETE FROM app_settings WHERE key = 'favoriteAccountId' AND CAST(value AS INTEGER) = NEW.accountId;
 END;
+CREATE TRIGGER IF NOT EXISTS clear_archived_favorite AFTER UPDATE OF archived ON accounts
+  WHEN NEW.archived = 1 BEGIN
+  DELETE FROM app_settings WHERE key = 'favoriteAccountId' AND CAST(value AS INTEGER) = NEW.id;
+END;
 CREATE TRIGGER IF NOT EXISTS dividend_fits BEFORE INSERT ON investment_dividends
   WHEN NOT EXISTS (SELECT 1 FROM investments WHERE accountId = NEW.investmentAccountId)
     OR NOT EXISTS (
@@ -319,8 +324,14 @@ async function migrateInvestments(db: MainConnection) {
       ${transactionTable('new_transactions')}
       INSERT INTO new_transactions SELECT * FROM transactions;
       DROP TABLE transactions;
-      ALTER TABLE new_transactions RENAME TO transactions;
-      ${legsSchema}
+      ALTER TABLE new_transactions RENAME TO transactions;`);
+    const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
+    if (!columns.some((column) => column.name === 'archived')) {
+      await db.execAsync(
+        'ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
+      );
+    }
+    await db.execAsync(`${legsSchema}
       PRAGMA user_version = ${LEGS_SCHEMA_VERSION};`);
     await checkLedger(db);
     await db.execAsync('COMMIT');
@@ -332,18 +343,42 @@ async function migrateInvestments(db: MainConnection) {
   }
 }
 
+async function migrateArchivedAccounts(db: MainConnection) {
+  if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
+  await db.execAsync('BEGIN EXCLUSIVE');
+  try {
+    if (!columns.some((column) => column.name === 'archived')) {
+      await db.execAsync(
+        'ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
+      );
+    }
+    await db.execAsync(legsSchema);
+    await db.execAsync(`PRAGMA user_version = ${LEGS_SCHEMA_VERSION}`);
+    await db.execAsync('COMMIT');
+  } catch (error) {
+    if (db.isInTransactionSync()) await db.execAsync('ROLLBACK');
+    throw error;
+  }
+}
+
 /**
  * Prepares the main connection. A new install gets the legs schema. Every start runs the
  * schema again, so that a changed trigger or view reaches the database.
  */
 export async function openLedger(db: MainConnection) {
   await db.execAsync('PRAGMA foreign_keys = ON');
-  const version = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  if (version!.user_version === 1) {
+  let version = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'))!
+    .user_version;
+  if (version === 1) {
     await migrateInvestments(db);
     return;
   }
-  if (version!.user_version === 0) {
+  if (version === 2) {
+    await migrateArchivedAccounts(db);
+    return;
+  }
+  if (version === 0) {
     await db.execAsync('BEGIN EXCLUSIVE');
     try {
       await db.execAsync(legsSchema);

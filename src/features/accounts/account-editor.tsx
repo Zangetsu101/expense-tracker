@@ -9,8 +9,12 @@ import { AddAccountSheet, type AccountForm } from './view';
 
 const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0' };
 
-export function useAccountSheet(accounts: ManagedAccount[]) {
+export function useAccountSheet(
+  accounts: ManagedAccount[],
+  options?: { onArchive?: (account: ManagedAccount) => void },
+) {
   const [form, setForm] = useState(emptyForm);
+  const [editing, setEditing] = useState<ManagedAccount | null>(null);
   const [sheet, setSheet] = useState(false);
   const [pending, startSave] = useTransition();
   const [formError, setFormError] = useState<string>();
@@ -29,6 +33,7 @@ export function useAccountSheet(accounts: ManagedAccount[]) {
         if (form.id) await updateAccount(form.id, input);
         else await createAccount(input);
         setForm(emptyForm);
+        setEditing(null);
         setSheet(false);
       } catch (error) {
         setFormError(String(error));
@@ -36,6 +41,7 @@ export function useAccountSheet(accounts: ManagedAccount[]) {
     });
   }
   function edit(account: ManagedAccount) {
+    setEditing(account);
     setForm({
       id: account.id,
       name: account.name,
@@ -53,10 +59,19 @@ export function useAccountSheet(accounts: ManagedAccount[]) {
     setSheet(true);
   }
   function add() {
+    setEditing(null);
     setForm(emptyForm);
     setFormError(undefined);
     setSheet(true);
   }
+  const onArchive =
+    editing && !editing.archived && options?.onArchive
+      ? () => {
+          const target = editing;
+          setSheet(false);
+          options.onArchive?.(target);
+        }
+      : undefined;
   return {
     pending,
     edit,
@@ -69,6 +84,7 @@ export function useAccountSheet(accounts: ManagedAccount[]) {
         pending={pending}
         error={formError}
         onSave={save}
+        onArchive={onArchive}
         onClose={() => setSheet(false)}
       />
     ),

@@ -7,15 +7,16 @@ import { accountBalances } from '@/lib/reports';
 
 async function readAccountsOverview(today: number) {
   const accountsRead = listManagedAccounts().then(async (accounts) => {
-    const [investments, rate] = accounts.some((account) => account.isInvestment)
-      ? await Promise.all([investmentBalances(today), getDisplayRate()])
-      : ([[], null] as const);
-    return { accounts, investments, rate };
+    const investments = accounts.some((account) => account.isInvestment)
+      ? await investmentBalances(today)
+      : [];
+    return { accounts, investments };
   });
-  const [{ accounts, investments, rate }, totals, bills] = await Promise.all([
+  const [{ accounts, investments }, totals, bills, rate] = await Promise.all([
     accountsRead,
     accountBalances(today),
     creditCardBills(today),
+    getDisplayRate(),
   ]);
   const balances = new Map(totals.map((row) => [row.id, row.balanceMinor]));
   if (accounts.some((account) => !balances.has(account.id)))

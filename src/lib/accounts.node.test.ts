@@ -53,9 +53,11 @@ registerHooks({
   },
 });
 const {
+  archiveAccount,
   createAccount,
   listManagedAccounts,
   parseOpeningBalance,
+  restoreAccount,
   setFavoriteAccount,
   updateAccount,
 } = await import('./accounts.ts');
@@ -197,4 +199,59 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     openingBalance: '25',
   });
   assert.equal((await listManagedAccounts()).find((a) => a.id === card.id).card, undefined);
+});
+
+test('archiving hides an Account, reassigns Favorite, clears Card parent, and restores cleanly', async () => {
+  await createAccount({ name: 'Archive Parent', currencyCode: 'BDT', openingBalance: '50' });
+  await createAccount({ name: 'Archive Fallback', currencyCode: 'BDT', openingBalance: '10' });
+  const all = await listManagedAccounts();
+  const parent = all.find((a) => a.name === 'Archive Parent');
+  const fallback = all.find((a) => a.name === 'Archive Fallback');
+  await createAccount({
+    name: 'Archive Card',
+    currencyCode: 'BDT',
+    openingBalance: '-20',
+    isCreditCard: true,
+    parentAccountId: parent.id,
+  });
+  const card = (await listManagedAccounts()).find((a) => a.name === 'Archive Card');
+  await setFavoriteAccount(parent.id);
+
+  await archiveAccount(parent.id);
+  const afterArchive = await listManagedAccounts();
+  assert.equal(afterArchive.find((a) => a.id === parent.id).archived, 1);
+  assert.equal(afterArchive.find((a) => a.id === parent.id).isFavorite, 0);
+  assert.equal(
+    afterArchive.some((a) => a.isFavorite === 1 && a.archived === 0),
+    true,
+    'favorite moves to another active Account',
+  );
+  assert.equal(afterArchive.find((a) => a.id === card.id).card.parentAccountId, null);
+
+  await assert.rejects(
+    createAccount({
+      name: 'Card With Archived Parent',
+      currencyCode: 'BDT',
+      openingBalance: '0',
+      isCreditCard: true,
+      parentAccountId: parent.id,
+    }),
+    /liquid Account/,
+  );
+
+  await restoreAccount(parent.id);
+  const afterRestore = await listManagedAccounts();
+  assert.equal(afterRestore.find((a) => a.id === parent.id).archived, 0);
+
+  // Archiving every active Account clears favorite; restoring one makes it favorite again.
+  for (const account of afterRestore.filter((a) => !a.archived)) await archiveAccount(account.id);
+  assert.equal(
+    (await listManagedAccounts()).some((a) => a.isFavorite === 1),
+    false,
+  );
+  await restoreAccount(fallback.id);
+  assert.equal((await listManagedAccounts()).find((a) => a.id === fallback.id).isFavorite, 1);
+
+  await assert.rejects(archiveAccount(999999), /Account not found/);
+  await assert.rejects(restoreAccount(999999), /Account not found/);
 });

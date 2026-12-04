@@ -106,19 +106,30 @@ export async function restoreLegsRows(tx: Writer, data: BackupV2 | BackupV3) {
   const rows =
     data.schemaVersion === 3 ? data : { ...data, investments: [], investmentDividends: [] };
   for (const name of Object.keys(backupV3Tables) as (keyof typeof backupV3Tables)[]) {
-    const { table, fields } = backupV3Tables[name];
-    await insertRows(tx, table, Object.keys(fields), rows[name]);
+    const tableDef = backupV3Tables[name];
+    const columns =
+      name === 'accounts'
+        ? [...Object.keys(tableDef.fields), 'archived']
+        : Object.keys(tableDef.fields);
+    const tableRows =
+      name === 'accounts'
+        ? rows.accounts.map((account) => ({
+            ...account,
+            archived: 'archived' in account ? Boolean(account.archived) : false,
+          }))
+        : rows[name];
+    await insertRows(tx, tableDef.table, columns, tableRows);
   }
   const { favoriteAccountId, displayRate } = data.settings;
   await tx.execAsync("DELETE FROM app_settings WHERE key IN ('favoriteAccountId', 'displayRate')");
   if (favoriteAccountId !== null) {
     const favorite = await tx.runAsync(
-      "INSERT INTO app_settings (key, value) SELECT 'favoriteAccountId', json(id) FROM accounts WHERE id = ? AND id NOT IN (SELECT accountId FROM investments)",
+      "INSERT INTO app_settings (key, value) SELECT 'favoriteAccountId', json(id) FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)",
       [favoriteAccountId],
     );
     if (favorite.changes !== 1)
       throw new Error(
-        `The favorite Account ${favoriteAccountId} must exist and cannot be an Investment.`,
+        `The favorite Account ${favoriteAccountId} must exist, be active, and cannot be an Investment.`,
       );
   }
   if (displayRate)

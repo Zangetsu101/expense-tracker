@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Stack, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
@@ -168,32 +169,63 @@ export default function LendingScreen() {
   );
 }
 
+function LendingSectionFrame({ count, children }: { count?: number; children: ReactNode }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+          paddingHorizontal: 4,
+        }}
+      >
+        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>Lending</Text>
+        {count !== undefined && (
+          <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>
+            {countLabel(count, 'person', 'people')}
+          </Text>
+        )}
+      </View>
+      <View
+        style={{
+          backgroundColor: colors.surface,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: colors.line,
+          padding: 14,
+          gap: 10,
+        }}
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
 function CardContent() {
   const { data: people, error, isFetching, refetch } = useSuspenseQuery(lendingOverviewQuery());
   return (
-    <View style={panel}>
+    <LendingSectionFrame count={people.length}>
       {!!error && !isFetching && (
         <LendingAlert refresh message="Could not refresh lending" retry={() => void refetch()} />
       )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Lending"
-        style={{ gap: 12 }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
         onPress={() => router.push('/accounts/lending')}
       >
-        <View style={spacedRow}>
-          <Muted>Lending</Muted>
-          <Muted>
-            {people.length ? `${countLabel(people.length, 'person', 'people')} ›` : '›'}
-          </Muted>
+        <View style={{ flex: 1 }}>
+          {people.every((person) => !person.totals.length) ? (
+            <Text style={{ color: colors.muted }}>Nothing lent or borrowed yet</Text>
+          ) : (
+            <OpenTotals compact totals={people.flatMap((person) => person.totals)} />
+          )}
         </View>
-        {people.every((person) => !person.totals.length) ? (
-          <Text style={{ color: colors.text }}>Nothing lent or borrowed yet</Text>
-        ) : (
-          <OpenTotals compact totals={people.flatMap((person) => person.totals)} />
-        )}
+        <Text style={{ color: colors.muted, fontSize: 18 }}>›</Text>
       </Pressable>
-    </View>
+    </LendingSectionFrame>
   );
 }
 
@@ -201,18 +233,21 @@ export function LendingCard() {
   return (
     <QueryBoundary
       pending={
-        <View style={panel} accessibilityRole="progressbar" accessibilityLabel="Loading lending">
-          <Skeleton width="30%" />
-          <View style={spacedRow}>
+        <LendingSectionFrame>
+          <View
+            style={spacedRow}
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading lending"
+          >
             <Skeleton width="40%" height={22} />
             <Skeleton width="30%" height={22} />
           </View>
-        </View>
+        </LendingSectionFrame>
       }
       error={(retry) => (
-        <View style={panel}>
+        <LendingSectionFrame>
           <LendingAlert refresh message="Could not load lending" retry={retry} />
-        </View>
+        </LendingSectionFrame>
       )}
     >
       <CardContent />
