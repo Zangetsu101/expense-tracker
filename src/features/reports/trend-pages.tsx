@@ -19,8 +19,7 @@ import { parseKind, transactionsHref, type TrendParams } from '@/lib/report-link
 import { netWorth, type NetWorth, type NetWorthSeries, type NetWorthSpan } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames } from '@/lib/periods';
-import { rangeTitle } from './range.ts';
-import { aboveText, signed } from './trends.tsx';
+import { aboveText, periodName, signed } from './trends.tsx';
 import {
   moverRows,
   needsText,
@@ -161,7 +160,7 @@ function PaceContent() {
   );
   const pace = paceResult(data.rows, data.periods, today, scope.currency);
   const period = data.periods[0];
-  const label = `${scope.label} · ${scope.kind === 'week' ? 'this week' : rangeTitle(period, today, { monthStart: scope.monthStart, fiscalStart: 0 }).name} so far`;
+  const label = `${scope.label} · ${scope.kind === 'week' ? 'this week' : periodName(period, today, scope.monthStart)} so far`;
   const money = (minor: number) => formatBalance(minor, scope.currency);
   if (pace.status === 'notEnough')
     return (
@@ -319,26 +318,24 @@ function MoverValue({
 function MoversContent() {
   const today = useToday();
   const scope = useTrendScope();
-  const [period, setPeriod] = useState<'last' | 'before'>('last');
+  const [periodsAgo, setPeriodsAgo] = useState<1 | 2>(1);
   const { data } = useSuspenseQuery(
     trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
   );
-  const settings = { monthStart: scope.monthStart, fiscalStart: 0 };
   const names =
     scope.kind === 'week'
       ? ['Last week', '2 weeks ago']
-      : [1, 2].map((index) => rangeTitle(data.periods[index], today, settings).name);
-  const back = period === 'last' ? 1 : 2;
-  const movers = moverRows(data.rows, data.periods, scope.currency, back);
-  const target = data.periods[back];
+      : [1, 2].map((index) => periodName(data.periods[index], today, scope.monthStart));
+  const movers = moverRows(data.rows, data.periods, scope.currency, periodsAgo);
+  const target = data.periods[periodsAgo];
   const switcher = (
     <SegmentedSwitch
       options={[
-        { value: 'last' as const, text: names[0], label: names[0] },
-        { value: 'before' as const, text: names[1], label: names[1] },
+        { value: 1 as const, text: names[0], label: names[0] },
+        { value: 2 as const, text: names[1], label: names[1] },
       ]}
-      selected={period}
-      onSelect={setPeriod}
+      selected={periodsAgo}
+      onSelect={setPeriodsAgo}
       fontSize={theme.type.detail}
     />
   );

@@ -1,3 +1,4 @@
+import type { AgainstUsual } from './usual-spending.ts';
 import { byMainCurrency } from './currency.ts';
 import type { CategorySpending, MonthlySummary } from './reports';
 
@@ -85,7 +86,7 @@ export function hasChildren(node: { id: number | null; children: { id: number | 
 }
 
 /** True when spending is above usual by at least a fifth of usual. */
-export function isAboveUsual(nowMinor: number, usualMinor: number): boolean {
+export function isAboveUsual({ nowMinor, usualMinor }: AgainstUsual): boolean {
   if (usualMinor <= 0) return nowMinor > 0;
   return (nowMinor - usualMinor) / usualMinor >= markerChange;
 }

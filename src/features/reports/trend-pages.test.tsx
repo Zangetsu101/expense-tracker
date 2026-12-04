@@ -76,12 +76,16 @@ const spend = (date: number, amountMinor: number, category: Partial<Spend> = {})
   ...category,
 });
 const coffee = { categoryId: 12, categoryName: 'Coffee' };
-/** 10.00 of Groceries and 2.00 of Coffee on the 2nd of each of 3 months, then more this month. */
+/** 10.00 of Groceries and 2.00 of Coffee on the 2nd of each month. */
+const usualMonths = (months: [number, number][]) =>
+  months.flatMap(([y, m]) => [spend(day(y, m, 2), 1000), spend(day(y, m, 2), 200, coffee)]);
+/** Usual spending in 3 months, then more this month. */
 const history = [
-  ...[12, 1, 2].flatMap((m) => {
-    const y = m === 12 ? 2025 : 2026;
-    return [spend(day(y, m, 2), 1000), spend(day(y, m, 2), 200, coffee)];
-  }),
+  ...usualMonths([
+    [2025, 12],
+    [2026, 1],
+    [2026, 2],
+  ]),
   spend(day(2026, 3, 2), 2500),
   spend(day(2026, 3, 3), 100, coffee),
 ];
@@ -165,12 +169,14 @@ test('Pace for a week compares the weeks that start on Saturday', async () => {
   expect(spendDays).toHaveBeenCalledWith(null, day(2026, 1, 17), day(2026, 3, 21));
 });
 
-/** 10.00 of Groceries and 2.00 of Coffee from October to January, more in February, and an early Expense this month. */
+/** Usual spending from October to January, more in February, and a large Expense this month. */
 const moverHistory = [
-  ...[10, 11, 12, 1].flatMap((m) => {
-    const y = m === 1 ? 2026 : 2025;
-    return [spend(day(y, m, 2), 1000), spend(day(y, m, 2), 200, coffee)];
-  }),
+  ...usualMonths([
+    [2025, 10],
+    [2025, 11],
+    [2025, 12],
+    [2026, 1],
+  ]),
   spend(day(2026, 2, 2), 2500),
   spend(day(2026, 2, 3), 100, coffee),
   spend(day(2026, 3, 2), 9000),

@@ -84,9 +84,9 @@ test('a Currency with no activity has zero totals', () => {
 });
 
 test('a marker shows spending of at least a fifth above usual', () => {
-  assert.equal(isAboveUsual(120, 100), true);
-  assert.equal(isAboveUsual(119, 100), false);
-  assert.equal(isAboveUsual(50, 100), false);
-  assert.equal(isAboveUsual(5, 0), true);
-  assert.equal(isAboveUsual(0, 0), false);
+  assert.equal(isAboveUsual({ nowMinor: 120, usualMinor: 100 }), true);
+  assert.equal(isAboveUsual({ nowMinor: 119, usualMinor: 100 }), false);
+  assert.equal(isAboveUsual({ nowMinor: 50, usualMinor: 100 }), false);
+  assert.equal(isAboveUsual({ nowMinor: 5, usualMinor: 0 }), true);
+  assert.equal(isAboveUsual({ nowMinor: 0, usualMinor: 0 }), false);
 });

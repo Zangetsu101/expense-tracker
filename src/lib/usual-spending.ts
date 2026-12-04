@@ -5,6 +5,11 @@ export type PeriodKind = 'week' | 'month';
 
 /** Usual is the median of this number of periods. */
 export const usualPeriods = 6;
+/**
+ * The number of periods before the current one that the reports read. Movers compares the
+ * period before last with the usual periods before it.
+ */
+export const historyPeriods = 2 + usualPeriods;
 /** Usual needs this number of full periods with Expenses. */
 export const minimumPeriods = 3;
 
@@ -133,18 +138,18 @@ export function paceResult(
   };
 }
 
-export type MoverRow = {
+/** The spending in a period and the usual spending that it is compared with. */
+export type AgainstUsual = { nowMinor: number; usualMinor: number };
+export type MoverRow = AgainstUsual & {
   id: number | null;
   name: string | null;
-  nowMinor: number;
-  usualMinor: number;
   children: Omit<MoverRow, 'children'>[];
 };
-export type MoversResult =
+export type UsualComparison =
   | { status: 'notEnough'; needed: number }
   | { status: 'ready'; rows: MoverRow[]; totalNowMinor: number; totalUsualMinor: number };
 
-type Compared = { nowMinor: number; usualMinor: number; name: string | null };
+type Compared = AgainstUsual & { name: string | null };
 /** The largest increase first. */
 const byChange = (a: Compared, b: Compared) =>
   b.nowMinor - b.usualMinor - (a.nowMinor - a.usualMinor) ||
@@ -170,7 +175,13 @@ function compare(
 }
 
 /** Each parent Category with its spending in `target` against the usual full period before it. */
-function againstUsual(rows: SpendRow[], target: DayRange, past: DayRange[]): MoversResult {
+function againstUsual(
+  allRows: SpendRow[],
+  currencyCode: string,
+  target: DayRange,
+  past: DayRange[],
+): UsualComparison {
+  const rows = allRows.filter((row) => row.currencyCode === currencyCode);
   const { periods: used, needed } = baseline(rows, past);
   if (needed > 0) return { status: 'notEnough', needed };
   const tops = compare(rows, (row) => String(row.topId ?? row.categoryId), target, used);
@@ -205,30 +216,25 @@ function againstUsual(rows: SpendRow[], target: DayRange, past: DayRange[]): Mov
 }
 
 /**
- * Compares the full period `back` periods before the current one with the 6 full periods
- * before it. `periods` is the output of periodsBack, so it needs `back + 7` entries.
+ * Compares the full period `periodsAgo` periods before the current one with the usual full
+ * periods before it. `periods` is the output of periodsBack with `historyPeriods`.
  */
 export function moverRows(
   allRows: SpendRow[],
   periods: DayRange[],
   currencyCode: string,
-  back: 1 | 2,
-): MoversResult {
-  const rows = allRows.filter((row) => row.currencyCode === currencyCode);
-  return againstUsual(rows, periods[back], periods.slice(back + 1));
+  periodsAgo: 1 | 2,
+): UsualComparison {
+  return againstUsual(allRows, currencyCode, periods[periodsAgo], periods.slice(periodsAgo + 1));
 }
 
-/**
- * Compares the current period up to today with the usual full period. An Expense that
- * comes earlier than usual is then not above usual.
- */
-export function monthSoFar(
+/** Compares the current period up to today with the usual full period. */
+export function periodSoFar(
   allRows: SpendRow[],
   periods: DayRange[],
   today: number,
   currencyCode: string,
-): MoversResult {
-  const rows = allRows.filter((row) => row.currencyCode === currencyCode);
+): UsualComparison {
   const [current, ...past] = periods;
-  return againstUsual(rows, { start: current.start, end: today + 1 }, past);
+  return againstUsual(allRows, currencyCode, { start: current.start, end: today + 1 }, past);
 }

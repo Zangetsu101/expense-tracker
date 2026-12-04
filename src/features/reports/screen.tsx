@@ -31,7 +31,7 @@ import {
 } from './range.ts';
 import { saveFiscalStart } from './read-reports.ts';
 import { TrendCards } from './trends.tsx';
-import { monthSoFar } from '@/lib/usual-spending';
+import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
 import {
   LoadError,
   Note,
@@ -61,14 +61,10 @@ function useMarks(request: TotalsRequest, settings: RangeSettings, today: number
     enabled: current,
   });
   if (!current || !data) return null;
-  const soFar = monthSoFar(data.rows, data.periods, today, request.currency);
+  const soFar = periodSoFar(data.rows, data.periods, today, request.currency);
   if (soFar.status !== 'ready') return null;
-  const level = (rows: { id: number | null; nowMinor: number; usualMinor: number }[]) =>
-    new Map(
-      rows
-        .filter((row) => isAboveUsual(row.nowMinor, row.usualMinor))
-        .map((row) => [row.id, { nowMinor: row.nowMinor, usualMinor: row.usualMinor }]),
-    );
+  const level = (rows: (AgainstUsual & { id: number | null })[]) =>
+    new Map(rows.filter(isAboveUsual).map((row) => [row.id, row]));
   return {
     parents: level(soFar.rows),
     children: level(soFar.rows.flatMap((parent) => parent.children)),

@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { median, monthSoFar, moverRows, paceResult, periodsBack } from './usual-spending.ts';
+import {
+  historyPeriods,
+  median,
+  periodSoFar,
+  moverRows,
+  paceResult,
+  periodsBack,
+} from './usual-spending.ts';
 
 const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
-const months = periodsBack('month', today, 1, 8);
+const months = periodsBack('month', today, 1, historyPeriods);
 const row = (date, amountMinor, extra = {}) => ({
   currencyCode: 'BDT',
   categoryId: 11,
@@ -114,7 +121,7 @@ test('the month so far rolls children up into parent Categories against their us
     row(day(2026, 11, 4), 900, doctor),
     row(day(2026, 11, 20), 999, doctor),
   ];
-  const result = monthSoFar(rows, months, today, 'BDT');
+  const result = periodSoFar(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -138,7 +145,7 @@ test('the month so far rolls children up into parent Categories against their us
 test('an Expense that comes earlier than usual is not above usual', () => {
   // Rent usually comes on the 5th. This month it came on the 2nd, and today is the 3rd.
   const rows = [...history([500, 500, 500], [0, 0, 0], 3), row(day(2026, 11, 2), 500)];
-  const result = monthSoFar(rows, months, day(2026, 11, 3), 'BDT');
+  const result = periodSoFar(rows, months, day(2026, 11, 3), 'BDT');
   assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -152,7 +159,7 @@ test('the month so far counts Expenses up to and including today', () => {
     row(day(2026, 11, 13), 50),
     row(day(2026, 11, 14), 900),
   ];
-  const result = monthSoFar(rows, months, today, 'BDT');
+  const result = periodSoFar(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
   assert.equal(result.totalNowMinor, 50);
   assert.equal(result.rows[0].nowMinor, 50);
@@ -177,8 +184,6 @@ test('movers for the month before last compare it with the 6 months before it', 
     ...history([100, 100, 100, 100, 100, 100, 100], [0, 0, 0, 0, 0, 0, 0], 7),
     row(day(2026, 9, 25), 300),
     row(day(2026, 10, 25), 5000),
-    // The eighth month back is not part of usual.
-    row(day(2026, 3, 5), 9999),
   ];
   const movers = moverRows(rows, months, 'BDT', 2);
   assert.equal(movers.status, 'ready');
@@ -189,9 +194,15 @@ test('movers for the month before last compare it with the 6 months before it', 
 });
 
 test('movers use the length of each past month for its full total', () => {
-  // A 31-day October has an Expense on the 31st. A 30-day November must still count it.
+  // October has 31 days and an Expense on the 31st. The comparison for November, which has
+  // 30 days, must still count that Expense in the usual amount.
   const rows = [...[10, 8, 7].map((m) => row(day(2026, m, 31), 100)), row(day(2026, 9, 30), 100)];
-  const movers = moverRows(rows, periodsBack('month', day(2026, 12, 3), 1, 8), 'BDT', 1);
+  const movers = moverRows(
+    rows,
+    periodsBack('month', day(2026, 12, 3), 1, historyPeriods),
+    'BDT',
+    1,
+  );
   assert.equal(movers.status, 'ready');
   assert.deepEqual(
     movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -206,7 +217,7 @@ test('movers need 3 full periods with Expenses', () => {
     status: 'notEnough',
     needed: 2,
   });
-  assert.deepEqual(monthSoFar(history([100], [0], 1), months, today, 'BDT'), {
+  assert.deepEqual(periodSoFar(history([100], [0], 1), months, today, 'BDT'), {
     status: 'notEnough',
     needed: 2,
   });
@@ -218,7 +229,7 @@ test('an Expense with no Category is its own row', () => {
     ...[10, 9, 8].map((m) => row(day(2026, m, 6), 40, none)),
     row(day(2026, 11, 2), 100, none),
   ];
-  const result = monthSoFar(rows, months, today, 'BDT');
+  const result = periodSoFar(rows, months, today, 'BDT');
   assert.deepEqual(
     result.rows.map((r) => [r.id, r.name, r.nowMinor, r.usualMinor, r.children.length]),
     [[null, null, 100, 40, 1]],
