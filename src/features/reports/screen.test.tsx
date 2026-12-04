@@ -345,7 +345,7 @@ test('with history, the cards compare with usual, the rows get markers, and a ca
     name: /^Pace, \$15\.00 above usual, \$25\.00 by day 15/,
   });
   expect(
-    screen.getByRole('button', { name: /^Movers, No change against usual, Last month/ }),
+    screen.getByRole('button', { name: /^Movers, No change against usual, February 2026/ }),
   ).toBeOnTheScreen();
   expect(await screen.findByLabelText('above usual month')).toBeOnTheScreen();
   expect(screen.getByText('$15.00 above your usual month of $10.00')).toBeOnTheScreen();

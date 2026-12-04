@@ -10,6 +10,8 @@ import { ChangeBars, LineChart, ProgressMarks } from './charts.tsx';
 import { trendHref } from '@/lib/report-links';
 import { netWorth } from './net-worth.ts';
 import { netWorthQuery, trendQuery } from './queries.ts';
+import { rangeTitle } from './range.ts';
+import type { DayRange } from '@/lib/periods';
 import { minimumPeriods, moverRows, needsText, paceResult } from '@/lib/usual-spending';
 import { c, LoadError, Note } from './view.tsx';
 
@@ -21,6 +23,11 @@ export function signed(minor: number, currency: string) {
   else if (minor < 0) sign = '−';
   return `${sign}${formatBalance(Math.abs(minor), currency)}`;
 }
+/** The name of a month period, for example "March 2026". */
+export function periodName(period: DayRange, today: number, monthStart: number) {
+  return rangeTitle(period, today, { monthStart, fiscalStart: 0 }).name;
+}
+
 export function aboveText(nowMinor: number, usualMinor: number, currency: string) {
   const difference = nowMinor - usualMinor;
   return difference === 0
@@ -168,7 +175,9 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
       title="Movers"
       head={changed.length ? label(changed[0]) : 'No change against usual'}
       headColor={changed[0] && changed[0].nowMinor < changed[0].usualMinor ? c.accent : c.warning}
-      note={changed.slice(1, 3).map(label).join(' · ') || 'Last month'}
+      note={
+        changed.slice(1, 3).map(label).join(' · ') || periodName(data.periods[1], today, monthStart)
+      }
       picture={
         <ChangeBars
           {...art}
