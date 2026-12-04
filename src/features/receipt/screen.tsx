@@ -95,10 +95,9 @@ function PostedTransactionReceipt({
 
 function deleteLabel(receipt: Receipt) {
   if (receipt.type === 'VALUATION') return 'Delete Valuation';
-  if (receipt.type === 'TRANSFER') return 'Delete transfer';
-  if (receipt.type === 'WRITE_OFF') return 'Delete write-off';
-  if (receipt.kind === 'LENDING') return 'Delete lending transaction';
-  return `Delete ${editKindNames[receipt.kind]}`;
+  const kind =
+    receipt.type === 'TRANSFER' || receipt.type === 'WRITE_OFF' ? receipt.type : receipt.kind;
+  return kind === 'LENDING' ? 'Delete lending transaction' : `Delete ${editKindNames[kind]}`;
 }
 
 function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
@@ -108,8 +107,8 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   // The form edits this copy. Thus a refresh does not change an open form.
   const [snapshot, setSnapshot] = useState<Receipt>();
   const editing = snapshot !== undefined;
-  // After a delete the screen closes. It keeps the deleted receipt so that it never shows "Not found".
-  const [closing, setClosing] = useState<Receipt>();
+  // The screen stays mounted during goBack, and the refetch then returns null.
+  const [deletedReceipt, setDeletedReceipt] = useState<Receipt>();
   const [dirty, setDirty] = useState(false);
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
@@ -184,7 +183,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
       }
       if (!deleted) return;
       // React does not keep updates after an await in the transition. Wrap them again.
-      startDeleting(() => setClosing(receipt));
+      startDeleting(() => setDeletedReceipt(receipt));
     });
   }
   function confirmDelete(receipt: Receipt) {
@@ -200,8 +199,8 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
     );
   }
   useEffect(() => {
-    if (closing) navigation.goBack();
-  }, [closing, navigation]);
+    if (deletedReceipt) navigation.goBack();
+  }, [deletedReceipt, navigation]);
   useEffect(() => {
     if (!editing && pendingNavigation.current) {
       const resume = pendingNavigation.current;
@@ -225,10 +224,10 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
     if (!refreshed) throw new Error('Transaction not found after saving');
     exitEditing();
   };
-  const shown = data ?? closing;
+  const shown = data ?? deletedReceipt;
   if (!editing && !shown) return <NotFound />;
-  const busy = deleting || !!closing;
-  const canEdit = !isFetching && !error && !busy;
+  const deleteStarted = deleting || !!deletedReceipt;
+  const canEdit = !isFetching && !error && !deleteStarted;
   let content: ReactNode = null;
   if (snapshot?.type === 'VALUATION') {
     content = (
@@ -310,7 +309,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
           onRetry={() => void refetch()}
         >
           <FormButton
-            label={busy ? 'Deleting…' : deleteLabel(shown)}
+            label={deleteStarted ? 'Deleting…' : deleteLabel(shown)}
             variant="danger"
             disabled={!canEdit}
             onPress={() => confirmDelete(shown)}
