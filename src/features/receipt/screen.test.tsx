@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { listCategoriesByRecentUse, type ManagedCategory } from '@/lib/categories';
 import { listAccounts, type Account } from '@/lib/database';
 import { notifyDataChanged } from '@/lib/data-changes';
+import { loadValuation } from '@/lib/investments';
 import {
   deleteLendingEntry,
   listPeople,
@@ -247,6 +248,7 @@ beforeEach(() => {
   jest.mocked(listAccounts).mockResolvedValue(accounts);
   jest.mocked(listCategoriesByRecentUse).mockReset().mockResolvedValue([]);
   jest.mocked(listPeople).mockReset().mockResolvedValue([]);
+  jest.mocked(loadValuation).mockReset().mockResolvedValue(null);
   mockHeader = {};
   hardwareBackHandlers = [];
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -681,31 +683,119 @@ describe('Transaction edit', () => {
 });
 
 describe('Delete', () => {
-  test('Delete asks first, deletes a dirty draft, and closes without Not found', async () => {
+  test('Delete on the receipt asks first, deletes, and closes without Not found', async () => {
     const user = userEvent.setup();
+    jest.mocked(loadEditableTransaction).mockResolvedValue({ ...transaction, note: 'Lunch' });
     jest.mocked(deleteTransaction).mockImplementation(async () => {
       jest.mocked(loadEditableTransaction).mockResolvedValue(null);
       notifyDataChanged();
       return { status: 'deleted' };
     });
     await renderScreen();
-    await openEditor(user);
-    await user.type(noteInput(), 'draft');
 
-    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
+    await user.press(await screen.findByRole('button', { name: 'Delete expense' }));
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Delete transaction?');
     expect(deleteTransaction).not.toHaveBeenCalled();
     await chooseAlert('Delete');
 
     expect(deleteTransaction).toHaveBeenCalledWith(1, { confirmOverpayment: false });
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
-    expect(preventRemove()[0]).toBe(false);
     await waitFor(() => expect(loadEditableTransaction).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(loadTransfer).toHaveBeenCalledTimes(1));
     expect(
       screen.queryByText('Transaction not found or cannot be viewed here.'),
     ).not.toBeOnTheScreen();
-    expect(noteInput()).toHaveDisplayValue('draft');
+    expect(screen.getByText('Lunch')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  });
+
+  test('a pending Delete disables Edit and Delete and shows Deleting', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof deleteTransaction>>>();
+    jest.mocked(deleteTransaction).mockReturnValue(pending.promise);
+    await renderScreen();
+    await user.press(await screen.findByRole('button', { name: 'Delete expense' }));
+    await chooseAlert('Delete');
+
+    expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    await act(async () => pending.resolve({ status: 'deleted' }));
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('Delete is disabled while the receipt refreshes and after a failed refresh', async () => {
+    const user = userEvent.setup();
+    await renderScreen();
+    expect(await screen.findByRole('button', { name: 'Delete expense' })).toBeEnabled();
+
+    const refresh = Promise.withResolvers<EditableTransaction | null>();
+    jest.mocked(loadEditableTransaction).mockReturnValue(refresh.promise);
+    await act(async () => notifyDataChanged());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Delete expense' })).toBeDisabled(),
+    );
+    await act(async () => refresh.reject(new Error('Refresh failed')));
+
+    expect(await screen.findByText('Could not refresh the receipt.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete expense' })).toBeDisabled();
+    jest.mocked(loadEditableTransaction).mockResolvedValue(transaction);
+    await user.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Delete expense' })).toBeEnabled(),
+    );
+  });
+
+  test('the edit form has no Delete', async () => {
+    const user = userEvent.setup();
+    await renderScreen();
+    await openEditor(user);
+
+    expect(mockHeader.title).toBe('Edit expense');
+    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeOnTheScreen();
+  });
+
+  test('a lending receipt names the lending transaction', async () => {
+    jest.mocked(loadEditableTransaction).mockResolvedValue({
+      ...transaction,
+      kind: 'LENDING',
+      lendingKind: 'LEND',
+      personId: 7,
+      personName: 'Sam',
+    });
+    await renderScreen();
+
+    expect(
+      await screen.findByRole('button', { name: 'Delete lending transaction' }),
+    ).toBeOnTheScreen();
+  });
+
+  test('a Valuation deletes from its receipt, and Edit Valuation has no Delete', async () => {
+    const user = userEvent.setup();
+    jest.mocked(loadEditableTransaction).mockResolvedValue(null);
+    jest.mocked(loadValuation).mockResolvedValue({
+      id: 1,
+      kind: 'VALUATION',
+      type: 'VALUATION',
+      accountId: 4,
+      accountName: 'Brokerage',
+      currencyCode: 'USD',
+      amountMinor: 124000,
+      date: transaction.date,
+      note: null,
+    });
+    jest.mocked(deleteTransaction).mockResolvedValue({ status: 'deleted' });
+    await renderScreen();
+
+    await openEditor(user);
+    expect(mockHeader.title).toBe('Edit Valuation');
+    expect(screen.queryByRole('button', { name: 'Delete Valuation' })).not.toBeOnTheScreen();
+    await user.press(headerCancel());
+
+    await user.press(await screen.findByRole('button', { name: 'Delete Valuation' }));
+    await chooseAlert('Delete');
+    expect(deleteTransaction).toHaveBeenCalledWith(1, { confirmOverpayment: false });
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
   });
 
   test('a Delete of lending principal confirms the overpaid credit before it deletes', async () => {
@@ -730,8 +820,7 @@ describe('Delete', () => {
           },
     );
     await renderScreen();
-    await openEditor(user);
-    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
+    await user.press(await screen.findByRole('button', { name: 'Delete expense' }));
     await chooseAlert('Delete');
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Overpayment warning');
@@ -746,17 +835,17 @@ describe('Delete', () => {
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
   });
 
-  test('a failed Delete stays on the editor', async () => {
+  test('a failed Delete stays on the receipt', async () => {
     const user = userEvent.setup();
     jest.mocked(deleteTransaction).mockRejectedValue(new Error('Delete failed'));
     await renderScreen();
-    await openEditor(user);
-    await user.press(screen.getByRole('button', { name: 'Delete expense' }));
+    await user.press(await screen.findByRole('button', { name: 'Delete expense' }));
     await chooseAlert('Delete');
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Could not delete');
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Delete expense' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 });
 
@@ -884,11 +973,10 @@ describe('Transfer', () => {
     expect(mockHeader.title).toBe('Receipt');
   });
 
-  test('a Transfer edit can delete the Transfer', async () => {
+  test('a Transfer receipt can delete the Transfer', async () => {
     const user = userEvent.setup();
     jest.mocked(deleteTransaction).mockResolvedValue({ status: 'deleted' });
     await renderScreen();
-    await openEditor(user);
     await user.press(await screen.findByRole('button', { name: 'Delete transfer' }));
     await chooseAlert('Delete');
 
@@ -1017,8 +1105,7 @@ describe('Write-off', () => {
           : { status: 'confirmation_required', warnings: [overpaid] },
       );
     await renderScreen('1', 'write-off');
-    await openEditor(user);
-    await user.press(screen.getByRole('button', { name: 'Delete write-off' }));
+    await user.press(await screen.findByRole('button', { name: 'Delete write-off' }));
 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Delete write-off?');
     expect(deleteLendingEntry).not.toHaveBeenCalled();
@@ -1323,9 +1410,9 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
       { id: 5, name: 'Salary', type: 'INCOME', emoji: null, parentId: null, parentName: null },
     ]);
   await renderScreen('2');
+  expect(await screen.findByRole('button', { name: 'Delete reimbursement' })).toBeOnTheScreen();
   await openEditor(user);
   expect(mockHeader.title).toBe('Edit reimbursement');
-  expect(screen.getByRole('button', { name: 'Delete reimbursement' })).toBeOnTheScreen();
   const reportSwitch = screen.getByLabelText('Exclude from reports');
   expect(reportSwitch).toBeDisabled();
   expect(screen.getByText('Excluded from reports, like the linked expense.')).toBeOnTheScreen();
@@ -1333,7 +1420,6 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
 
   await user.press(screen.getByRole('button', { name: 'Remove link (convert to Income)' }));
   expect(mockHeader.title).toBe('Edit income');
-  expect(screen.getByRole('button', { name: 'Delete income' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.press(await screen.findByRole('button', { name: 'Salary' }));
   await user.press(screen.getByRole('button', { name: 'Save' }));
@@ -1343,7 +1429,7 @@ test('unlinking an excluded reimbursement requires an Income Category', async ()
   });
 });
 
-test('Split evenly updates a share field even when blur did not fire, and footer shows Delete expense', async () => {
+test('Split evenly updates a share field even when blur did not fire', async () => {
   const user = userEvent.setup();
   jest.mocked(listPeople).mockResolvedValue([{ id: 7, name: 'Rafi' }]);
   jest.mocked(loadEditableTransaction).mockResolvedValue({
@@ -1353,7 +1439,6 @@ test('Split evenly updates a share field even when blur did not fire, and footer
   });
   await renderScreen();
   await openEditor(user);
-  expect(screen.getByRole('button', { name: 'Delete expense' })).toBeOnTheScreen();
   const field = screen.getByLabelText('Share for Rafi');
   await fireEvent.changeText(field, '3');
   expect(field).toHaveDisplayValue('3');

@@ -248,7 +248,13 @@ TransactionReceipt.Tags = ReceiptTags;
 TransactionReceipt.Items = ItemSection;
 TransactionReceipt.Reports = ReceiptReports;
 
-export function TransferReceipt({ transfer: row }: { transfer: EditableTransfer }) {
+export function TransferReceipt({
+  transfer: row,
+  children,
+}: {
+  transfer: EditableTransfer;
+  children?: ReactNode;
+}) {
   const cross = row.currencyCode !== row.destinationCurrencyCode;
   const received = row.receivedAmountMinor ?? row.amountMinor;
   const rate = cross
@@ -307,6 +313,7 @@ export function TransferReceipt({ transfer: row }: { transfer: EditableTransfer 
       </View>
       <TransactionReceipt.Note note={row.note} />
       <TransactionReceipt.Tags tags={row.tags} />
+      {children}
     </TransactionReceipt>
   );
 }
