@@ -526,13 +526,11 @@ function SummaryLine({
   );
 }
 
-/** The spending so far of a Category that is above its usual full month. */
-type Mark = AgainstUsual;
-/**
- * Only the Categories above usual have an entry. A parent and its own Expenses can have the
- * same id, so each level has its own map.
- */
-export type Marks = { parents: Map<number | null, Mark>; children: Map<number | null, Mark> };
+/** A parent and its own Expenses can have the same id, so each level has its own map. */
+export type Marks = {
+  parents: Map<number | null, AgainstUsual>;
+  children: Map<number | null, AgainstUsual>;
+};
 const categoryName = (name: string | null) => name ?? 'Uncategorized';
 
 const markStyle = { color: c.warning, fontSize: theme.type.caption };
@@ -545,7 +543,7 @@ function AboveUsualArrow() {
   );
 }
 
-function AboveUsualLine({ mark, currency }: { mark: Mark; currency: string }) {
+function AboveUsualLine({ mark, currency }: { mark: AgainstUsual; currency: string }) {
   const above = formatBalance(mark.nowMinor - mark.usualMinor, currency);
   return (
     <Text style={markStyle}>
@@ -567,7 +565,7 @@ function ShareRow({
   row: CategoryShare;
   currency: string;
   top: number;
-  mark: Mark | null;
+  mark: AgainstUsual | null;
   toggle?: { open: boolean };
   small?: boolean;
 }) {

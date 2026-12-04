@@ -19,7 +19,7 @@ import { parseKind, transactionsHref, type TrendParams } from '@/lib/report-link
 import { netWorth, type NetWorth, type NetWorthSeries, type NetWorthSpan } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames } from '@/lib/periods';
-import { aboveText, periodName, signed } from './trends.tsx';
+import { aboveText, monthPeriodName, signed } from './trends.tsx';
 import {
   moverRows,
   needsText,
@@ -160,7 +160,7 @@ function PaceContent() {
   );
   const pace = paceResult(data.rows, data.periods, today, scope.currency);
   const period = data.periods[0];
-  const label = `${scope.label} · ${scope.kind === 'week' ? 'this week' : periodName(period, today, scope.monthStart)} so far`;
+  const label = `${scope.label} · ${scope.kind === 'week' ? 'this week' : monthPeriodName(period, today, scope.monthStart)} so far`;
   const money = (minor: number) => formatBalance(minor, scope.currency);
   if (pace.status === 'notEnough')
     return (
@@ -322,18 +322,17 @@ function MoversContent() {
   const { data } = useSuspenseQuery(
     trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
   );
-  const names =
-    scope.kind === 'week'
-      ? ['Last week', '2 weeks ago']
-      : [1, 2].map((index) => periodName(data.periods[index], today, scope.monthStart));
   const movers = moverRows(data.rows, data.periods, scope.currency, periodsAgo);
   const target = data.periods[periodsAgo];
   const switcher = (
     <SegmentedSwitch
-      options={[
-        { value: 1 as const, text: names[0], label: names[0] },
-        { value: 2 as const, text: names[1], label: names[1] },
-      ]}
+      options={([1, 2] as const).map((value) => {
+        const name =
+          scope.kind === 'week'
+            ? ['Last week', '2 weeks ago'][value - 1]
+            : monthPeriodName(data.periods[value], today, scope.monthStart);
+        return { value, text: name, label: name };
+      })}
       selected={periodsAgo}
       onSelect={setPeriodsAgo}
       fontSize={theme.type.detail}

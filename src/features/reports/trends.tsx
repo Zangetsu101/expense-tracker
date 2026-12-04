@@ -24,7 +24,7 @@ export function signed(minor: number, currency: string) {
   return `${sign}${formatBalance(Math.abs(minor), currency)}`;
 }
 /** The name of a month period, for example "March 2026". */
-export function periodName(period: DayRange, today: number, monthStart: number) {
+export function monthPeriodName(period: DayRange, today: number, monthStart: number) {
   return rangeTitle(period, today, { monthStart, fiscalStart: 0 }).name;
 }
 
@@ -176,7 +176,8 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
       head={changed.length ? label(changed[0]) : 'No change against usual'}
       headColor={changed[0] && changed[0].nowMinor < changed[0].usualMinor ? c.accent : c.warning}
       note={
-        changed.slice(1, 3).map(label).join(' · ') || periodName(data.periods[1], today, monthStart)
+        changed.slice(1, 3).map(label).join(' · ') ||
+        monthPeriodName(data.periods[1], today, monthStart)
       }
       picture={
         <ChangeBars
