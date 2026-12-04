@@ -13,6 +13,10 @@ export type ManagedAccount = {
   card?: CreditCardSettings;
 };
 
+export function isActiveLiquidAccount(account: ManagedAccount): boolean {
+  return !account.archived && !account.card && !account.isInvestment;
+}
+
 export function reverseAmountSign(value: string): string {
   const amount = value.trim();
   return amount.startsWith('-') ? amount.slice(1) : `-${amount.replace(/^\+/, '')}`;

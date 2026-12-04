@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Stack, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { SectionFrame } from '@/components/section-frame';
 import { Skeleton } from '@/components/loading';
 import type { PersonWithTotals } from '@/lib/lending';
 import type { LendingTotal } from '@/lib/lending-totals';
@@ -169,44 +169,16 @@ export default function LendingScreen() {
   );
 }
 
-function LendingSectionFrame({ count, children }: { count?: number; children: ReactNode }) {
-  return (
-    <View style={{ gap: 6 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          alignItems: 'baseline',
-          paddingHorizontal: 4,
-        }}
-      >
-        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>Lending</Text>
-        {count !== undefined && (
-          <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>
-            {countLabel(count, 'person', 'people')}
-          </Text>
-        )}
-      </View>
-      <View
-        style={{
-          backgroundColor: colors.surface,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: colors.line,
-          padding: 14,
-          gap: 10,
-        }}
-      >
-        {children}
-      </View>
-    </View>
-  );
-}
+const lendingCardStyle = { padding: 14, gap: 10 } as const;
 
 function CardContent() {
   const { data: people, error, isFetching, refetch } = useSuspenseQuery(lendingOverviewQuery());
   return (
-    <LendingSectionFrame count={people.length}>
+    <SectionFrame
+      title="Lending"
+      meta={countLabel(people.length, 'person', 'people')}
+      contentStyle={lendingCardStyle}
+    >
       {!!error && !isFetching && (
         <LendingAlert refresh message="Could not refresh lending" retry={() => void refetch()} />
       )}
@@ -225,7 +197,7 @@ function CardContent() {
         </View>
         <Text style={{ color: colors.muted, fontSize: 18 }}>›</Text>
       </Pressable>
-    </LendingSectionFrame>
+    </SectionFrame>
   );
 }
 
@@ -233,7 +205,7 @@ export function LendingCard() {
   return (
     <QueryBoundary
       pending={
-        <LendingSectionFrame>
+        <SectionFrame title="Lending" contentStyle={lendingCardStyle}>
           <View
             style={spacedRow}
             accessibilityRole="progressbar"
@@ -242,12 +214,12 @@ export function LendingCard() {
             <Skeleton width="40%" height={22} />
             <Skeleton width="30%" height={22} />
           </View>
-        </LendingSectionFrame>
+        </SectionFrame>
       }
       error={(retry) => (
-        <LendingSectionFrame>
+        <SectionFrame title="Lending" contentStyle={lendingCardStyle}>
           <LendingAlert refresh message="Could not load lending" retry={retry} />
-        </LendingSectionFrame>
+        </SectionFrame>
       )}
     >
       <CardContent />

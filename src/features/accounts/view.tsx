@@ -6,10 +6,11 @@ import { AppSheet } from '@/components/app-sheet';
 import { AccountChoices } from '@/components/entry-choices';
 import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
+import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import { reverseAmountSign, type ManagedAccount } from '@/lib/accounts';
+import { isActiveLiquidAccount, reverseAmountSign, type ManagedAccount } from '@/lib/accounts';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
-import { byMainCurrency, mainCurrencyOf } from '@/lib/currency';
+import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
   convertTo,
   displayRateSetting,
@@ -97,24 +98,6 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: 6,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    paddingHorizontal: 4,
-    gap: 8,
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  sectionMeta: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
   insetGroup: {
     backgroundColor: colors.surface,
@@ -344,14 +327,10 @@ export function AccountsHero({
   overview: AccountsOverview;
   onOpenDisplayRate: () => void;
 }) {
-  const active = overview.accounts.filter((account) => !account.archived);
+  const { active, mainCurrency, currencies } = activeCurrencySummary(overview.accounts);
   if (active.length === 0) return null;
 
-  const mainCurrency = mainCurrencyOf(active);
-  const currencies = [...new Set(active.map((account) => account.currencyCode))].sort(
-    byMainCurrency(mainCurrency),
-  );
-  const liquidAccounts = active.filter((account) => !account.card && !account.isInvestment);
+  const liquidAccounts = active.filter(isActiveLiquidAccount);
   const cardAccounts = active.filter((account) => !!account.card);
   const investmentAccounts = active.filter((account) => !!account.isInvestment);
 
@@ -374,9 +353,8 @@ export function AccountsHero({
   const rate = usableRate(overview.rate);
   const combinedLiquid = liquidRows.length > 1 ? convertTo(liquidRows, rate, mainCurrency) : null;
   const rateSetting = displayRateSetting(currencies, mainCurrency, overview.rate);
-  const showRateAction =
-    rateSetting.kind === 'active' &&
-    (combinedLiquid !== null || needsDisplayRate(currencies, rate));
+  const showRateAction = rateSetting.kind === 'active' && currencies.length === 2;
+  const hasSavedRate = !needsDisplayRate(currencies, rate);
 
   const hasBills = cardAccounts.length > 0;
   const hasInvestments = investmentAccounts.length > 0;
@@ -428,12 +406,12 @@ export function AccountsHero({
           {showRateAction && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={combinedLiquid !== null ? 'Display rate' : 'Set display rate'}
+              accessibilityLabel={hasSavedRate ? 'Display rate' : 'Set display rate'}
               onPress={onOpenDisplayRate}
               style={({ pressed }) => [styles.rateChip, { opacity: pressed ? 0.65 : 1 }]}
             >
               <Text style={styles.rateChipText}>
-                {combinedLiquid !== null ? 'Display rate ›' : 'Set rate ›'}
+                {hasSavedRate ? 'Display rate ›' : 'Set rate ›'}
               </Text>
             </Pressable>
           )}
@@ -501,32 +479,6 @@ export function WriteError({ message }: { message: string }) {
   );
 }
 
-function SectionFrame({
-  title,
-  meta,
-  metaTone = 'muted',
-  children,
-}: {
-  title: string;
-  meta?: string;
-  metaTone?: 'muted' | 'warning';
-  children: ReactNode;
-}) {
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {!!meta && (
-          <Text style={[styles.sectionMeta, metaTone === 'warning' && { color: colors.negative }]}>
-            {meta}
-          </Text>
-        )}
-      </View>
-      <View style={styles.insetGroup}>{children}</View>
-    </View>
-  );
-}
-
 function FavoriteBadge() {
   return (
     <View style={styles.favBadge}>
@@ -553,6 +505,45 @@ function cardSubtitle(bill: CardBill | undefined, balance: number, currency: str
   return parts.length ? parts.join(' · ') : currency;
 }
 
+function AccountListRow({
+  account,
+  subtitle,
+  first,
+  disabled,
+  onSelect,
+  trailing,
+}: {
+  account: ManagedAccount;
+  subtitle: string;
+  first: boolean;
+  disabled: boolean;
+  onSelect: (account: ManagedAccount) => void;
+  trailing: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={account.name}
+      disabled={disabled}
+      onPress={() => onSelect(account)}
+      style={({ pressed }) => [
+        styles.insetRow,
+        !first && styles.rowDivider,
+        { opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.5, pressed: 0.7 }) },
+      ]}
+    >
+      <View style={styles.rowLeft}>
+        <View style={styles.rowNameLine}>
+          <Text style={styles.rowName}>{account.name}</Text>
+          {!!account.isFavorite && <FavoriteBadge />}
+        </View>
+        <Text style={styles.rowSub}>{subtitle}</Text>
+      </View>
+      {trailing}
+    </Pressable>
+  );
+}
+
 export function CashAndBanksSection({
   overview,
   disabled,
@@ -562,41 +553,29 @@ export function CashAndBanksSection({
   disabled: boolean;
   onSelect: (account: ManagedAccount) => void;
 }) {
-  const accounts = overview.accounts.filter(
-    (account) => !account.archived && !account.card && !account.isInvestment,
-  );
+  const accounts = overview.accounts.filter(isActiveLiquidAccount);
   if (accounts.length === 0) return null;
   return (
     <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
       {accounts.map((account, index) => {
         const balance = overview.balances.get(account.id) ?? 0;
         return (
-          <Pressable
+          <AccountListRow
             key={account.id}
-            accessibilityRole="button"
-            accessibilityLabel={account.name}
+            account={account}
+            subtitle={account.currencyCode}
+            first={index === 0}
             disabled={disabled}
-            onPress={() => onSelect(account)}
-            style={({ pressed }) => [
-              styles.insetRow,
-              index > 0 && styles.rowDivider,
-              { opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.5, pressed: 0.7 }) },
-            ]}
-          >
-            <View style={styles.rowLeft}>
-              <View style={styles.rowNameLine}>
-                <Text style={styles.rowName}>{account.name}</Text>
-                {!!account.isFavorite && <FavoriteBadge />}
-              </View>
-              <Text style={styles.rowSub}>{account.currencyCode}</Text>
-            </View>
-            <Text
-              selectable
-              style={[styles.rowAmount, { color: balance < 0 ? colors.negative : colors.ink }]}
-            >
-              {formatBalance(balance, account.currencyCode)}
-            </Text>
-          </Pressable>
+            onSelect={onSelect}
+            trailing={
+              <Text
+                selectable
+                style={[styles.rowAmount, { color: balance < 0 ? colors.negative : colors.ink }]}
+              >
+                {formatBalance(balance, account.currencyCode)}
+              </Text>
+            }
+          />
         );
       })}
     </SectionFrame>
@@ -642,36 +621,26 @@ export function CreditCardsSection({
           primaryColor = colors.negative;
         }
         return (
-          <Pressable
+          <AccountListRow
             key={account.id}
-            accessibilityRole="button"
-            accessibilityLabel={account.name}
+            account={account}
+            subtitle={cardSubtitle(bill, balance, account.currencyCode)}
+            first={index === 0}
             disabled={disabled}
-            onPress={() => onSelect(account)}
-            style={({ pressed }) => [
-              styles.insetRow,
-              index > 0 && styles.rowDivider,
-              { opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.5, pressed: 0.7 }) },
-            ]}
-          >
-            <View style={styles.rowLeft}>
-              <View style={styles.rowNameLine}>
-                <Text style={styles.rowName}>{account.name}</Text>
-                {!!account.isFavorite && <FavoriteBadge />}
-              </View>
-              <Text style={styles.rowSub}>{cardSubtitle(bill, balance, account.currencyCode)}</Text>
-            </View>
-            <View style={styles.rowRight}>
-              <Text selectable style={[styles.rowAmount, { color: primaryColor }]}>
-                {primaryText}
-              </Text>
-              {!isCredit && owedMinor > billMinor && (
-                <Text style={styles.rowSub}>
-                  Total {formatBalance(owedMinor, account.currencyCode)}
+            onSelect={onSelect}
+            trailing={
+              <View style={styles.rowRight}>
+                <Text selectable style={[styles.rowAmount, { color: primaryColor }]}>
+                  {primaryText}
                 </Text>
-              )}
-            </View>
-          </Pressable>
+                {!isCredit && owedMinor > billMinor && (
+                  <Text style={styles.rowSub}>
+                    Total {formatBalance(owedMinor, account.currencyCode)}
+                  </Text>
+                )}
+              </View>
+            }
+          />
         );
       })}
     </SectionFrame>
@@ -916,6 +885,87 @@ function SheetCloseButton({ disabled, onPress }: { disabled: boolean; onPress: (
   );
 }
 
+function BottomSheetFrame({
+  pending,
+  onClose,
+  children,
+}: {
+  pending: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  return (
+    <AppSheet
+      pending={pending}
+      onDismiss={() => {
+        if (!pending) onClose();
+      }}
+    >
+      <View
+        style={[
+          styles.sheetContent,
+          { width, paddingBottom: insets.bottom + theme.spacing.indent },
+        ]}
+      >
+        {children}
+      </View>
+    </AppSheet>
+  );
+}
+
+const sheetToneColors = { default: colors.ink, accent: colors.accent, warning: colors.warning };
+
+function SheetActionRow({
+  label,
+  trailing,
+  tone = 'default',
+  first = false,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  trailing?: string;
+  tone?: 'default' | 'accent' | 'warning';
+  first?: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const textColor = sheetToneColors[tone];
+  const trailingColor = tone === 'default' ? colors.muted : textColor;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionRow,
+        !first && styles.rowDivider,
+        {
+          opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.65 }),
+        },
+      ]}
+    >
+      <Text
+        style={{
+          color: textColor,
+          fontSize: 15,
+          fontWeight: tone === 'default' ? '500' : '600',
+        }}
+      >
+        {label}
+      </Text>
+      {!!trailing && (
+        <Text accessible={false} style={{ color: trailingColor, fontSize: 16 }}>
+          {trailing}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
 export function AccountActionsSheet({
   account,
   balance,
@@ -941,137 +991,60 @@ export function AccountActionsSheet({
   onArchive: () => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const billMinor = bill?.billMinor ?? 0;
   const summary = account.card
     ? cardSubtitle(bill, balance, account.currencyCode)
     : `${account.currencyCode} · ${formatBalance(balance, account.currencyCode)}`;
 
   return (
-    <AppSheet
-      pending={pending}
-      onDismiss={() => {
-        if (!pending) onClose();
-      }}
-    >
-      <View
-        style={[
-          styles.sheetContent,
-          { width, paddingBottom: insets.bottom + theme.spacing.indent },
-        ]}
-      >
-        <View style={styles.sheetHeader}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <View style={styles.rowNameLine}>
-              <Text style={styles.sheetTitle}>{account.name}</Text>
-              {!!account.isFavorite && <FavoriteBadge />}
-            </View>
-            <Text style={styles.rowSub}>{summary}</Text>
+    <BottomSheetFrame pending={pending} onClose={onClose}>
+      <View style={styles.sheetHeader}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={styles.rowNameLine}>
+            <Text style={styles.sheetTitle}>{account.name}</Text>
+            {!!account.isFavorite && <FavoriteBadge />}
           </View>
-          <SheetCloseButton disabled={pending} onPress={onClose} />
+          <Text style={styles.rowSub}>{summary}</Text>
         </View>
-
-        {!!error && <WriteError message={error} />}
-
-        <View style={styles.actionList}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View transactions"
-            disabled={pending}
-            onPress={onViewTransactions}
-            style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.65 : 1 }]}
-          >
-            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '500' }}>
-              View transactions
-            </Text>
-            <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
-              ›
-            </Text>
-          </Pressable>
-
-          {!!account.card && billMinor > 0 && onSettleBill && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Settle bill (${formatBalance(billMinor, account.currencyCode)})`}
-              disabled={pending}
-              onPress={onSettleBill}
-              style={({ pressed }) => [
-                styles.actionRow,
-                styles.rowDivider,
-                { opacity: pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>
-                Settle bill ({formatBalance(billMinor, account.currencyCode)})
-              </Text>
-              <Text accessible={false} style={{ color: colors.accent, fontSize: 16 }}>
-                ›
-              </Text>
-            </Pressable>
-          )}
-
-          {!account.isFavorite && !account.isInvestment && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Set as Quick add favorite"
-              disabled={pending}
-              onPress={onFavorite}
-              style={({ pressed }) => [
-                styles.actionRow,
-                styles.rowDivider,
-                {
-                  opacity: pressableOpacity(
-                    { disabled: pending, pressed },
-                    { disabled: 0.45, pressed: 0.65 },
-                  ),
-                },
-              ]}
-            >
-              <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '500' }}>
-                Set as Quick add favorite
-              </Text>
-              <Text accessible={false} style={{ color: colors.accent, fontSize: 17 }}>
-                ☆
-              </Text>
-            </Pressable>
-          )}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit details"
-            disabled={pending}
-            onPress={onEdit}
-            style={({ pressed }) => [
-              styles.actionRow,
-              styles.rowDivider,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '500' }}>Edit details</Text>
-            <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
-              ›
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Archive account"
-            disabled={pending}
-            onPress={onArchive}
-            style={({ pressed }) => [
-              styles.actionRow,
-              styles.rowDivider,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Text style={{ color: colors.warning, fontSize: 15, fontWeight: '600' }}>
-              Archive account
-            </Text>
-          </Pressable>
-        </View>
+        <SheetCloseButton disabled={pending} onPress={onClose} />
       </View>
-    </AppSheet>
+
+      {!!error && <WriteError message={error} />}
+
+      <View style={styles.actionList}>
+        <SheetActionRow
+          first
+          label="View transactions"
+          trailing="›"
+          disabled={pending}
+          onPress={onViewTransactions}
+        />
+        {!!account.card && billMinor > 0 && onSettleBill && (
+          <SheetActionRow
+            label={`Settle bill (${formatBalance(billMinor, account.currencyCode)})`}
+            trailing="›"
+            tone="accent"
+            disabled={pending}
+            onPress={onSettleBill}
+          />
+        )}
+        {!account.isFavorite && !account.isInvestment && (
+          <SheetActionRow
+            label="Set as Quick add favorite"
+            trailing="☆"
+            disabled={pending}
+            onPress={onFavorite}
+          />
+        )}
+        <SheetActionRow label="Edit details" trailing="›" disabled={pending} onPress={onEdit} />
+        <SheetActionRow
+          label="Archive account"
+          tone="warning"
+          disabled={pending}
+          onPress={onArchive}
+        />
+      </View>
+    </BottomSheetFrame>
   );
 }
 
@@ -1092,8 +1065,6 @@ export function ArchiveConfirmSheet({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const warnings: string[] = [];
   if (balance !== 0) {
     warnings.push(
@@ -1112,58 +1083,46 @@ export function ArchiveConfirmSheet({
   }
 
   return (
-    <AppSheet
-      pending={pending}
-      onDismiss={() => {
-        if (!pending) onClose();
-      }}
-    >
-      <View
-        style={[
-          styles.sheetContent,
-          { width, paddingBottom: insets.bottom + theme.spacing.indent },
-        ]}
-      >
-        <Text style={styles.sheetTitle}>Archive {account.name}?</Text>
-        {warnings.length > 0 && (
-          <View style={styles.callout}>
-            {warnings.map((warning) => (
-              <Text key={warning} style={styles.calloutText}>
-                • {warning}
-              </Text>
-            ))}
-          </View>
-        )}
-        <View style={{ gap: 4 }}>
-          <Text style={{ color: colors.muted, fontSize: 13 }}>
-            • Hidden from Home, Quick add, and active totals
-          </Text>
-          <Text style={{ color: colors.muted, fontSize: 13 }}>
-            • Kept in past transactions, Reports and Net Worth
-          </Text>
-          <Text style={{ color: colors.muted, fontSize: 13 }}>
-            • Restorable anytime from Archived
-          </Text>
+    <BottomSheetFrame pending={pending} onClose={onClose}>
+      <Text style={styles.sheetTitle}>Archive {account.name}?</Text>
+      {warnings.length > 0 && (
+        <View style={styles.callout}>
+          {warnings.map((warning) => (
+            <Text key={warning} style={styles.calloutText}>
+              • {warning}
+            </Text>
+          ))}
         </View>
-        {!!error && <WriteError message={error} />}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <FormButton
-            label="Cancel"
-            variant="secondary"
-            disabled={pending}
-            onPress={onClose}
-            style={{ flex: 1 }}
-          />
-          <FormButton
-            label="Archive"
-            variant="danger"
-            loading={pending}
-            onPress={onConfirm}
-            style={{ flex: 1 }}
-          />
-        </View>
+      )}
+      <View style={{ gap: 4 }}>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>
+          • Hidden from Home, Quick add, and active totals
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>
+          • Kept in past transactions, Reports and Net Worth
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>
+          • Restorable anytime from Archived
+        </Text>
       </View>
-    </AppSheet>
+      {!!error && <WriteError message={error} />}
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <FormButton
+          label="Cancel"
+          variant="secondary"
+          disabled={pending}
+          onPress={onClose}
+          style={{ flex: 1 }}
+        />
+        <FormButton
+          label="Archive"
+          variant="danger"
+          loading={pending}
+          onPress={onConfirm}
+          style={{ flex: 1 }}
+        />
+      </View>
+    </BottomSheetFrame>
   );
 }
 
@@ -1184,77 +1143,35 @@ export function ArchivedAccountSheet({
   onViewHistory: () => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   return (
-    <AppSheet
-      pending={pending}
-      onDismiss={() => {
-        if (!pending) onClose();
-      }}
-    >
-      <View
-        style={[
-          styles.sheetContent,
-          { width, paddingBottom: insets.bottom + theme.spacing.indent },
-        ]}
-      >
-        <View style={styles.sheetHeader}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.sheetTitle}>{account.name}</Text>
-            <Text style={styles.rowSub}>
-              Archived · {formatBalance(balance, account.currencyCode)}
-            </Text>
-          </View>
-          <SheetCloseButton disabled={pending} onPress={onClose} />
+    <BottomSheetFrame pending={pending} onClose={onClose}>
+      <View style={styles.sheetHeader}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={styles.sheetTitle}>{account.name}</Text>
+          <Text style={styles.rowSub}>
+            Archived · {formatBalance(balance, account.currencyCode)}
+          </Text>
         </View>
-        {!!error && <WriteError message={error} />}
-        <View style={styles.actionList}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Restore account"
-            disabled={pending}
-            onPress={onRestore}
-            style={({ pressed }) => [
-              styles.actionRow,
-              {
-                opacity: pressableOpacity(
-                  { disabled: pending, pressed },
-                  { disabled: 0.45, pressed: 0.65 },
-                ),
-              },
-            ]}
-          >
-            <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>
-              Restore account
-            </Text>
-            <Text accessible={false} style={{ color: colors.accent, fontSize: 16 }}>
-              ↺
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              account.isInvestment ? 'View investment history' : 'View past transactions'
-            }
-            disabled={pending}
-            onPress={onViewHistory}
-            style={({ pressed }) => [
-              styles.actionRow,
-              styles.rowDivider,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '500' }}>
-              {account.isInvestment ? 'View investment history' : 'View past transactions'}
-            </Text>
-            <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
-              ›
-            </Text>
-          </Pressable>
-        </View>
+        <SheetCloseButton disabled={pending} onPress={onClose} />
       </View>
-    </AppSheet>
+      {!!error && <WriteError message={error} />}
+      <View style={styles.actionList}>
+        <SheetActionRow
+          first
+          label="Restore account"
+          trailing="↺"
+          tone="accent"
+          disabled={pending}
+          onPress={onRestore}
+        />
+        <SheetActionRow
+          label={account.isInvestment ? 'View investment history' : 'View past transactions'}
+          trailing="›"
+          disabled={pending}
+          onPress={onViewHistory}
+        />
+      </View>
+    </BottomSheetFrame>
   );
 }
 
@@ -1307,9 +1224,7 @@ export function AddAccountSheet({
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
   const submitLabel = form.id ? 'Save account' : copy.createLabel;
-  const payers = accounts.filter(
-    (a) => !a.archived && !a.card && !a.isInvestment && a.id !== form.id,
-  );
+  const payers = accounts.filter((a) => isActiveLiquidAccount(a) && a.id !== form.id);
   return (
     <AppSheet
       pending={pending}

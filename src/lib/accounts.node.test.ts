@@ -243,7 +243,6 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
   const afterRestore = await listManagedAccounts();
   assert.equal(afterRestore.find((a) => a.id === parent.id).archived, 0);
 
-  // Archiving every active Account clears favorite; restoring one makes it favorite again.
   for (const account of afterRestore.filter((a) => !a.archived)) await archiveAccount(account.id);
   assert.equal(
     (await listManagedAccounts()).some((a) => a.isFavorite === 1),

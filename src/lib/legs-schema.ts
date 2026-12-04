@@ -309,6 +309,15 @@ CREATE VIEW split_share_progress AS
 
 type MainConnection = Connection & Pick<SQLiteDatabase, 'isInTransactionSync'>;
 
+async function ensureArchivedColumn(db: MainConnection) {
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
+  if (!columns.some((column) => column.name === 'archived')) {
+    await db.execAsync(
+      'ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
+    );
+  }
+}
+
 /** Rebuilds the kind constraint without deleting the children of any Transaction. */
 async function migrateInvestments(db: MainConnection) {
   if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
@@ -325,12 +334,7 @@ async function migrateInvestments(db: MainConnection) {
       INSERT INTO new_transactions SELECT * FROM transactions;
       DROP TABLE transactions;
       ALTER TABLE new_transactions RENAME TO transactions;`);
-    const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
-    if (!columns.some((column) => column.name === 'archived')) {
-      await db.execAsync(
-        'ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
-      );
-    }
+    await ensureArchivedColumn(db);
     await db.execAsync(`${legsSchema}
       PRAGMA user_version = ${LEGS_SCHEMA_VERSION};`);
     await checkLedger(db);
@@ -345,14 +349,9 @@ async function migrateInvestments(db: MainConnection) {
 
 async function migrateArchivedAccounts(db: MainConnection) {
   if (db.isInTransactionSync()) throw new Error('Run the migration outside a transaction.');
-  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
   await db.execAsync('BEGIN EXCLUSIVE');
   try {
-    if (!columns.some((column) => column.name === 'archived')) {
-      await db.execAsync(
-        'ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
-      );
-    }
+    await ensureArchivedColumn(db);
     await db.execAsync(legsSchema);
     await db.execAsync(`PRAGMA user_version = ${LEGS_SCHEMA_VERSION}`);
     await db.execAsync('COMMIT');

@@ -17,7 +17,12 @@ import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
 import { parseRouteId } from '@/lib/account-selection';
-import { archiveAccount, parseOpeningBalance, restoreAccount } from '@/lib/accounts';
+import {
+  archiveAccount,
+  isActiveLiquidAccount,
+  parseOpeningBalance,
+  restoreAccount,
+} from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import {
   investmentHistory,
@@ -406,37 +411,29 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const totalReturn = investmentReturnTotals(metrics, overview.rate)
     .map((row) => formatBalance(row.amountMinor, row.currencyCode))
     .join(' · ');
-  const liquid = overview.accounts.filter(
-    (item) => !item.archived && !item.card && !item.isInvestment,
-  );
+  const liquid = overview.accounts.filter(isActiveLiquidAccount);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
-  const confirmArchive = () => {
+  const runArchiveAction = (work: () => Promise<void>) => {
     if (archivePending) return;
     setArchiveError(undefined);
     startArchive(async () => {
       try {
-        await archiveAccount(id);
-        setArchiving(false);
-        router.back();
+        await work();
       } catch (error) {
         setArchiveError(String(error));
       }
     });
   };
-  const restore = () => {
-    if (archivePending) return;
-    setArchiveError(undefined);
-    startArchive(async () => {
-      try {
-        await restoreAccount(id);
-      } catch (error) {
-        setArchiveError(String(error));
-      }
+  const confirmArchive = () =>
+    runArchiveAction(async () => {
+      await archiveAccount(id);
+      setArchiving(false);
+      router.back();
     });
-  };
+  const restore = () => runArchiveAction(() => restoreAccount(id));
 
   return (
     <View style={styles.screen}>

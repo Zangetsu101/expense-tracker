@@ -18,3 +18,15 @@ export function currencySymbol(currency: string): string {
 export function byMainCurrency(main: string) {
   return (a: string, b: string) => Number(b === main) - Number(a === main) || a.localeCompare(b);
 }
+
+/** Active Accounts, their main Currency, and their unique Currencies sorted with main first. */
+export function activeCurrencySummary<
+  T extends { currencyCode: string; isFavorite: number; archived?: number },
+>(accounts: T[]) {
+  const active = accounts.filter((account) => !account.archived);
+  const mainCurrency = mainCurrencyOf(active);
+  const currencies = [...new Set(active.map((account) => account.currencyCode))].sort(
+    byMainCurrency(mainCurrency),
+  );
+  return { active, mainCurrency, currencies };
+}
