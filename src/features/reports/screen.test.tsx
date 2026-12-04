@@ -111,8 +111,9 @@ const spend = (date: number, amountMinor: number, categoryId = 11, categoryName 
     date,
     amountMinor,
   }) satisfies Spend;
-/** Groceries of 10.00 on the 2nd of December, January and February, and 25.00 this month. */
+/** Groceries of 10.00 on the 2nd of November to February, and 25.00 this month. */
 const history = [
+  spend(day(2025, 11, 2), 1000),
   spend(day(2025, 12, 2), 1000),
   spend(day(2026, 1, 2), 1000),
   spend(day(2026, 2, 2), 1000),
@@ -343,14 +344,37 @@ test('with history, the cards compare with usual, the rows get markers, and a ca
   const pace = await screen.findByRole('button', {
     name: /^Pace, \$15\.00 above usual, \$25\.00 by day 15/,
   });
-  expect(screen.getByRole('button', { name: /^Movers, Food \+\$15\.00/ })).toBeOnTheScreen();
-  expect(await screen.findByLabelText('above usual')).toBeOnTheScreen();
+  expect(
+    screen.getByRole('button', { name: /^Movers, No change against usual, Last month/ }),
+  ).toBeOnTheScreen();
+  expect(await screen.findByLabelText('above usual month')).toBeOnTheScreen();
+  expect(screen.getByText('$15.00 above your usual month of $10.00')).toBeOnTheScreen();
+  expect(
+    screen.getByText(
+      '▲ shows a Category that is already a fifth or more above its usual full month.',
+    ),
+  ).toBeOnTheScreen();
 
   await user.press(pace);
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/reports/pace',
     params: { currency: 'USD' },
   });
+});
+
+test('an Expense that comes earlier than usual gets no marker', async () => {
+  // Groceries of 25.00 usually come on the 20th. This month they came on the 2nd.
+  jest
+    .mocked(spendDays)
+    .mockResolvedValue([
+      ...[day(2025, 12, 20), day(2026, 1, 20), day(2026, 2, 20)].map((date) => spend(date, 2500)),
+      spend(day(2026, 3, 2), 2500),
+    ]);
+  await renderScreen();
+
+  await screen.findByRole('button', { name: /^Movers, / });
+  expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
+  expect(screen.queryByText(/above your usual month/)).not.toBeOnTheScreen();
 });
 
 test('a parent Category gets the marker of its total, not of its own Expenses', async () => {
@@ -372,13 +396,14 @@ test('a parent Category gets the marker of its total, not of its own Expenses', 
   await renderScreen();
 
   const food = await screen.findByRole('button', { name: 'Food, $20.00' });
-  await waitFor(() => expect(within(food).getByLabelText('above usual')).toBeOnTheScreen());
+  await waitFor(() => expect(within(food).getByLabelText('above usual month')).toBeOnTheScreen());
+  expect(within(food).getByText('$10.00 above your usual month of $10.00')).toBeOnTheScreen();
   await user.press(food);
   const ownRow = screen.getByRole('link', { name: 'Food, $10.00' });
-  expect(within(ownRow).queryByLabelText('above usual')).not.toBeOnTheScreen();
-  expect(
-    within(screen.getByRole('link', { name: 'Coffee, $10.00' })).getByLabelText('above usual'),
-  ).toBeOnTheScreen();
+  expect(within(ownRow).queryByLabelText('above usual month')).not.toBeOnTheScreen();
+  const coffee = screen.getByRole('link', { name: 'Coffee, $10.00' });
+  expect(within(coffee).getByLabelText('above usual month')).toBeOnTheScreen();
+  expect(within(coffee).getByText('Usually nothing in a month')).toBeOnTheScreen();
 });
 
 test('the Trends follow the selected Account', async () => {

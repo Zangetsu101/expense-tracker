@@ -147,7 +147,7 @@ function PaceCard({ accountId, currency, monthStart, today }: Scope) {
 
 function MoversCard({ accountId, currency, monthStart, today }: Scope) {
   const { data } = useSuspenseQuery(trendQuery(accountId ?? null, 'month', monthStart, today));
-  const movers = moverRows(data.rows, data.periods, today, currency, 'current');
+  const movers = moverRows(data.rows, data.periods, currency, 1);
   const open = () => router.push(trendHref('movers', accountId, currency));
   if (movers.status === 'notEnough')
     return (
@@ -168,7 +168,7 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
       title="Movers"
       head={changed.length ? label(changed[0]) : 'No change against usual'}
       headColor={changed[0] && changed[0].nowMinor < changed[0].usualMinor ? c.accent : c.warning}
-      note={changed.slice(1, 3).map(label).join(' · ') || `By day ${movers.dayOfPeriod}`}
+      note={changed.slice(1, 3).map(label).join(' · ') || 'Last month'}
       picture={
         <ChangeBars
           {...art}

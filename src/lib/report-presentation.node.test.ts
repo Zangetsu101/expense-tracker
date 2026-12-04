@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeMark, currencyTotals, hasChildren, scopeCurrencies } from './report-presentation.ts';
+import {
+  currencyTotals,
+  hasChildren,
+  isAboveUsual,
+  scopeCurrencies,
+} from './report-presentation.ts';
 
 const accounts = [
   { id: 1, currencyCode: 'BDT' },
@@ -78,11 +83,10 @@ test('a Currency with no activity has zero totals', () => {
   });
 });
 
-test('a marker shows a change of at least a fifth of usual', () => {
-  assert.equal(changeMark(120, 100), 'up');
-  assert.equal(changeMark(119, 100), null);
-  assert.equal(changeMark(80, 100), 'down');
-  assert.equal(changeMark(81, 100), null);
-  assert.equal(changeMark(5, 0), 'up');
-  assert.equal(changeMark(0, 0), null);
+test('a marker shows spending of at least a fifth above usual', () => {
+  assert.equal(isAboveUsual(120, 100), true);
+  assert.equal(isAboveUsual(119, 100), false);
+  assert.equal(isAboveUsual(50, 100), false);
+  assert.equal(isAboveUsual(5, 0), true);
+  assert.equal(isAboveUsual(0, 0), false);
 });

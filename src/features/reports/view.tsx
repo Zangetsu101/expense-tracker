@@ -525,21 +525,19 @@ function SummaryLine({
   );
 }
 
-type Mark = 'up' | 'down' | null;
-/** A parent and its own Expenses can have the same id, so each level has its own map. */
+/** The spending so far of a Category that is above its usual full month. */
+type Mark = { nowMinor: number; usualMinor: number };
+/**
+ * Only the Categories above usual have an entry. A parent and its own Expenses can have the
+ * same id, so each level has its own map.
+ */
 export type Marks = { parents: Map<number | null, Mark>; children: Map<number | null, Mark> };
 const categoryName = (name: string | null) => name ?? 'Uncategorized';
 
-function MarkText({ mark }: { mark: Mark }) {
-  if (!mark) return null;
-  return (
-    <Text
-      accessibilityLabel={mark === 'up' ? 'above usual' : 'below usual'}
-      style={{ color: mark === 'up' ? c.warning : c.accent, fontSize: theme.type.caption }}
-    >
-      {mark === 'up' ? ' ▲' : ' ▼'}
-    </Text>
-  );
+function markText({ nowMinor, usualMinor }: Mark, currency: string) {
+  if (usualMinor <= 0) return 'Usually nothing in a month';
+  const above = formatBalance(nowMinor - usualMinor, currency);
+  return `${above} above your usual month of ${formatBalance(usualMinor, currency)}`;
 }
 
 function ShareRow({
@@ -553,7 +551,7 @@ function ShareRow({
   row: CategoryShare;
   currency: string;
   top: number;
-  mark: Mark;
+  mark: Mark | null;
   toggle?: { open: boolean };
   small?: boolean;
 }) {
@@ -566,7 +564,14 @@ function ShareRow({
         <Text style={{ color: c.text, flex: 1, fontSize: small ? theme.type.detail : undefined }}>
           {name}
           {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
-          <MarkText mark={mark} />
+          {mark && (
+            <Text
+              accessibilityLabel="above usual month"
+              style={{ color: c.warning, fontSize: theme.type.caption }}
+            >
+              {' ▲'}
+            </Text>
+          )}
         </Text>
         <Text
           style={{
@@ -589,6 +594,11 @@ function ShareRow({
           }}
         />
       </View>
+      {mark && (
+        <Text style={{ color: c.warning, fontSize: theme.type.caption }}>
+          {markText(mark, currency)}
+        </Text>
+      )}
     </View>
   );
 }
@@ -792,8 +802,10 @@ export function TotalsView({
             onOpenTransactions={onOpenTransactions}
           />
         )}
-        {marks && marks.parents.size > 0 && (
-          <Note>▲ ▼ show a change of a fifth or more against your usual amount by this day.</Note>
+        {marks && marks.parents.size + marks.children.size > 0 && (
+          <Note>
+            ▲ shows a Category that is already a fifth or more above its usual full month.
+          </Note>
         )}
       </Card>
     </View>

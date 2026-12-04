@@ -126,7 +126,7 @@ test('Pace shows the comparison and the projection, and says when the usual mont
       'Usual is the median of the last 6 months at the same day. It uses 3 months now.',
     ),
   ).toBeOnTheScreen();
-  expect(spendDays).toHaveBeenCalledWith(null, day(2025, 8, 1), day(2026, 4, 1));
+  expect(spendDays).toHaveBeenCalledWith(null, day(2025, 7, 1), day(2026, 4, 1));
 });
 
 test('Pace shows the amount left for each day while spending is below the usual month', async () => {
@@ -162,15 +162,31 @@ test('Pace for a week compares the weeks that start on Saturday', async () => {
   await renderWithQueries(<PaceScreen />);
   await screen.findByText('Not enough history');
   // Sunday 15 March 2026. Its week started on Saturday 14 March.
-  expect(spendDays).toHaveBeenCalledWith(null, day(2026, 1, 24), day(2026, 3, 21));
+  expect(spendDays).toHaveBeenCalledWith(null, day(2026, 1, 17), day(2026, 3, 21));
 });
 
-test('Movers opens a parent, links a child to its Transactions, and compares the last month', async () => {
+/** 10.00 of Groceries and 2.00 of Coffee from October to January, more in February, and an early Expense this month. */
+const moverHistory = [
+  ...[10, 11, 12, 1].flatMap((m) => {
+    const y = m === 1 ? 2026 : 2025;
+    return [spend(day(y, m, 2), 1000), spend(day(y, m, 2), 200, coffee)];
+  }),
+  spend(day(2026, 2, 2), 2500),
+  spend(day(2026, 2, 3), 100, coffee),
+  spend(day(2026, 3, 2), 9000),
+];
+
+test('Movers compares last month in full, opens a parent, and links a child to its Transactions', async () => {
   const user = userEvent.setup();
+  jest.mocked(spendDays).mockResolvedValue(moverHistory);
   await renderWithQueries(<MoversScreen />);
 
   expect(await screen.findByText('$14.00 above usual')).toBeOnTheScreen();
+  expect(screen.getByText('Against your usual for a full month')).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: 'February 2026' })).toBeChecked();
+  expect(screen.queryByRole('radio', { name: /so far/ })).not.toBeOnTheScreen();
   const food = screen.getByRole('button', { name: 'Food, $26.00' });
+  expect(screen.getByText('$26.00 spent · usually $12.00')).toBeOnTheScreen();
   await user.press(food);
   expect(food).toBeExpanded();
   await user.press(screen.getByRole('link', { name: 'Coffee, $1.00' }));
@@ -178,15 +194,32 @@ test('Movers opens a parent, links a child to its Transactions, and compares the
     pathname: '/transactions',
     params: {
       categoryId: '12',
-      startDate: '2026-03-01',
-      endDate: '2026-03-15',
+      startDate: '2026-02-01',
+      endDate: '2026-02-28',
       type: 'EXPENSE',
       reportSpending: '1',
     },
   });
+});
 
-  await user.press(screen.getByRole('radio', { name: 'February 2026' }));
-  expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
+test('Movers compares the month before last with the 6 months before it', async () => {
+  const user = userEvent.setup();
+  jest.mocked(spendDays).mockResolvedValue(moverHistory);
+  await renderWithQueries(<MoversScreen />);
+  await screen.findByText('$14.00 above usual');
+
+  await user.press(screen.getByRole('radio', { name: 'January 2026' }));
+  expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
+  expect(screen.getByText('No Category changed against usual.')).toBeOnTheScreen();
+});
+
+test('Movers for a week compares last week and the week before it', async () => {
+  mockParams.kind = 'week';
+  jest.mocked(spendDays).mockResolvedValue([]);
+  await renderWithQueries(<MoversScreen />);
+
+  expect(await screen.findByRole('radio', { name: 'Last week' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: '2 weeks ago' })).toBeOnTheScreen();
 });
 
 test('Net worth shows the Accounts, the lending block and the history span', async () => {

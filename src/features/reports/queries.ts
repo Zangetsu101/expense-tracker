@@ -22,7 +22,10 @@ export function rangeReportQuery(range: ReportRange, accountId: number | undefin
   });
 }
 
-/** Daily spending for the current period and the 7 periods before it: enough for Pace and both Movers modes. */
+/**
+ * Daily spending for the current period and the 8 periods before it. Movers compares the
+ * period before last with the 6 periods before it, so it needs all of them.
+ */
 export function trendQuery(
   accountId: number | null,
   kind: PeriodKind,
@@ -31,7 +34,7 @@ export function trendQuery(
 ) {
   return queryOptions({
     queryKey: [...reportsKey, 'trend', accountId, kind, monthStart, today],
-    queryFn: () => spendHistory(accountId, kind, monthStart, today, 7),
+    queryFn: () => spendHistory(accountId, kind, monthStart, today, 8),
   });
 }
 
