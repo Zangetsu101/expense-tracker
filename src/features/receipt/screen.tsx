@@ -107,6 +107,7 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
   // The form edits this copy. Thus a refresh does not change an open form.
   const [snapshot, setSnapshot] = useState<Receipt>();
   const editing = snapshot !== undefined;
+  // After a delete, the screen keeps the deleted receipt so that it never shows "Not found".
   // The screen stays mounted during goBack, and the refetch then returns null.
   const [deletedReceipt, setDeletedReceipt] = useState<Receipt>();
   const [dirty, setDirty] = useState(false);
