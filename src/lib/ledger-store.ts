@@ -1,6 +1,7 @@
 // Reads and writes of Transactions in the legs schema. Every write goes through
 // toTransactionRow() and toLegs(), so the rows always have the shape of their kind.
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { isActiveAccount, type ActiveAccount, type ArchivableAccount } from './account-archive.ts';
 import {
   parseTransaction,
   toLegs,
@@ -84,17 +85,46 @@ function accountIdsOf(transaction: NewTransaction): number[] {
   }
 }
 
-/** The Currency of each Account of the Transaction. Throws if an Account is missing. */
-async function currencies(tx: Reader, transaction: NewTransaction) {
+/**
+ * True when a Leg can go on the Account, or move to it: the Account is active. A Leg that is
+ * already on an archived Account can stay there.
+ */
+export const canTakeNewLeg = <A extends ArchivableAccount>(
+  account: A,
+): account is ActiveAccount<A> => isActiveAccount(account);
+
+/**
+ * SQL that is true when the Account with the alias `account` can take a new Leg.
+ *
+ * No trigger checks this rule. A restore inserts the Legs of archived Accounts, and an edit can
+ * delete the Legs of a Transaction and insert them again. A trigger on `legs` cannot tell these
+ * writes from a new Leg.
+ */
+export const canTakeNewLegSql = (account: string) => `(${account}.archived = 0)`;
+
+/**
+ * The Currency of each Account of the Transaction. Throws if an Account is missing, or if a
+ * Leg goes on an archived Account that is not in `accountsWithLeg`.
+ */
+async function checkedCurrencies(
+  tx: Reader,
+  transaction: NewTransaction,
+  accountsWithLeg: number[] = [],
+) {
   const ids = accountIdsOf(transaction);
   const rows = ids.length
-    ? await tx.getAllAsync<{ id: number; currencyCode: string }>(
-        `SELECT id, currencyCode FROM accounts WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ? await tx.getAllAsync<{ id: number; name: string; currencyCode: string; takesNewLeg: number }>(
+        `SELECT a.id, a.name, a.currencyCode, ${canTakeNewLegSql('a')} AS takesNewLeg
+        FROM accounts a
+        WHERE a.id IN (${ids.map(() => '?').join(', ')})`,
         ids,
       )
     : [];
   const map = new Map(rows.map((row) => [row.id, row.currencyCode]));
   if (ids.some((id) => !map.has(id))) throw new Error('Account not found.');
+  const archived = rows.find((row) => !row.takesNewLeg && !accountsWithLeg.includes(row.id));
+  if (archived)
+    throw new Error(`${archived.name} is archived. Restore it or choose another Account.`);
   return (id: number) => map.get(id)!;
 }
 
@@ -125,7 +155,7 @@ async function assertAllowedAccount(tx: Reader, transaction: NewTransaction) {
 /** Saves a new Transaction with its legs, and returns its id. */
 export async function insertTransaction(tx: Writer, transaction: NewTransaction): Promise<number> {
   await assertAllowedAccount(tx, transaction);
-  const legs = toLegs(transaction, await currencies(tx, transaction));
+  const legs = toLegs(transaction, await checkedCurrencies(tx, transaction));
   const row = toTransactionRow(transaction);
   const result = await tx.runAsync(
     'INSERT INTO transactions (kind, direction, date, categoryId, note, excludeFromReport) VALUES (?, ?, ?, ?, ?, ?)',
@@ -141,7 +171,15 @@ export async function insertTransaction(tx: Writer, transaction: NewTransaction)
  */
 export async function updateTransaction(tx: Writer, transaction: Transaction) {
   await assertAllowedAccount(tx, transaction);
-  const legs = toLegs(transaction, await currencies(tx, transaction));
+  const old = await tx.getAllAsync<{
+    id: number;
+    accountId: number | null;
+    personId: number | null;
+  }>(`SELECT id, accountId, personId FROM legs WHERE transactionId = ? ORDER BY ${legOrder}`, [
+    transaction.id,
+  ]);
+  const accountsWithLeg = old.flatMap(({ accountId }) => (accountId === null ? [] : [accountId]));
+  const legs = toLegs(transaction, await checkedCurrencies(tx, transaction, accountsWithLeg));
   const row = toTransactionRow(transaction);
   const result = await tx.runAsync(
     'UPDATE transactions SET kind = ?, direction = ?, date = ?, categoryId = ?, note = ?, excludeFromReport = ? WHERE id = ?',
@@ -157,10 +195,6 @@ export async function updateTransaction(tx: Writer, transaction: Transaction) {
   );
   if (result.changes !== 1)
     throw new Error('Transaction was changed or removed. Reload before saving.');
-  const old = await tx.getAllAsync<{ id: number; personId: number | null }>(
-    `SELECT id, personId FROM legs WHERE transactionId = ? ORDER BY ${legOrder}`,
-    [transaction.id],
-  );
   // toLegs() gives Account legs first, and the source before the destination.
   const same =
     old.length === legs.length &&

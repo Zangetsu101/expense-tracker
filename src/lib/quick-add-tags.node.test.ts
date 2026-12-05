@@ -191,3 +191,17 @@ test('an Expense on an Investment names the Accounts that it can use', async () 
     sqlite.exec('DELETE FROM accounts WHERE id = 40');
   }
 });
+
+test('a save fails with a clear error when its Account was archived after the form opened', async () => {
+  sqlite.exec("INSERT INTO accounts (id, name, currencyCode) VALUES (41, 'Wallet', 'BDT')");
+  try {
+    sqlite.exec('UPDATE accounts SET archived = 1 WHERE id = 41');
+    await assert.rejects(
+      addQuickTransaction({ ...input, accountId: 41 }, ''),
+      /Wallet is archived\. Restore it or choose another Account\./,
+    );
+    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM legs WHERE accountId = 41').get().n, 0);
+  } finally {
+    sqlite.exec('DELETE FROM accounts WHERE id = 41');
+  }
+});
