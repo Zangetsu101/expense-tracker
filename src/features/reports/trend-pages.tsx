@@ -24,9 +24,9 @@ import {
   type NetWorthSpan,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames, type DayRange } from '@/lib/periods';
-import type { SpendRow } from '@/lib/reports';
-import { aboveText, monthPeriodName, shortMonthName, signed } from './trends.tsx';
+import { dayParts, monthNames } from '@/lib/periods';
+import type { spendHistory } from '@/lib/reports';
+import { aboveText, monthPeriodName, shortDay, shortMonthName, signed } from './trends.tsx';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   moverRows,
@@ -53,10 +53,6 @@ import {
   SegmentedSwitch,
 } from './view.tsx';
 
-const shortDay = (day: number) => {
-  const { date, month } = dayParts(day);
-  return `${date} ${monthNames[month].slice(0, 3)}`;
-};
 const thousands = (minor: number) => `${Math.round(minor / 100000)}k`;
 
 function useToday() {
@@ -273,14 +269,14 @@ function MoverHeader({
   small,
   value,
   color,
-  above = false,
-}: Omit<RowProps, 'currency'> & { value: string; color: string; above?: boolean }) {
+  mark,
+}: Omit<RowProps, 'currency'> & { value: string; color: string; mark?: ReactNode }) {
   const fontSize = small ? theme.type.detail : undefined;
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
       <Text style={{ color: c.text, flex: 1, fontSize }}>
         {row.name ?? 'Uncategorized'}
-        {above && <AboveUsualArrow />}
+        {mark}
         {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
       </Text>
       <Text style={{ color, fontVariant: ['tabular-nums'], fontSize }}>
@@ -356,7 +352,7 @@ function SoFarValue({ kind, ...props }: RowProps & { kind: PeriodKind }) {
         {...props}
         value={formatBalance(row.nowMinor, currency)}
         color={above ? c.warning : c.text}
-        above={above}
+        mark={above && <AboveUsualArrow />}
       />
       <Meter {...row} />
       <Note>{soFarNote(row, currency, kind)}</Note>
@@ -379,11 +375,10 @@ function treeRows(rows: MoverRow[], order?: (a: MoverLine, b: MoverLine) => numb
 
 type TabProps = {
   scope: ReturnType<typeof useTrendScope>;
-  history: { periods: DayRange[]; rows: SpendRow[] };
-  today: number;
+  history: Awaited<ReturnType<typeof spendHistory>>;
 };
 
-function SoFarTab({ scope, history, today }: TabProps) {
+function SoFarTab({ scope, history, today }: TabProps & { today: number }) {
   const movers = periodSoFar(history.rows, history.periods, today, scope.currency);
   if (movers.status === 'notEnough')
     return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
@@ -480,7 +475,6 @@ function MoversContent() {
     scope.kind === 'week'
       ? { soFar: 'This week so far', last: 'Last week' }
       : { soFar: `${shortMonthName(current)} so far`, last: shortMonthName(last) };
-  const Tab = tab === 'soFar' ? SoFarTab : LastTab;
   return (
     <>
       <Note>{scope.label}</Note>
@@ -494,7 +488,11 @@ function MoversContent() {
         onSelect={setTab}
         fontSize={theme.type.detail}
       />
-      <Tab scope={scope} history={data} today={today} />
+      {tab === 'soFar' ? (
+        <SoFarTab scope={scope} history={data} today={today} />
+      ) : (
+        <LastTab scope={scope} history={data} />
+      )}
     </>
   );
 }

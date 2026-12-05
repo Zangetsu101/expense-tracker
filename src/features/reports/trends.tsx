@@ -39,9 +39,13 @@ export function monthPeriodName(period: DayRange, today: number, monthStart: num
 export function shortMonthName({ start, end }: DayRange) {
   const first = dayParts(start);
   if (first.date === 1) return monthNames[first.month];
-  const last = dayParts(end - 1);
-  const short = (month: number) => monthNames[month].slice(0, 3);
-  return `${first.date} ${short(first.month)} – ${last.date} ${short(last.month)}`;
+  return `${shortDay(start)} – ${shortDay(end - 1)}`;
+}
+
+/** A day with its short month, for example "25 Oct". */
+export function shortDay(day: number) {
+  const { date, month } = dayParts(day);
+  return `${date} ${monthNames[month].slice(0, 3)}`;
 }
 
 export function aboveText(nowMinor: number, usualMinor: number, currency: string) {
