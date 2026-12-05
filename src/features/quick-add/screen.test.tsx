@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { notifyManager, type QueryClient } from '@tanstack/react-query';
 import { AccessibilityInfo, Alert, BackHandler, Keyboard } from 'react-native';
 import { router } from 'expo-router';
@@ -974,4 +982,38 @@ test('a cross-Currency dividend uses one amount and saves Income in the liquid A
     }),
     '',
   );
+});
+
+test('only a Liquid Account destination offers a Dividend, and a card clears the choice', async () => {
+  const user = userEvent.setup();
+  mockParams = { mode: 'TRANSFER', accountId: '3', toId: '1' };
+  jest.mocked(listAccounts).mockResolvedValue([
+    ...accounts,
+    {
+      id: 3,
+      name: 'Fund',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      archived: false,
+      kind: 'INVESTMENT',
+    },
+    {
+      id: 4,
+      name: 'Visa',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      archived: false,
+      kind: 'CREDIT_CARD',
+      card: { parentAccountId: null, statementDay: null, dueDay: null },
+    },
+  ]);
+  jest.mocked(lastDividendCategory).mockResolvedValue(null);
+  const { mode } = await open();
+  await mode('Dividend payout');
+  expect(screen.getByRole('radio', { name: 'Dividend payout' })).toBeChecked();
+  const destination = () => within(screen.getByLabelText('Transfer destination'));
+  await user.press(destination().getByRole('button', { name: /^Visa/ }));
+  expect(screen.queryByRole('radio', { name: 'Dividend payout' })).toBeNull();
+  await user.press(destination().getByRole('button', { name: /^Cash/ }));
+  expect(screen.getByRole('radio', { name: 'Capital withdrawal' })).toBeChecked();
 });

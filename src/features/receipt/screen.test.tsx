@@ -1396,6 +1396,21 @@ test('adding a split to an Expense filters Accounts to its Currency', async () =
   expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
 });
 
+test('the edit form of a Dividend offers only Dividend destinations', async () => {
+  const user = userEvent.setup();
+  jest.mocked(loadEditableTransaction).mockResolvedValue({
+    ...transaction,
+    type: 'INCOME',
+    kind: 'INCOME',
+    categoryId: null,
+    dividendInvestmentName: 'Fund',
+  });
+  await renderScreen();
+  await openEditor(user);
+  expect(await screen.findByRole('button', { name: 'Bank, USD' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+});
+
 test('unlinking an excluded reimbursement requires an Income Category', async () => {
   const user = userEvent.setup();
   jest.mocked(loadEditableTransaction).mockResolvedValue({

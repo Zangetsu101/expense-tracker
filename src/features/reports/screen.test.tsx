@@ -451,6 +451,16 @@ test('the Trends follow the selected Account', async () => {
   expect(await screen.findByRole('button', { name: /^Balance, \$0\.00/ })).toBeOnTheScreen();
 });
 
+test('the Account picker leaves out archived Accounts', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...bank, archived: true }]);
+  await renderScreen();
+  await screen.findByLabelText('Income, $120.00');
+  await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
+  expect(screen.getByRole('button', { name: 'Cash' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Bank' })).not.toBeOnTheScreen();
+});
+
 test('a new Account keeps the old Trend cards dimmed until the new numbers arrive', async () => {
   const user = userEvent.setup();
   await renderScreen();

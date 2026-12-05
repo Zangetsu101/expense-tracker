@@ -462,6 +462,54 @@ test('Lending retries its own read and keeps Accounts usable', async () => {
   expect(listManagedAccounts).toHaveBeenCalledTimes(1);
 });
 
+test('the default source of a new card is only an active Liquid Account', async () => {
+  const user = userEvent.setup();
+  const visa = {
+    ...bank,
+    id: 3,
+    name: 'Visa',
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: null, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...bank, archived: true }, visa]);
+  jest.mocked(accountBalances).mockResolvedValue([cash, bank, visa].map((a) => balance(a, 0)));
+  await renderScreen();
+  await screen.findByRole('button', { name: 'Cash' });
+  await user.press(screen.getByRole('button', { name: 'Add account' }));
+  await user.press(screen.getByRole('radio', { name: 'Credit card' }));
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeOnTheScreen();
+  for (const name of ['Bank, USD', 'Visa, USD'])
+    expect(screen.queryByRole('button', { name })).not.toBeOnTheScreen();
+});
+
+test('Cash & banks lists only active Liquid Accounts', async () => {
+  jest.mocked(listManagedAccounts).mockResolvedValue([bank, { ...cash, archived: true }]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(bank, 0), balance(cash, 0)]);
+  await renderScreen();
+  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
+});
+
+test('archiving warns only about active cards that pay from the Account', async () => {
+  const user = userEvent.setup();
+  const card = {
+    ...bank,
+    id: 3,
+    name: 'Visa',
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: 1, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
+  const oldCard = { ...card, id: 4, name: 'Old card', archived: true } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, card, oldCard]);
+  jest.mocked(accountBalances).mockResolvedValue([cash, card, oldCard].map((a) => balance(a, 0)));
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: 'Cash' }));
+  await user.press(screen.getByRole('button', { name: 'Archive account' }));
+  expect(screen.getByText(/Default settlement account for Visa/)).toBeOnTheScreen();
+  expect(screen.queryByText(/Old card/)).not.toBeOnTheScreen();
+});
+
 test('create a card with a parent in another Currency, statement days and an opening amount owed', async () => {
   const user = userEvent.setup();
   jest.mocked(listManagedAccounts).mockResolvedValue([cash]);

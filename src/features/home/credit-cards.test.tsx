@@ -148,6 +148,30 @@ test('the card shows all owed, the Bill left after a part payment, and spending 
   });
 });
 
+test('a card without a default source settles from a Liquid Account, not from another card', async () => {
+  const user = userEvent.setup();
+  const amex: DeckCreditCard = {
+    ...newCard,
+    id: 8,
+    name: 'Amex',
+    card: { ...newCard.card, parentAccountId: null },
+    bill: { ...newCard.bill, accountId: 8, parentAccountId: null },
+  };
+  const unpaid = {
+    ...visa,
+    card: { ...visa.card, parentAccountId: null },
+    bill: { ...visa.bill, parentAccountId: null },
+  };
+  deck([amex, bank, unpaid]);
+  await renderHome();
+  const card = await screen.findByLabelText('Visa');
+  await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '7000' },
+  });
+});
+
 test('a new card with spending only after its last statement shows the amount owed and no Bill yet', async () => {
   deck([bank, newCard]);
   await renderHome();

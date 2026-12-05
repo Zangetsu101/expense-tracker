@@ -300,6 +300,20 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
     (await listManagedAccounts()).some((a) => a.isFavorite === 1),
     false,
   );
+  await createAccount({
+    name: 'Archive Fund',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'INVESTMENT',
+  });
+  const fund = (await listManagedAccounts()).find((a) => a.name === 'Archive Fund');
+  await archiveAccount(fund.id);
+  await restoreAccount(fund.id);
+  assert.equal(
+    (await listManagedAccounts()).some((a) => a.isFavorite === 1),
+    false,
+    'a restored Investment does not become the Favorite',
+  );
   await restoreAccount(fallback.id);
   assert.equal((await listManagedAccounts()).find((a) => a.id === fallback.id).isFavorite, 1);
 
