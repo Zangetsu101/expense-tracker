@@ -51,6 +51,10 @@ jest.mock('@/components/app-sheet', () => {
     ),
   };
 });
+jest.mock('@/lib/investments', () => ({
+  ...jest.requireActual<typeof import('@/lib/investments')>('@/lib/investments'),
+  investmentBalances: jest.fn(async () => []),
+}));
 jest.mock('@/lib/accounts', () => {
   const actual = jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts');
   return {
@@ -488,6 +492,16 @@ test('Cash & banks lists only active Liquid Accounts', async () => {
   await renderScreen();
   expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
+});
+
+test('Investments lists only active Investments', async () => {
+  const fund = { ...bank, id: 4, name: 'Fund', kind: 'INVESTMENT' } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...fund, archived: true }]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 0), balance(fund, 0)]);
+  await renderScreen();
+  expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
+  expect(screen.queryByText('Investments')).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
 });
 
