@@ -24,8 +24,9 @@ import {
   type NetWorthSpan,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames } from '@/lib/periods';
-import { aboveText, monthPeriodName, periodName, signed } from './trends.tsx';
+import { dayParts, monthNames, type DayRange } from '@/lib/periods';
+import type { SpendRow } from '@/lib/reports';
+import { aboveText, monthPeriodName, shortMonthName, signed } from './trends.tsx';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   moverRows,
@@ -33,6 +34,7 @@ import {
   paceResult,
   periodSoFar,
   usualPeriods,
+  type AgainstUsual,
   type MoverRow,
   type PeriodKind,
 } from '@/lib/usual-spending';
@@ -86,7 +88,7 @@ function Headline({
   note,
 }: {
   label: string;
-  head: string;
+  head: ReactNode;
   color: string;
   note?: string;
 }) {
@@ -256,19 +258,41 @@ export function PaceScreen() {
   );
 }
 
-function MoverValue({
-  row,
-  currency,
-  largest,
-  toggle,
-  small,
-}: {
+type MoverLine = Omit<MoverRow, 'children'> & { amountMinor: number };
+type RowProps = {
   row: Omit<MoverRow, 'children'>;
   currency: string;
-  largest: number;
   toggle?: { open: boolean };
   small: boolean;
-}) {
+};
+
+/** The Category name and the amount at the top of a Movers row. */
+function MoverHeader({
+  row,
+  toggle,
+  small,
+  value,
+  color,
+  above = false,
+}: Omit<RowProps, 'currency'> & { value: string; color: string; above?: boolean }) {
+  const fontSize = small ? theme.type.detail : undefined;
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
+      <Text style={{ color: c.text, flex: 1, fontSize }}>
+        {row.name ?? 'Uncategorized'}
+        {above && <AboveUsualArrow />}
+        {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
+      </Text>
+      <Text style={{ color, fontVariant: ['tabular-nums'], fontSize }}>
+        {value}
+        {!toggle && row.id !== null && <Text style={{ color: c.accent }}> ›</Text>}
+      </Text>
+    </View>
+  );
+}
+
+function MoverValue({ largest, ...props }: RowProps & { largest: number }) {
+  const { row, currency } = props;
   const change = row.nowMinor - row.usualMinor;
   let color: string = c.text;
   if (change > 0) color = c.warning;
@@ -276,24 +300,7 @@ function MoverValue({
   const size = `${(Math.abs(change) / Math.max(1, largest)) * 50}%` as const;
   return (
     <View style={{ gap: 6 }}>
-      <View
-        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}
-      >
-        <Text style={{ color: c.text, flex: 1, fontSize: small ? theme.type.detail : undefined }}>
-          {row.name ?? 'Uncategorized'}
-          {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
-        </Text>
-        <Text
-          style={{
-            color,
-            fontVariant: ['tabular-nums'],
-            fontSize: small ? theme.type.detail : undefined,
-          }}
-        >
-          {signed(change, currency)}
-          {!toggle && row.id !== null && <Text style={{ color: c.accent }}> ›</Text>}
-        </Text>
-      </View>
+      <MoverHeader {...props} value={signed(change, currency)} color={color} />
       <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>
         <View
           style={{
@@ -325,135 +332,103 @@ function MoverValue({
   );
 }
 
-/** The note under a row of the period so far, for example "50% of usual month ৳12,428 · ৳6,210 left". */
-function soFarNote(row: Omit<MoverRow, 'children'>, currency: string, kind: PeriodKind) {
-  if (row.usualMinor <= 0) return `Usually nothing in a ${kind}`;
-  const share = `${Math.round((row.nowMinor / row.usualMinor) * 100)}% of usual ${kind} ${formatBalance(row.usualMinor, currency)}`;
-  const difference = row.nowMinor - row.usualMinor;
-  if (difference === 0) return share;
-  return `${share} · ${formatBalance(Math.abs(difference), currency)} ${difference > 0 ? 'above' : 'left'}`;
+/** "৳6,210 left" when spending is below usual, or "৳8,673 above". */
+function gapText({ nowMinor, usualMinor }: AgainstUsual, currency: string) {
+  const difference = nowMinor - usualMinor;
+  return `${formatBalance(Math.abs(difference), currency)} ${difference > 0 ? 'above' : 'left'}`;
 }
 
-function SoFarValue({
-  row,
-  currency,
-  kind,
-  toggle,
-  small,
-}: {
-  row: Omit<MoverRow, 'children'>;
-  currency: string;
-  kind: PeriodKind;
-  toggle?: { open: boolean };
-  small: boolean;
-}) {
+/** The note under a row of the period so far, for example "50% of usual month ৳12,428 · ৳6,210 left". */
+function soFarNote(row: AgainstUsual, currency: string, kind: PeriodKind) {
+  if (row.usualMinor <= 0) return `Usually nothing in a ${kind}`;
+  const share = `${Math.round((row.nowMinor / row.usualMinor) * 100)}% of usual ${kind} ${formatBalance(row.usualMinor, currency)}`;
+  return isAboveUsual(row) || row.nowMinor < row.usualMinor
+    ? `${share} · ${gapText(row, currency)}`
+    : share;
+}
+
+function SoFarValue({ kind, ...props }: RowProps & { kind: PeriodKind }) {
+  const { row, currency } = props;
   const above = isAboveUsual(row);
-  const fontSize = small ? theme.type.detail : undefined;
   return (
     <View style={{ gap: 6 }}>
-      <View
-        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}
-      >
-        <Text style={{ color: c.text, flex: 1, fontSize }}>
-          {row.name ?? 'Uncategorized'}
-          {above && <AboveUsualArrow />}
-          {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
-        </Text>
-        <Text
-          style={{ color: above ? c.warning : c.text, fontVariant: ['tabular-nums'], fontSize }}
-        >
-          {formatBalance(row.nowMinor, currency)}
-          {!toggle && row.id !== null && <Text style={{ color: c.accent }}> ›</Text>}
-        </Text>
-      </View>
+      <MoverHeader
+        {...props}
+        value={formatBalance(row.nowMinor, currency)}
+        color={above ? c.warning : c.text}
+        above={above}
+      />
       <Meter {...row} />
       <Note>{soFarNote(row, currency, kind)}</Note>
     </View>
   );
 }
 
-type MoversTab = 'soFar' | 'last';
+/** The rows for CategoryTree. The amount of each row is the spending in the period. */
+function treeRows(rows: MoverRow[], order?: (a: MoverLine, b: MoverLine) => number) {
+  const line = <R extends Omit<MoverRow, 'children'>>(row: R) => ({
+    ...row,
+    amountMinor: row.nowMinor,
+  });
+  const result = rows.map((row) => {
+    const children = row.children.map(line);
+    return { ...line(row), children: order ? children.sort(order) : children };
+  });
+  return order ? result.sort(order) : result;
+}
 
-function MoversContent() {
-  const today = useToday();
-  const scope = useTrendScope();
-  const [tab, setTab] = useState<MoversTab>('soFar');
-  const { data } = useSuspenseQuery(
-    trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
-  );
-  const [current, last] = data.periods;
-  const movers =
-    tab === 'soFar'
-      ? periodSoFar(data.rows, data.periods, today, scope.currency)
-      : moverRows(data.rows, data.periods, scope.currency);
-  const target = tab === 'soFar' ? current : last;
-  const names =
-    scope.kind === 'week'
-      ? { soFar: 'This week so far', last: 'Last week' }
-      : { soFar: `${periodName(current)} so far`, last: periodName(last) };
-  const switcher = (
-    <SegmentedSwitch
-      options={(['soFar', 'last'] as const).map((value) => ({
-        value,
-        text: names[value],
-        label: names[value],
-      }))}
-      selected={tab}
-      onSelect={setTab}
-      fontSize={theme.type.detail}
-    />
-  );
+type TabProps = {
+  scope: ReturnType<typeof useTrendScope>;
+  history: { periods: DayRange[]; rows: SpendRow[] };
+  today: number;
+};
+
+function SoFarTab({ scope, history, today }: TabProps) {
+  const movers = periodSoFar(history.rows, history.periods, today, scope.currency);
   if (movers.status === 'notEnough')
-    return (
-      <>
-        <Note>{scope.label}</Note>
-        {switcher}
-        <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />
-      </>
-    );
-  const openTransactions = (categoryId: number) =>
-    router.push(transactionsHref(categoryId, target, scope.accountId));
-  if (tab === 'soFar') {
-    const total = { nowMinor: movers.totalNowMinor, usualMinor: movers.totalUsualMinor };
-    const difference = total.nowMinor - total.usualMinor;
-    const usual = `your usual ${scope.kind} of ${formatBalance(total.usualMinor, scope.currency)}`;
-    const rows = movers.rows
-      .map((row) => ({
-        ...row,
-        amountMinor: row.nowMinor,
-        children: row.children
-          .map((child) => ({ ...child, amountMinor: child.nowMinor }))
-          .sort(aboveUsualFirst),
-      }))
-      .sort(aboveUsualFirst);
-    return (
-      <>
-        <Note>{scope.label}</Note>
-        {switcher}
-        <View style={{ gap: theme.spacing.sm }}>
-          <Headline
-            label={`Spent so far, against your usual full ${scope.kind}`}
-            head={formatBalance(total.nowMinor, scope.currency)}
-            color={c.text}
-          />
-          <Meter {...total} />
-          <Note>
-            Day {today - current.start + 1} of {current.end - current.start} ·{' '}
-            {formatBalance(Math.abs(difference), scope.currency)}{' '}
-            {difference > 0 ? 'above' : 'left of'} {usual}
-          </Note>
-        </View>
-        <CategoryTree<Omit<MoverRow, 'children'> & { amountMinor: number }>
-          rows={rows}
-          currency={scope.currency}
-          renderRow={(row, options) => (
-            <SoFarValue row={row} currency={scope.currency} kind={scope.kind} {...options} />
-          )}
-          onOpenTransactions={openTransactions}
+    return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
+  const [current] = history.periods;
+  const total = { nowMinor: movers.totalNowMinor, usualMinor: movers.totalUsualMinor };
+  const above = total.nowMinor > total.usualMinor;
+  return (
+    <>
+      <View style={{ gap: theme.spacing.sm }}>
+        <Headline
+          label={`Spent so far, against your usual full ${scope.kind}`}
+          head={
+            <>
+              {formatBalance(total.nowMinor, scope.currency)}
+              <Text style={{ color: c.muted, fontSize: theme.type.body, fontWeight: '400' }}>
+                {` of ${formatBalance(total.usualMinor, scope.currency)}`}
+              </Text>
+            </>
+          }
+          color={c.text}
         />
-      </>
-    );
-  }
+        <Meter {...total} warning={above} />
+        <Note>
+          {`Day ${today - current.start + 1} of ${current.end - current.start} · `}
+          {`${gapText(total, scope.currency)} ${above ? '' : 'before '}your usual ${scope.kind}`}
+        </Note>
+      </View>
+      <CategoryTree<MoverLine>
+        rows={treeRows(movers.rows, aboveUsualFirst)}
+        currency={scope.currency}
+        renderRow={(row, options) => (
+          <SoFarValue row={row} currency={scope.currency} kind={scope.kind} {...options} />
+        )}
+        onOpenTransactions={(categoryId) =>
+          router.push(transactionsHref(categoryId, current, scope.accountId))
+        }
+      />
+    </>
+  );
+}
+
+function LastTab({ scope, history }: TabProps) {
+  const movers = moverRows(history.rows, history.periods, scope.currency);
+  if (movers.status === 'notEnough')
+    return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
   const largest = Math.max(
     1,
     ...movers.rows
@@ -465,8 +440,6 @@ function MoversContent() {
   const total = movers.totalNowMinor - movers.totalUsualMinor;
   return (
     <>
-      <Note>{scope.label}</Note>
-      {switcher}
       <Headline
         label={`Against your usual for a full ${scope.kind}`}
         head={aboveText(movers.totalNowMinor, movers.totalUsualMinor, scope.currency)}
@@ -475,17 +448,15 @@ function MoversContent() {
       {changed.length === 0 ? (
         <Note>No Category changed against usual.</Note>
       ) : (
-        <CategoryTree<Omit<MoverRow, 'children'> & { amountMinor: number }>
-          rows={changed.map((row) => ({
-            ...row,
-            amountMinor: row.nowMinor,
-            children: row.children.map((child) => ({ ...child, amountMinor: child.nowMinor })),
-          }))}
+        <CategoryTree<MoverLine>
+          rows={treeRows(changed)}
           currency={scope.currency}
           renderRow={(row, options) => (
             <MoverValue row={row} currency={scope.currency} largest={largest} {...options} />
           )}
-          onOpenTransactions={openTransactions}
+          onOpenTransactions={(categoryId) =>
+            router.push(transactionsHref(categoryId, history.periods[1], scope.accountId))
+          }
         />
       )}
       {same > 0 && (
@@ -493,6 +464,37 @@ function MoversContent() {
           {same} {same === 1 ? 'Category' : 'Categories'} with no change
         </Note>
       )}
+    </>
+  );
+}
+
+function MoversContent() {
+  const today = useToday();
+  const scope = useTrendScope();
+  const [tab, setTab] = useState<'soFar' | 'last'>('soFar');
+  const { data } = useSuspenseQuery(
+    trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
+  );
+  const [current, last] = data.periods;
+  const names =
+    scope.kind === 'week'
+      ? { soFar: 'This week so far', last: 'Last week' }
+      : { soFar: `${shortMonthName(current)} so far`, last: shortMonthName(last) };
+  const Tab = tab === 'soFar' ? SoFarTab : LastTab;
+  return (
+    <>
+      <Note>{scope.label}</Note>
+      <SegmentedSwitch
+        options={(['soFar', 'last'] as const).map((value) => ({
+          value,
+          text: names[value],
+          label: names[value],
+        }))}
+        selected={tab}
+        onSelect={setTab}
+        fontSize={theme.type.detail}
+      />
+      <Tab scope={scope} history={data} today={today} />
     </>
   );
 }

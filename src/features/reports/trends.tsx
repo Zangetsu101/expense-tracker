@@ -12,7 +12,7 @@ import { netWorth } from './net-worth.ts';
 import { netWorthQuery, trendQuery } from './queries.ts';
 import { rangeTitle } from './range.ts';
 import { dayParts, monthNames, type DayRange } from '@/lib/periods';
-import { isAboveUsual } from '@/lib/report-presentation';
+import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   minimumPeriods,
   needsText,
@@ -36,7 +36,7 @@ export function monthPeriodName(period: DayRange, today: number, monthStart: num
 }
 
 /** The name of a month period without the year: "November", or "25 Oct – 24 Nov" for a month that starts on another day. */
-export function periodName({ start, end }: DayRange) {
+export function shortMonthName({ start, end }: DayRange) {
   const first = dayParts(start);
   if (first.date === 1) return monthNames[first.month];
   const last = dayParts(end - 1);
@@ -193,9 +193,8 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
         onPress={open}
       />
     );
-  const soFar = `${periodName(data.periods[0])} so far`;
-  // The rows come with the largest increase first.
-  const above = movers.rows.filter(isAboveUsual);
+  const soFar = `${shortMonthName(data.periods[0])} so far`;
+  const above = movers.rows.filter(isAboveUsual).sort(aboveUsualFirst);
   if (above.length === 0)
     return (
       <TrendCard

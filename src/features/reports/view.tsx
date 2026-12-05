@@ -549,10 +549,14 @@ export function AboveUsualArrow() {
 }
 
 /**
- * Spending so far against the usual full period. The tick is the usual amount. The bar has the
- * warning color when the spending is above usual.
+ * Spending so far against the usual full period. The tick is the usual amount. `warning` is
+ * true by default when the spending is a fifth or more above usual.
  */
-export function Meter({ nowMinor, usualMinor }: AgainstUsual) {
+export function Meter({
+  nowMinor,
+  usualMinor,
+  warning = isAboveUsual({ nowMinor, usualMinor }),
+}: AgainstUsual & { warning?: boolean }) {
   const scale = Math.max(nowMinor, usualMinor, 1);
   const percent = (minor: number) => `${(Math.max(0, minor) / scale) * 100}%` as const;
   return (
@@ -565,7 +569,7 @@ export function Meter({ nowMinor, usualMinor }: AgainstUsual) {
           bottom: 0,
           borderRadius: 6,
           width: percent(nowMinor),
-          backgroundColor: isAboveUsual({ nowMinor, usualMinor }) ? c.warning : c.accent,
+          backgroundColor: warning ? c.warning : c.accent,
         }}
       />
       {usualMinor > 0 && (

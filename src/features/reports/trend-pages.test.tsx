@@ -195,14 +195,13 @@ test('Movers opens on the month so far, with a meter for each Category against i
   expect(await screen.findByRole('radio', { name: 'March so far' })).toBeChecked();
   expect(screen.getByRole('radio', { name: 'February' })).not.toBeChecked();
   expect(screen.getByText('Spent so far, against your usual full month')).toBeOnTheScreen();
-  expect(screen.getByText('$95.00')).toBeOnTheScreen();
-  expect(
-    screen.getByText('Day 15 of 31 · $83.00 above your usual month of $12.00'),
-  ).toBeOnTheScreen();
+  expect(screen.getByText('$95.00 of $12.00')).toBeOnTheScreen();
+  expect(screen.getByText('Day 15 of 31 · $83.00 above your usual month')).toBeOnTheScreen();
   // Food is above usual by more, so it comes before Gifts.
-  expect(
-    screen.getAllByLabelText(/^(Food|Gifts), /).map((row) => row.props.accessibilityLabel),
-  ).toEqual(['Food, $90.00', 'Gifts, $5.00']);
+  const rows = screen.getAllByRole(/^(button|link)$/, { name: /^(Food|Gifts), / });
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveAccessibleName('Food, $90.00');
+  expect(rows[1]).toHaveAccessibleName('Gifts, $5.00');
   expect(screen.getAllByLabelText('above usual month')).toHaveLength(2);
   expect(screen.getByText('750% of usual month $12.00 · $78.00 above')).toBeOnTheScreen();
   expect(screen.getByText('Usually nothing in a month')).toBeOnTheScreen();
@@ -247,21 +246,21 @@ test('Movers so far puts the rows above usual first, then the others by the amou
       spend(day(2026, 3, 3), 500, gifts),
     ]);
   await renderWithQueries(<MoversScreen />);
-  const label = (row: { props: { accessibilityLabel?: string } }) => row.props.accessibilityLabel;
 
   // Transport is $8.00 above usual, but less than a fifth. It comes after Gifts.
   await screen.findByText('Spent so far, against your usual full month');
-  expect(screen.getAllByLabelText(/^(Food|Gifts|Transport), /).map(label)).toEqual([
-    'Food, $36.00',
-    'Gifts, $5.00',
-    'Transport, $58.00',
-  ]);
+  const parents = screen.getAllByRole(/^(button|link)$/, { name: /^(Food|Gifts|Transport), / });
+  ['Food, $36.00', 'Gifts, $5.00', 'Transport, $58.00'].forEach((name, index) =>
+    expect(parents[index]).toHaveAccessibleName(name),
+  );
+  // Above usual, but by less than a fifth: no amount above and no marker.
+  expect(screen.getByText('116% of usual month $50.00')).toBeOnTheScreen();
+  expect(screen.getAllByLabelText('above usual month')).toHaveLength(2);
   await user.press(screen.getByRole('button', { name: 'Food, $36.00' }));
-  expect(screen.getAllByRole('link', { name: /^(Groceries|Snacks|Coffee), / }).map(label)).toEqual([
-    'Groceries, $30.00',
-    'Snacks, $6.00',
-    'Coffee, $0.00',
-  ]);
+  const children = screen.getAllByRole('link', { name: /^(Groceries|Snacks|Coffee), / });
+  ['Groceries, $30.00', 'Snacks, $6.00', 'Coffee, $0.00'].forEach((name, index) =>
+    expect(children[index]).toHaveAccessibleName(name),
+  );
 });
 
 test('Movers so far says when spending is still below the usual month', async () => {
@@ -274,7 +273,7 @@ test('Movers so far says when spending is still below the usual month', async ()
   await renderWithQueries(<MoversScreen />);
 
   expect(
-    await screen.findByText('Day 15 of 31 · $7.00 left of your usual month of $12.00'),
+    await screen.findByText('Day 15 of 31 · $7.00 left before your usual month'),
   ).toBeOnTheScreen();
   expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
   expect(screen.getByText('42% of usual month $12.00 · $7.00 left')).toBeOnTheScreen();
