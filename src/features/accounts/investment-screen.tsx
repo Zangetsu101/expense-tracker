@@ -16,15 +16,10 @@ import { FormButton, FormInput } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
+import { isActiveAccount } from '@/lib/account-archive';
 import { isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { parseRouteId } from '@/lib/account-selection';
-import {
-  archiveAccount,
-  deleteAccount,
-  isActiveLiquidAccount,
-  parseOpeningBalance,
-  restoreAccount,
-} from '@/lib/accounts';
+import { archiveAccount, deleteAccount, parseOpeningBalance, restoreAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import {
   investmentHistory,
@@ -414,7 +409,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const totalReturn = investmentReturnTotals(metrics, overview.rate)
     .map((row) => formatBalance(row.amountMinor, row.currencyCode))
     .join(' · ');
-  const liquid = overview.accounts.filter(isActiveLiquidAccount);
+  const liquid = overview.accounts.filter(isActiveAccount).filter(isLiquidAccount);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>

@@ -54,7 +54,6 @@ jest.mock('@/components/app-sheet', () => {
 jest.mock('@/lib/accounts', () => {
   const actual = jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts');
   return {
-    isActiveLiquidAccount: actual.isActiveLiquidAccount,
     reverseAmountSign: actual.reverseAmountSign,
     listManagedAccounts: jest.fn(),
     createAccount: jest.fn(),
@@ -85,7 +84,7 @@ const cash: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 1,
-  archived: 0,
+  archived: false,
   kind: 'LIQUID',
 };
 const bank: ManagedAccount = {
@@ -94,7 +93,7 @@ const bank: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 0,
-  archived: 0,
+  archived: false,
   kind: 'LIQUID',
 };
 const balance = (account: ManagedAccount, balanceMinor: number): AccountBalance => ({
@@ -297,14 +296,14 @@ test('archiving warns on non-zero balance, favorite, and card parent, then moves
   jest.mocked(archiveAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
       { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
-      { ...cash, archived: 1, isFavorite: 0 },
+      { ...cash, archived: true, isFavorite: 0 },
     ]);
     notifyDataChanged();
   });
   jest.mocked(restoreAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
       { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
-      { ...cash, archived: 0, isFavorite: 0 },
+      { ...cash, archived: false, isFavorite: 0 },
     ]);
     notifyDataChanged();
   });
@@ -332,7 +331,7 @@ test('archiving warns on non-zero balance, favorite, and card parent, then moves
 });
 
 test('all accounts archived shows empty active card with Archived disclosure below', async () => {
-  const archivedCash = { ...cash, archived: 1, isFavorite: 0 };
+  const archivedCash = { ...cash, archived: true, isFavorite: 0 };
   jest.mocked(listManagedAccounts).mockResolvedValue([archivedCash]);
   jest.mocked(accountBalances).mockResolvedValue([balance(archivedCash, 0)]);
   await renderScreen();
@@ -635,7 +634,7 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
     currencyCode: 'USD',
     openingBalanceMinor: 0,
     isFavorite: 0,
-    archived: 0,
+    archived: false,
     isDeletable: 0,
     kind: 'CREDIT_CARD',
     card: { ...emptyCardSettings, parentAccountId: emptyBank.id },
@@ -720,8 +719,8 @@ test('a failed delete hides warnings and bullets, shows the error, and offers on
 
 test('Archived sheet offers Delete account only for empty archived Accounts', async () => {
   const user = userEvent.setup();
-  const archivedEmpty: ManagedAccount = { ...bank, archived: 1, isDeletable: 1 };
-  const archivedUsed: ManagedAccount = { ...cash, archived: 1, isFavorite: 0, isDeletable: 0 };
+  const archivedEmpty: ManagedAccount = { ...bank, archived: true, isDeletable: 1 };
+  const archivedUsed: ManagedAccount = { ...cash, archived: true, isFavorite: 0, isDeletable: 0 };
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([archivedEmpty, archivedUsed]);
   jest
     .mocked(accountBalances)

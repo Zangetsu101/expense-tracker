@@ -10,6 +10,8 @@ import {
   setFavoriteAccount,
   type ManagedAccount,
 } from '@/lib/accounts';
+import { isActiveAccount, type ActiveAccount } from '@/lib/account-archive';
+import { isCreditCardAccount } from '@/lib/account-kind';
 import { activeCurrencySummary } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
@@ -35,7 +37,7 @@ import {
 } from './view.tsx';
 
 type ActiveSheet =
-  | { kind: 'actions'; account: ManagedAccount }
+  | { kind: 'actions'; account: ActiveAccount<ManagedAccount> }
   | { kind: 'confirmArchive'; account: ManagedAccount }
   | { kind: 'confirmDelete'; account: ManagedAccount }
   | { kind: 'archived'; account: ManagedAccount }
@@ -52,12 +54,12 @@ function AccountsActiveContent({
   today: number;
   pending: boolean;
   onAdd: () => void;
-  onSelect: (account: ManagedAccount) => void;
+  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
   onOpenDisplayRate: () => void;
 }) {
   const { data, error, isFetching, refetch } = useSuspenseQuery(accountsOverviewQuery(today));
-  const activeAccounts = data.accounts.filter((account) => !account.archived);
-  const hasArchived = data.accounts.some((account) => !!account.archived);
+  const activeAccounts = data.accounts.filter(isActiveAccount);
+  const hasArchived = data.accounts.some((account) => account.archived);
   const disabled = pending || isFetching;
   return (
     <>
@@ -117,7 +119,7 @@ function AccountsSheetHost({
   if (activeSheet.kind === 'actions') {
     return (
       <AccountActionsSheet
-        account={account}
+        account={activeSheet.account}
         balance={balance}
         bill={bill}
         pending={pending}
@@ -159,10 +161,9 @@ function AccountsSheetHost({
 
   if (activeSheet.kind === 'confirmArchive' || activeSheet.kind === 'confirmDelete') {
     const dependentCards = accounts
-      .filter(
-        (item) =>
-          !item.archived && item.kind === 'CREDIT_CARD' && item.card.parentAccountId === account.id,
-      )
+      .filter(isActiveAccount)
+      .filter(isCreditCardAccount)
+      .filter((item) => item.card.parentAccountId === account.id)
       .map((item) => item.name);
     if (activeSheet.kind === 'confirmDelete') {
       return (

@@ -57,6 +57,7 @@ const cash: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 1000,
   isFavorite: 1,
+  archived: false,
   kind: 'LIQUID',
 };
 const card: ManagedAccount = {
@@ -65,6 +66,7 @@ const card: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 0,
+  archived: false,
   kind: 'CREDIT_CARD',
   card: { parentAccountId: 7, statementDay: null, dueDay: null },
 };

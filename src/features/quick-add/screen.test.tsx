@@ -4,7 +4,8 @@ import { AccessibilityInfo, Alert, BackHandler, Keyboard } from 'react-native';
 import { router } from 'expo-router';
 import { accountsQuery } from '@/lib/account-queries';
 import { createQueryClient } from '@/lib/query-client';
-import { epochDay, listAccounts, type Account } from '@/lib/database';
+import type { ActiveAccount } from '@/lib/account-archive';
+import { epochDay, listAccounts } from '@/lib/database';
 import { creditCardBills } from '@/lib/credit-cards';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { loadFirstTransferRate } from '@/lib/transfer-rate-store';
@@ -89,9 +90,9 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-const accounts: Account[] = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1, kind: 'LIQUID' },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+const accounts: ActiveAccount[] = [
+  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1, archived: false, kind: 'LIQUID' },
+  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, archived: false, kind: 'LIQUID' },
 ];
 const food: ManagedCategory = {
   id: 3,
@@ -364,12 +365,17 @@ test('a completion card names the Account beside the amount, and Income says int
 });
 
 test('a card never selects an Investment Account', async () => {
-  jest
-    .mocked(listAccounts)
-    .mockResolvedValue([
-      ...accounts,
-      { id: 9, name: 'Stocks', currencyCode: 'USD', isFavorite: 0, kind: 'INVESTMENT' },
-    ]);
+  jest.mocked(listAccounts).mockResolvedValue([
+    ...accounts,
+    {
+      id: 9,
+      name: 'Stocks',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      archived: false,
+      kind: 'INVESTMENT',
+    },
+  ]);
   const stocksLunch = { ...lunch, accountId: 9 };
   jest
     .mocked(listCategoryEvidence)
@@ -926,12 +932,17 @@ test('links Income through the expense picker, fills the only outstanding share 
 
 test('a cross-Currency dividend uses one amount and saves Income in the liquid Account', async () => {
   mockParams = { mode: 'TRANSFER', accountId: '3', toId: '1' };
-  jest
-    .mocked(listAccounts)
-    .mockResolvedValue([
-      ...accounts,
-      { id: 3, name: 'Fund', currencyCode: 'EUR', isFavorite: 0, kind: 'INVESTMENT' },
-    ]);
+  jest.mocked(listAccounts).mockResolvedValue([
+    ...accounts,
+    {
+      id: 3,
+      name: 'Fund',
+      currencyCode: 'EUR',
+      isFavorite: 0,
+      archived: false,
+      kind: 'INVESTMENT',
+    },
+  ]);
   const lastCategory = Promise.withResolvers<{ categoryId: number }>();
   jest.mocked(lastDividendCategory).mockReturnValue(lastCategory.promise);
   const { amount, mode, press } = await open();

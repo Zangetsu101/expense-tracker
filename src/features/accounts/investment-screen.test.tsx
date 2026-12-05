@@ -62,6 +62,7 @@ function cachedOverview(options?: {
       currencyCode: 'USD',
       openingBalanceMinor: investedMinor,
       isFavorite: 0,
+      archived: false,
       isDeletable: options?.isDeletable ?? 0,
       kind: 'INVESTMENT',
     },
@@ -73,6 +74,7 @@ function cachedOverview(options?: {
             currencyCode: 'USD',
             openingBalanceMinor: 50000,
             isFavorite: 1,
+            archived: false,
             kind: 'LIQUID' as const,
           },
         ]
@@ -304,7 +306,7 @@ test('an archived Investment shows Restore instead of active transfer actions', 
     prev
       ? {
           ...prev,
-          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: 1 } : a)),
+          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: true } : a)),
         }
       : prev,
   );

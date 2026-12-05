@@ -15,13 +15,9 @@ export type ManagedAccount = {
   currencyCode: string;
   openingBalanceMinor: number;
   isFavorite: number;
-  archived?: number;
+  archived: boolean;
   isDeletable?: number;
 } & AccountKind;
-
-export function isActiveLiquidAccount(account: ManagedAccount): boolean {
-  return !account.archived && account.kind === 'LIQUID';
-}
 
 export function reverseAmountSign(value: string): string {
   const amount = value.trim();
@@ -44,13 +40,16 @@ const isDeletableSql = (alias: string) =>
     AND NOT EXISTS (SELECT 1 FROM investment_dividends WHERE investmentAccountId = ${alias}.id))`;
 
 export async function listManagedAccounts(): Promise<ManagedAccount[]> {
-  return queryAccounts<Omit<ManagedAccount, 'kind'>>(
+  const accounts = await queryAccounts<
+    Omit<ManagedAccount, 'kind' | 'archived'> & { archived: number }
+  >(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
       ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')},
       ${isDeletableSql('a')} AS isDeletable
     FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
   );
+  return accounts.map((account) => ({ ...account, archived: account.archived === 1 }));
 }
 
 export type AccountInput = {

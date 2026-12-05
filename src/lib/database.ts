@@ -1,3 +1,4 @@
+import type { ActiveAccount } from './account-archive.ts';
 import { queryAccounts, type AccountKind } from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
@@ -9,7 +10,7 @@ export type Account = {
   name: string;
   currencyCode: string;
   isFavorite: number;
-  archived?: number;
+  archived: boolean;
 } & AccountKind;
 
 /** The Account fields that a Transaction form shows. */
@@ -60,9 +61,8 @@ export function resetDatabase() {
   connection = undefined;
 }
 
-export async function listAccounts(options?: { includeArchived?: boolean }): Promise<Account[]> {
-  const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
-  return queryAccounts<Omit<Account, 'kind'>>(
+async function readAccounts(where: string) {
+  return queryAccounts<Omit<Account, 'kind' | 'archived'> & { archived: number }>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,
       ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
@@ -70,6 +70,21 @@ export async function listAccounts(options?: { includeArchived?: boolean }): Pro
     ${where}
     ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,
   );
+}
+
+/** Reads the active Accounts, or all Accounts with `includeArchived`. */
+export async function listAccounts(): Promise<ActiveAccount[]>;
+export async function listAccounts(options: { includeArchived: true }): Promise<Account[]>;
+export async function listAccounts(options?: { includeArchived: true }): Promise<Account[]> {
+  if (options?.includeArchived)
+    return (await readAccounts('')).map((account) => ({
+      ...account,
+      archived: account.archived === 1,
+    }));
+  return (await readAccounts('WHERE a.archived = 0')).map((account) => ({
+    ...account,
+    archived: false as const,
+  }));
 }
 export async function setFavoriteAccount(accountId: number) {
   const db = await database();

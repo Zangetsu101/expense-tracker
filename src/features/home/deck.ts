@@ -10,6 +10,8 @@ export type DeckAccountFields = {
   name: string;
   currencyCode: string;
   isFavorite: number;
+  /** Home shows only active Accounts. */
+  archived: false;
   balanceMinor: number;
   /** The local date of the newest Transaction in or out of the Account. */
   lastUsedDay: number | null;

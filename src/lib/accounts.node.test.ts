@@ -259,10 +259,10 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
   await archiveAccount(parent.id);
   const afterArchive = await listManagedAccounts();
-  assert.equal(afterArchive.find((a) => a.id === parent.id).archived, 1);
+  assert.equal(afterArchive.find((a) => a.id === parent.id).archived, true);
   assert.equal(afterArchive.find((a) => a.id === parent.id).isFavorite, 0);
   assert.equal(
-    afterArchive.some((a) => a.isFavorite === 1 && a.archived === 0),
+    afterArchive.some((a) => a.isFavorite === 1 && !a.archived),
     true,
     'favorite moves to another active Account',
   );
@@ -281,7 +281,7 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
   await restoreAccount(parent.id);
   const afterRestore = await listManagedAccounts();
-  assert.equal(afterRestore.find((a) => a.id === parent.id).archived, 0);
+  assert.equal(afterRestore.find((a) => a.id === parent.id).archived, false);
 
   for (const account of afterRestore.filter((a) => !a.archived)) await archiveAccount(account.id);
   assert.equal(
@@ -321,9 +321,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
   );
   assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
   assert.equal(
-    afterParentDelete.some(
-      (a) => a.isFavorite === 1 && a.archived === 0 && a.kind !== 'INVESTMENT',
-    ),
+    afterParentDelete.some((a) => a.isFavorite === 1 && !a.archived && a.kind !== 'INVESTMENT'),
     true,
     'favorite moves to another active non-Investment Account',
   );

@@ -191,7 +191,7 @@ export async function homeDeckData(today: number): Promise<{
 }> {
   const db = await database();
   const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
-    queryAccounts<DeckAccountFields>(
+    queryAccounts<Omit<DeckAccountFields, 'archived'>>(
       db,
       (kindColumns) => `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
       ${kindColumns('a')},
@@ -216,7 +216,8 @@ export async function homeDeckData(today: number): Promise<{
   const bills = await creditCardBills(today);
   return {
     // A card that stops being a card after the Account read has no Bill. It waits for the next read.
-    accounts: accounts.flatMap((account): DeckAccount[] => {
+    accounts: accounts.flatMap((row): DeckAccount[] => {
+      const account = { ...row, archived: false as const };
       if (!isCreditCardAccount(account)) return [account];
       const bill = bills.find(({ accountId }) => accountId === account.id);
       return bill ? [{ ...account, bill }] : [];

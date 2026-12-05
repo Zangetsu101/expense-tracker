@@ -24,6 +24,7 @@ function account(id: number, currencyCode: string, isFavorite = false): ManagedA
     currencyCode,
     openingBalanceMinor: 0,
     isFavorite: Number(isFavorite),
+    archived: false,
     kind: 'LIQUID',
   };
 }

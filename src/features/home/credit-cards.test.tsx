@@ -59,6 +59,7 @@ const bank: DeckAccount = {
   currencyCode: 'BDT',
   balanceMinor: 30000,
   isFavorite: 1,
+  archived: false,
   lastUsedDay: null,
   kind: 'LIQUID',
 };
@@ -69,6 +70,7 @@ const visa: DeckCreditCard = {
   currencyCode: 'BDT',
   balanceMinor: -11000,
   isFavorite: 0,
+  archived: false,
   lastUsedDay: null,
   kind: 'CREDIT_CARD',
   card: { parentAccountId: 1, statementDay: 24, dueDay: 9 },

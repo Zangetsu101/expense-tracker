@@ -7,7 +7,7 @@ import { suggestAmounts, type AmountSuggestion } from '@/lib/amount-suggestions'
 import { formatBalance } from '@/lib/transaction-format';
 import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import type { Account } from '@/lib/database';
+import type { ActiveAccount } from '@/lib/account-archive';
 import { theme } from '@/theme';
 import { categoryEvidenceQuery, type CategoryScope } from '@/features/transaction-form/queries.ts';
 
@@ -44,7 +44,7 @@ type ShownSuggestion = AmountSuggestion & {
   category: ManagedCategory;
   emoji: string | null;
   /** The Account that a tap selects, when it is not the open Account. */
-  switchTo?: Account;
+  switchTo?: ActiveAccount;
 };
 
 type Props = {
@@ -52,7 +52,7 @@ type Props = {
   /** The loaded Categories of the scope. The row shows a card only for one of them. */
   categories: ManagedCategory[];
   /** The Accounts that a card may select. */
-  accounts: Account[];
+  accounts: ActiveAccount[];
   /** The user chose the Account, so the cards keep it. */
   accountChosen: boolean;
   keypadText: string;
@@ -171,7 +171,7 @@ function cardText(
 }
 
 /** The Account that a tap selects. */
-function AccountPill({ account, cutFirst }: { account: Account; cutFirst: boolean }) {
+function AccountPill({ account, cutFirst }: { account: ActiveAccount; cutFirst: boolean }) {
   return (
     <View
       style={{
