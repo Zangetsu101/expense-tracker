@@ -47,7 +47,7 @@ export async function netWorthData(
   >(
     db,
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor,
-      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns}
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
       FROM accounts a ${accountId === null ? '' : 'WHERE a.id = ?'} ORDER BY a.name, a.id`,
     accountId === null ? [] : [accountId],
   ).then(async (accounts) => {

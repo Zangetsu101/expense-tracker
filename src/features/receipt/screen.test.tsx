@@ -27,6 +27,7 @@ import { reimbursementReceipt } from '@/features/home/read-home';
 import type { ListRow } from '@/features/home/list';
 import { renderWithQueries } from '@/test/render-with-queries';
 import TransactionScreen from './screen';
+import { emptyCardSettings } from '@/lib/account-kind';
 
 type HeaderOptions = {
   title?: string;
@@ -201,7 +202,7 @@ const accounts: Account[] = [
     currencyCode: 'EUR',
     isFavorite: 0,
     kind: 'CREDIT_CARD',
-    card: { parentAccountId: null, statementDay: null, dueDay: null },
+    card: emptyCardSettings,
   },
 ];
 

@@ -1199,12 +1199,11 @@ export function AddAccountSheet({
   const { width, height } = useWindowDimensions();
   const { kind } = form;
   const card = cardSettings(form);
-  // The days stay when the user changes the kind and then picks Credit card again.
-  const [lastCard, setLastCard] = useState(card ?? emptyCardSettings);
+  const [rememberedCard, setRememberedCard] = useState(card ?? emptyCardSettings);
   const changeCard = (settings: Partial<CreditCardSettings>) => {
     if (!card) return;
     const next = { ...card, ...settings };
-    setLastCard(next);
+    setRememberedCard(next);
     onChange({ ...form, kind: 'CREDIT_CARD', card: next });
   };
   const copy = {
@@ -1271,7 +1270,7 @@ export function AddAccountSheet({
                     ? reverseAmountSign(form.openingBalance)
                     : form.openingBalance,
               };
-              onChange(withKind(fields, value, { ...lastCard, parentAccountId: null }));
+              onChange(withKind(fields, value, { ...rememberedCard, parentAccountId: null }));
             }}
           />
           <FormInput

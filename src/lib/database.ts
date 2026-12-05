@@ -65,7 +65,7 @@ export async function listAccounts(options?: { includeArchived?: boolean }): Pro
   return queryAccounts<Omit<Account, 'kind'>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,
-      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns}
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
     FROM accounts a
     ${where}
     ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,

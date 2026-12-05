@@ -53,7 +53,7 @@ export function useAccountSheet(
         (card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
       ),
     };
-    setForm(withKind(fields, account.kind, card ?? undefined));
+    setForm(withKind(fields, account.kind, card));
     setFormError(undefined);
     setSheet(true);
   }

@@ -194,7 +194,7 @@ export async function homeDeckData(today: number): Promise<{
     queryAccounts<DeckAccountFields>(
       db,
       (kindColumns) => `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
-      ${kindColumns},
+      ${kindColumns('a')},
       a.openingBalanceMinor
         + COALESCE(SUM(CASE WHEN t.date <= ? THEN l.amountMinor END), 0) AS balanceMinor,
       MAX(CASE WHEN t.date <= ? THEN t.date END) AS lastUsedDay

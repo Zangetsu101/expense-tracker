@@ -1,6 +1,6 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
-/** The settings of a Credit Card. Only a Credit Card has them. */
+/** The settings of a Credit Card. */
 export type CreditCardSettings = {
   /** The liquid Account that pays the card by default, or null. */
   parentAccountId: number | null;
@@ -26,9 +26,11 @@ export const cardSettings = (account: AccountKind): CreditCardSettings | null =>
 export function withKind<Fields extends object>(
   fields: Fields,
   kind: AccountKindName,
-  card = emptyCardSettings,
+  card: CreditCardSettings | null = null,
 ): Fields & AccountKind {
-  return kind === 'CREDIT_CARD' ? { ...fields, kind, card } : { ...fields, kind };
+  return kind === 'CREDIT_CARD'
+    ? { ...fields, kind, card: card ?? emptyCardSettings }
+    : { ...fields, kind };
 }
 
 /**
@@ -61,14 +63,14 @@ function readAccountKind<Row extends AccountKindRow>({
 }
 
 /**
- * Runs a query for Accounts and adds the kind to each row. Write `kindColumns` in the
- * SELECT list of `sql`. The alias of the Account table is `a`.
+ * Runs a query for Accounts and adds the kind to each row. Put `kindColumns(alias)` in the
+ * SELECT list of `sql`, with the alias of the Account table.
  */
 export async function queryAccounts<Fields>(
   db: Pick<SQLiteDatabase, 'getAllAsync'>,
-  sql: (kindColumns: string) => string,
+  sql: (kindColumns: (alias: string) => string) => string,
   params: SQLiteBindValue[] = [],
 ): Promise<(Fields & AccountKind)[]> {
-  const rows = await db.getAllAsync<Fields & AccountKindRow>(sql(accountKindColumns('a')), params);
+  const rows = await db.getAllAsync<Fields & AccountKindRow>(sql(accountKindColumns), params);
   return rows.map((row) => readAccountKind(row) as Fields & AccountKind);
 }

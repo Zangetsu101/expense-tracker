@@ -41,7 +41,7 @@ export async function listManagedAccounts(): Promise<ManagedAccount[]> {
   return queryAccounts<Omit<ManagedAccount, 'kind'>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
-      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns}
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
     FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
   );
 }

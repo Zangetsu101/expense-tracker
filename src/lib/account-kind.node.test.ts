@@ -15,7 +15,8 @@ const adapter = { getAllAsync: async (sql, params) => db.prepare(sql).all(...par
 test('queryAccounts reads each kind from the marker tables', async () => {
   const rows = await queryAccounts(
     adapter,
-    (kindColumns) => `SELECT a.id, ${kindColumns} FROM accounts a WHERE a.id > ? ORDER BY a.id`,
+    (kindColumns) =>
+      `SELECT a.id, ${kindColumns('a')} FROM accounts a WHERE a.id > ? ORDER BY a.id`,
     [0],
   );
   assert.deepEqual(rows, [
