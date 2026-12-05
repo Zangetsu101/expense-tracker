@@ -19,6 +19,7 @@ import { QuickAddDate } from '@/components/quick-add-date';
 import { parseRouteId } from '@/lib/account-selection';
 import {
   archiveAccount,
+  deleteAccount,
   isActiveLiquidAccount,
   parseOpeningBalance,
   restoreAccount,
@@ -36,7 +37,7 @@ import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transact
 import { theme } from '@/theme';
 import { accountsOverviewQuery } from './queries';
 import { useAccountSheet } from './account-editor';
-import { ArchiveConfirmSheet, WriteError } from './view';
+import { ArchiveConfirmSheet, DeleteConfirmSheet, WriteError } from './view';
 
 const c = theme.colors;
 const currentValueLineHeight = 40;
@@ -393,13 +394,17 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   });
   const account = overview.accounts.find((item) => item.id === id && item.isInvestment);
   const metrics = overview.investments.find((item) => item.id === id);
-  const [archiveSheetOpen, setArchiveSheetOpen] = useState(false);
-  const [archivePending, startArchive] = useTransition();
-  const [archiveError, setArchiveError] = useState<string>();
+  const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
+  const [actionPending, startAction] = useTransition();
+  const [actionError, setActionError] = useState<string>();
   const accountSheet = useAccountSheet(overview.accounts, {
     onArchive: () => {
-      setArchiveError(undefined);
-      setArchiveSheetOpen(true);
+      setActionError(undefined);
+      setConfirmAction('archive');
+    },
+    onDelete: () => {
+      setActionError(undefined);
+      setConfirmAction('delete');
     },
   });
   const [updating, setUpdating] = useState(false);
@@ -416,24 +421,30 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
-  const runArchiveAction = (action: () => Promise<void>) => {
-    if (archivePending) return;
-    setArchiveError(undefined);
-    startArchive(async () => {
+  const runAccountAction = (action: () => Promise<void>) => {
+    if (actionPending) return;
+    setActionError(undefined);
+    startAction(async () => {
       try {
         await action();
       } catch (error) {
-        setArchiveError(String(error));
+        setActionError(String(error));
       }
     });
   };
   const confirmArchive = () =>
-    runArchiveAction(async () => {
+    runAccountAction(async () => {
       await archiveAccount(id);
-      setArchiveSheetOpen(false);
+      setConfirmAction(null);
       router.back();
     });
-  const restore = () => runArchiveAction(() => restoreAccount(id));
+  const confirmDelete = () =>
+    runAccountAction(async () => {
+      await deleteAccount(id);
+      setConfirmAction(null);
+      router.back();
+    });
+  const restore = () => runAccountAction(() => restoreAccount(id));
 
   return (
     <View style={styles.screen}>
@@ -491,8 +502,8 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
             </InvestmentSummary>
             {account.archived ? (
               <>
-                {archiveError && <WriteError message={archiveError} />}
-                <FormButton label="Restore investment" loading={archivePending} onPress={restore} />
+                {actionError && <WriteError message={actionError} />}
+                <FormButton label="Restore investment" loading={actionPending} onPress={restore} />
               </>
             ) : (
               <>
@@ -554,15 +565,25 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         renderItem={({ item }) => <HistoryRow row={item} />}
       />
       {accountSheet.sheet}
-      {archiveSheetOpen && (
+      {confirmAction === 'archive' && (
         <ArchiveConfirmSheet
           account={account}
           balance={balance}
           dependentCards={[]}
-          pending={archivePending}
-          error={archiveError}
+          pending={actionPending}
+          error={actionError}
           onConfirm={confirmArchive}
-          onClose={() => setArchiveSheetOpen(false)}
+          onClose={() => setConfirmAction(null)}
+        />
+      )}
+      {confirmAction === 'delete' && (
+        <DeleteConfirmSheet
+          account={account}
+          dependentCards={[]}
+          pending={actionPending}
+          error={actionError}
+          onConfirm={confirmDelete}
+          onClose={() => setConfirmAction(null)}
         />
       )}
       {updating && (

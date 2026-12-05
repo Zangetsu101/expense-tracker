@@ -55,6 +55,7 @@ registerHooks({
 const {
   archiveAccount,
   createAccount,
+  deleteAccount,
   listManagedAccounts,
   parseOpeningBalance,
   restoreAccount,
@@ -253,4 +254,169 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
   await assert.rejects(archiveAccount(999999), /Account not found/);
   await assert.rejects(restoreAccount(999999), /Account not found/);
+});
+
+test('listManagedAccounts reports isDeletable and deleteAccount cleans up links and favorite', async () => {
+  await createAccount({ name: 'Delete Parent', currencyCode: 'BDT', openingBalance: '50' });
+  await createAccount({ name: 'Delete Fallback', currencyCode: 'BDT', openingBalance: '0' });
+  const initial = await listManagedAccounts();
+  const parent = initial.find((a) => a.name === 'Delete Parent');
+  assert.equal(parent.isDeletable, 1);
+
+  await createAccount({
+    name: 'Delete Card',
+    currencyCode: 'BDT',
+    openingBalance: '-10',
+    isCreditCard: true,
+    parentAccountId: parent.id,
+  });
+  const card = (await listManagedAccounts()).find((a) => a.name === 'Delete Card');
+  assert.equal(card.isDeletable, 1);
+  await setFavoriteAccount(parent.id);
+
+  await deleteAccount(parent.id);
+  const afterParentDelete = await listManagedAccounts();
+  assert.equal(
+    afterParentDelete.some((a) => a.id === parent.id),
+    false,
+  );
+  assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
+  assert.equal(
+    afterParentDelete.some((a) => a.isFavorite === 1 && a.archived === 0 && !a.isInvestment),
+    true,
+    'favorite moves to another active non-Investment Account',
+  );
+
+  await deleteAccount(card.id);
+  assert.equal(
+    (await listManagedAccounts()).some((a) => a.id === card.id),
+    false,
+  );
+  assert.equal(
+    db.prepare('SELECT 1 FROM credit_cards WHERE accountId = ?').get(card.id),
+    undefined,
+  );
+
+  await createAccount({
+    name: 'Empty Investment',
+    currencyCode: 'BDT',
+    openingBalance: '100',
+    isInvestment: true,
+  });
+  const investment = (await listManagedAccounts()).find((a) => a.name === 'Empty Investment');
+  assert.equal(investment.isDeletable, 1);
+  await archiveAccount(investment.id);
+  assert.equal(
+    (await listManagedAccounts()).find((a) => a.id === investment.id).isDeletable,
+    1,
+    'archived empty Investment stays deletable',
+  );
+  await deleteAccount(investment.id);
+  assert.equal(
+    (await listManagedAccounts()).some((a) => a.id === investment.id),
+    false,
+  );
+  assert.equal(
+    db.prepare('SELECT 1 FROM investments WHERE accountId = ?').get(investment.id),
+    undefined,
+  );
+
+  await assert.rejects(deleteAccount(999999), /Account not found/);
+});
+
+test('deleteAccount rejects Accounts with Legs or Investments with linked Dividends without side effects', async () => {
+  await createAccount({ name: 'Used Bank', currencyCode: 'BDT', openingBalance: '0' });
+  await createAccount({
+    name: 'Dividend Fund',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    isInvestment: true,
+  });
+  const before = await listManagedAccounts();
+  const usedBank = before.find((a) => a.name === 'Used Bank');
+  const divFund = before.find((a) => a.name === 'Dividend Fund');
+
+  await createAccount({
+    name: 'Used Bank Card',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    isCreditCard: true,
+    parentAccountId: usedBank.id,
+  });
+  const card = (await listManagedAccounts()).find((a) => a.name === 'Used Bank Card');
+  await setFavoriteAccount(usedBank.id);
+
+  const txId = Number(
+    db.prepare("INSERT INTO transactions (kind, date) VALUES ('INCOME', 20000)").run()
+      .lastInsertRowid,
+  );
+  db.prepare(
+    'INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES (?, ?, ?, ?)',
+  ).run(txId, usedBank.id, 'BDT', 500);
+  db.prepare(
+    'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (?, ?)',
+  ).run(txId, divFund.id);
+
+  const afterTx = await listManagedAccounts();
+  assert.equal(afterTx.find((a) => a.id === usedBank.id).isDeletable, 0);
+  assert.equal(afterTx.find((a) => a.id === divFund.id).isDeletable, 0);
+
+  await assert.rejects(
+    deleteAccount(usedBank.id),
+    /A Transaction now uses this Account, so it cannot be deleted\. Archive it instead\./,
+  );
+  await assert.rejects(
+    deleteAccount(divFund.id),
+    /A Transaction now uses this Investment, so it cannot be deleted\. Archive it instead\./,
+  );
+
+  const afterReject = await listManagedAccounts();
+  assert.equal(afterReject.find((a) => a.id === usedBank.id).isFavorite, 1);
+  assert.equal(afterReject.find((a) => a.id === card.id).card.parentAccountId, usedBank.id);
+
+  await createAccount({
+    name: 'Valued Fund',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    isInvestment: true,
+  });
+  const valuedFund = (await listManagedAccounts()).find((a) => a.name === 'Valued Fund');
+  const valTxId = Number(
+    db.prepare("INSERT INTO transactions (kind, date) VALUES ('VALUATION', 20001)").run()
+      .lastInsertRowid,
+  );
+  db.prepare(
+    'INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES (?, ?, ?, ?)',
+  ).run(valTxId, valuedFund.id, 'BDT', 200);
+  assert.equal((await listManagedAccounts()).find((a) => a.id === valuedFund.id).isDeletable, 0);
+  await assert.rejects(
+    deleteAccount(valuedFund.id),
+    /A Transaction now uses this Investment, so it cannot be deleted\. Archive it instead\./,
+  );
+});
+
+test('deleteAccount notifies listeners after commit and clears favoriteAccountId when no active account remains', async () => {
+  const { subscribeDataChanges } = await import('./data-changes.ts');
+  for (const a of (await listManagedAccounts()).filter((x) => !x.archived))
+    await archiveAccount(a.id);
+  await createAccount({ name: 'Solo Favorite', currencyCode: 'BDT', openingBalance: '0' });
+  const solo = (await listManagedAccounts()).find((a) => a.name === 'Solo Favorite');
+  await setFavoriteAccount(solo.id);
+
+  let notifications = 0;
+  const unsubscribe = subscribeDataChanges(() => {
+    notifications += 1;
+  });
+  try {
+    await deleteAccount(solo.id);
+    assert.equal(notifications, 1);
+    assert.equal(
+      db.prepare("SELECT value FROM app_settings WHERE key = 'favoriteAccountId'").get(),
+      undefined,
+    );
+    await assert.rejects(deleteAccount(999999), /Account not found/);
+    assert.equal(notifications, 1, 'failed delete must not notify');
+  } finally {
+    unsubscribe();
+  }
 });

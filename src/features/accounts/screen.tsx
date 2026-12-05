@@ -5,6 +5,7 @@ import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import {
   archiveAccount,
+  deleteAccount,
   restoreAccount,
   setFavoriteAccount,
   type ManagedAccount,
@@ -26,6 +27,7 @@ import {
   ArchivedAccountsSection,
   CashAndBanksSection,
   CreditCardsSection,
+  DeleteConfirmSheet,
   EmptyActiveAccounts,
   HeaderAddButton,
   InvestmentGroup,
@@ -35,6 +37,7 @@ import {
 type ActiveSheet =
   | { kind: 'actions'; account: ManagedAccount }
   | { kind: 'confirmArchive'; account: ManagedAccount }
+  | { kind: 'confirmDelete'; account: ManagedAccount }
   | { kind: 'archived'; account: ManagedAccount }
   | { kind: 'displayRate' }
   | null;
@@ -146,15 +149,30 @@ function AccountsSheetHost({
           onEdit(account);
         }}
         onArchive={() => onChangeSheet({ kind: 'confirmArchive', account })}
+        onDelete={
+          account.isDeletable ? () => onChangeSheet({ kind: 'confirmDelete', account }) : undefined
+        }
         onClose={() => onChangeSheet(null)}
       />
     );
   }
 
-  if (activeSheet.kind === 'confirmArchive') {
+  if (activeSheet.kind === 'confirmArchive' || activeSheet.kind === 'confirmDelete') {
     const dependentCards = accounts
       .filter((item) => !item.archived && item.card?.parentAccountId === account.id)
       .map((item) => item.name);
+    if (activeSheet.kind === 'confirmDelete') {
+      return (
+        <DeleteConfirmSheet
+          account={account}
+          dependentCards={dependentCards}
+          pending={pending}
+          error={error}
+          onConfirm={() => onRunAction(() => deleteAccount(account.id))}
+          onClose={() => onChangeSheet(null)}
+        />
+      );
+    }
     return (
       <ArchiveConfirmSheet
         account={account}
@@ -186,6 +204,9 @@ function AccountsSheetHost({
           router.push({ pathname: '/transactions', params: { accountId: String(account.id) } });
         }
       }}
+      onDelete={
+        account.isDeletable ? () => onChangeSheet({ kind: 'confirmDelete', account }) : undefined
+      }
       onClose={() => onChangeSheet(null)}
     />
   );

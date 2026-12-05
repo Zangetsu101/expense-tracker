@@ -5,6 +5,7 @@ import type { AppSheetProps } from '@/components/app-sheet';
 import {
   archiveAccount,
   createAccount,
+  deleteAccount,
   listManagedAccounts,
   restoreAccount,
   setFavoriteAccount,
@@ -59,6 +60,7 @@ jest.mock('@/lib/accounts', () => {
     updateAccount: jest.fn(),
     setFavoriteAccount: jest.fn(),
     archiveAccount: jest.fn(),
+    deleteAccount: jest.fn(),
     restoreAccount: jest.fn(),
   };
 });
@@ -114,6 +116,7 @@ beforeEach(() => {
     updateAccount,
     setFavoriteAccount,
     archiveAccount,
+    deleteAccount,
     restoreAccount,
   ])
     jest.mocked(fn).mockReset();
@@ -570,4 +573,128 @@ test('creating an Investment frames it as a pooled bucket with an Already invest
       }),
     ),
   );
+});
+
+test('Actions sheet hides Delete account for used Accounts and deletes empty Accounts with warnings', async () => {
+  const user = userEvent.setup();
+  const usedCash: ManagedAccount = { ...cash, isDeletable: 0 };
+  const emptyBank: ManagedAccount = {
+    ...bank,
+    openingBalanceMinor: 25000,
+    isFavorite: 1,
+    isDeletable: 1,
+  };
+  const card: ManagedAccount = {
+    id: 3,
+    name: 'Visa',
+    currencyCode: 'USD',
+    openingBalanceMinor: 0,
+    isFavorite: 0,
+    archived: 0,
+    isDeletable: 0,
+    card: { accountId: 3, parentAccountId: emptyBank.id, statementDay: null, dueDay: null },
+  };
+  const pendingDelete = Promise.withResolvers<void>();
+  jest.mocked(listManagedAccounts).mockResolvedValueOnce([usedCash, emptyBank, card]);
+  jest
+    .mocked(accountBalances)
+    .mockResolvedValue([balance(usedCash, 1500), balance(emptyBank, 25000), balance(card, 0)]);
+  jest.mocked(deleteAccount).mockImplementation(async () => {
+    await pendingDelete.promise;
+    jest
+      .mocked(listManagedAccounts)
+      .mockResolvedValueOnce([
+        usedCash,
+        { ...card, card: { ...card.card!, parentAccountId: null } },
+      ]);
+    notifyDataChanged();
+  });
+  await renderScreen();
+
+  await user.press(await screen.findByRole('button', { name: 'Cash' }));
+  expect(screen.getByRole('button', { name: 'Archive account' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Close' }));
+
+  await user.press(screen.getByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Delete account' }));
+  expect(screen.getByText('Delete Bank?')).toBeOnTheScreen();
+  expect(screen.getByText(/Opening balance of \$250\.00 leaves your totals\./)).toBeOnTheScreen();
+  expect(
+    screen.getByText(/This is your Quick add favorite\. Another active Account takes over\./),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByText(/Visa pays from this Account\. That link is cleared\./),
+  ).toBeOnTheScreen();
+  expect(screen.getByText(/No Transactions use this Account\./)).toBeOnTheScreen();
+  expect(screen.getByText(/You cannot undo this\./)).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+  expect(deleteAccount).toHaveBeenCalledWith(2);
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await user.press(screen.getByRole('button', { name: 'Dismiss sheet' }));
+  expect(screen.getByText('Delete Bank?')).toBeOnTheScreen();
+
+  await act(async () => pendingDelete.resolve());
+  await waitFor(() => expect(screen.queryByText('Delete Bank?')).not.toBeOnTheScreen());
+  expect(screen.queryByRole('button', { name: 'Bank' })).not.toBeOnTheScreen();
+});
+
+test('a failed delete hides warnings and bullets, shows the error, and offers only Close', async () => {
+  const user = userEvent.setup();
+  const emptyBank: ManagedAccount = { ...bank, openingBalanceMinor: 500, isDeletable: 1 };
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, emptyBank]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 0), balance(emptyBank, 500)]);
+  jest
+    .mocked(deleteAccount)
+    .mockRejectedValueOnce(
+      new Error(
+        'A Transaction now uses this Account, so it cannot be deleted. Archive it instead.',
+      ),
+    );
+  await renderScreen();
+
+  await user.press(await screen.findByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Delete account' }));
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+
+  expect(
+    await screen.findByText(
+      /A Transaction now uses this Account, so it cannot be deleted\. Archive it instead\./,
+    ),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText(/Opening balance/)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/You cannot undo this\./)).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText('Delete Bank?')).not.toBeOnTheScreen();
+});
+
+test('Archived sheet offers Delete account only for empty archived Accounts', async () => {
+  const user = userEvent.setup();
+  const archivedEmpty: ManagedAccount = { ...bank, archived: 1, isDeletable: 1 };
+  const archivedUsed: ManagedAccount = { ...cash, archived: 1, isFavorite: 0, isDeletable: 0 };
+  jest.mocked(listManagedAccounts).mockResolvedValueOnce([archivedEmpty, archivedUsed]);
+  jest
+    .mocked(accountBalances)
+    .mockResolvedValue([balance(archivedEmpty, 0), balance(archivedUsed, 0)]);
+  jest.mocked(deleteAccount).mockImplementation(async () => {
+    jest.mocked(listManagedAccounts).mockResolvedValueOnce([archivedUsed]);
+    notifyDataChanged();
+  });
+  await renderScreen();
+
+  await user.press(await screen.findByRole('button', { name: 'Archived (2)' }));
+  await user.press(screen.getByRole('button', { name: 'Cash, archived' }));
+  expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Close' }));
+
+  await user.press(screen.getByRole('button', { name: 'Bank, archived' }));
+  await user.press(screen.getByRole('button', { name: 'Delete account' }));
+  expect(screen.getByText('Delete Bank?')).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+  expect(deleteAccount).toHaveBeenCalledWith(2);
+  expect(await screen.findByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
 });

@@ -10,6 +10,7 @@ export type ManagedAccount = {
   isFavorite: number;
   archived?: number;
   isInvestment?: number;
+  isDeletable?: number;
   card?: CreditCardSettings;
 };
 
@@ -33,6 +34,10 @@ export function parseOpeningBalance(value: string): number {
   return negative ? -minor : minor;
 }
 
+const isDeletableSql = (alias: string) =>
+  `(NOT EXISTS (SELECT 1 FROM legs WHERE accountId = ${alias}.id)
+    AND NOT EXISTS (SELECT 1 FROM investment_dividends WHERE investmentAccountId = ${alias}.id))`;
+
 export async function listManagedAccounts(): Promise<ManagedAccount[]> {
   const db = await database();
   const [cards, accounts] = await Promise.all([
@@ -40,7 +45,8 @@ export async function listManagedAccounts(): Promise<ManagedAccount[]> {
     db.getAllAsync<ManagedAccount>(
       `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
         ${isFavoriteSql('a')} AS isFavorite,
-        EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
+        EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment,
+        ${isDeletableSql('a')} AS isDeletable
       FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
     ),
   ]);
@@ -145,6 +151,27 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
   notifyDataChanged();
 }
 
+type SqlTransaction = Parameters<
+  Parameters<Awaited<ReturnType<typeof database>>['withExclusiveTransactionAsync']>[0]
+>[0];
+
+async function reassignFavorite(tx: SqlTransaction): Promise<void> {
+  const replacement = await tx.getFirstAsync<{ id: number }>(
+    `SELECT a.id FROM accounts a
+    WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
+    ORDER BY a.name COLLATE NOCASE, a.id LIMIT 1`,
+    [],
+  );
+  if (replacement) {
+    await tx.runAsync(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
+      [replacement.id],
+    );
+  } else {
+    await tx.runAsync("DELETE FROM app_settings WHERE key = 'favoriteAccountId'", []);
+  }
+}
+
 export async function archiveAccount(id: number): Promise<void> {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
@@ -157,22 +184,38 @@ export async function archiveAccount(id: number): Promise<void> {
     await tx.runAsync('UPDATE credit_cards SET parentAccountId = NULL WHERE parentAccountId = ?', [
       id,
     ]);
-    if (account.isFavorite) {
-      const replacement = await tx.getFirstAsync<{ id: number }>(
-        `SELECT a.id FROM accounts a
-        WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
-        ORDER BY a.name COLLATE NOCASE, a.id LIMIT 1`,
-        [],
+    if (account.isFavorite) await reassignFavorite(tx);
+  });
+  notifyDataChanged();
+}
+
+export async function deleteAccount(id: number): Promise<void> {
+  const db = await database();
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const account = await tx.getFirstAsync<{
+      id: number;
+      isFavorite: number;
+      isInvestment: number;
+      isDeletable: number;
+    }>(
+      `SELECT a.id, ${isFavoriteSql('a')} AS isFavorite,
+        EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment,
+        ${isDeletableSql('a')} AS isDeletable
+      FROM accounts a WHERE a.id = ?`,
+      [id],
+    );
+    if (!account) throw new Error('Account not found.');
+    if (!account.isDeletable) {
+      const noun = account.isInvestment ? 'Investment' : 'Account';
+      throw new Error(
+        `A Transaction now uses this ${noun}, so it cannot be deleted. Archive it instead.`,
       );
-      if (replacement) {
-        await tx.runAsync(
-          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
-          [replacement.id],
-        );
-      } else {
-        await tx.runAsync("DELETE FROM app_settings WHERE key = 'favoriteAccountId'", []);
-      }
     }
+    await tx.runAsync('UPDATE credit_cards SET parentAccountId = NULL WHERE parentAccountId = ?', [
+      id,
+    ]);
+    await tx.runAsync('DELETE FROM accounts WHERE id = ?', [id]);
+    if (account.isFavorite) await reassignFavorite(tx);
   });
   notifyDataChanged();
 }
