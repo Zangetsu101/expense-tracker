@@ -678,28 +678,27 @@ function InvestmentRow({
       }}
       asChild
     >
-      <Pressable
-        accessibilityRole="link"
-        style={({ pressed }) => [
-          styles.insetRow,
-          !first && styles.rowDivider,
-          { opacity: pressed ? 0.7 : 1 },
-        ]}
-      >
-        <View style={styles.rowLeft}>
-          <Text style={styles.rowName}>{account.name}</Text>
-          {metrics && (
-            <Text style={styles.rowSub}>
-              {`Invested ${formatBalance(metrics.investedMinor, currency)} · Return ${returns}`}
-            </Text>
-          )}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text selectable style={[styles.rowAmount, { color: colors.accent }]}>
-            {formatBalance(balance, currency)}
-          </Text>
-          <Text style={{ color: colors.muted, fontSize: 18 }}>›</Text>
-        </View>
+      <Pressable accessibilityRole="link">
+        {({ pressed }) => (
+          <View
+            style={[styles.insetRow, !first && styles.rowDivider, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <View style={styles.rowLeft}>
+              <Text style={styles.rowName}>{account.name}</Text>
+              {metrics && (
+                <Text style={styles.rowSub}>
+                  {`Invested ${formatBalance(metrics.investedMinor, currency)} · Return ${returns}`}
+                </Text>
+              )}
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text selectable style={[styles.rowAmount, { color: colors.accent }]}>
+                {formatBalance(balance, currency)}
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 18 }}>›</Text>
+            </View>
+          </View>
+        )}
       </Pressable>
     </Link>
   );
