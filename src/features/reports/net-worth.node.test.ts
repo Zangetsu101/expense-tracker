@@ -13,7 +13,7 @@ const hooks = registerHooks({
         }
       : next(specifier, context),
 });
-const { netWorth } = await import('./net-worth.ts');
+const { compositionBar, netWorth, worthGroups } = await import('./net-worth.ts');
 hooks.deregister();
 
 const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
@@ -134,7 +134,7 @@ test('Net worth includes the Investment while the Liquid line includes the Credi
   );
   assert.deepEqual(series.accounts, [2700, 2500]);
   assert.deepEqual(series.liquidNet, [1200, 1000]);
-  assert.deepEqual(series.composition, { liquid: 1300, investment: 1500, card: -300 });
+  assert.deepEqual(series.composition, { LIQUID: 1300, INVESTMENT: 1500, CREDIT_CARD: -300 });
 });
 
 test('the composition retains proportions when converted balances round to zero', () => {
@@ -156,6 +156,127 @@ test('the composition retains proportions when converted balances round to zero'
     1,
   );
   assert.equal(series.totalMinor, 1);
-  assert.equal(series.composition.liquid, 1 / 3);
-  assert.equal(series.composition.investment, 1 / 3);
+  assert.equal(series.composition.LIQUID, 1 / 3);
+  assert.equal(series.composition.INVESTMENT, 1 / 3);
+});
+
+const breakdownOf = (accounts, input = {}) =>
+  worthGroups(
+    netWorth({ accounts, changes: [], lending: [], rate, mainCurrency: 'BDT', today, ...input }, 1),
+  );
+const names = (groups) => groups.map((group) => [group.kind, group.accounts.map((a) => a.name)]);
+
+test('the breakdown puts Liquid, then Credit cards, then Investments, with the largest Account first', () => {
+  const account = (id, name, openingBalanceMinor, extra = {}) => ({
+    id,
+    name,
+    currencyCode: 'BDT',
+    openingBalanceMinor,
+    kind: 'LIQUID',
+    ...extra,
+  });
+  const groups = breakdownOf([
+    // With one combined total, the total of a group in another Currency is in the main Currency.
+    { ...wise, id: 1, name: 'Fund', openingBalanceMinor: 9, kind: 'INVESTMENT' },
+    account(2, 'Small', 100),
+    account(3, 'Visa', -50, { kind: 'CREDIT_CARD', card: emptyCardSettings }),
+    account(4, 'Empty', 0),
+    { ...wise, name: 'Wise' },
+    account(6, 'Big overdraft', -700),
+    account(7, 'Amex', -50, { kind: 'CREDIT_CARD', card: emptyCardSettings }),
+    { ...wise, id: 8, name: 'Tiny USD', openingBalanceMinor: 1 },
+  ]);
+  assert.deepEqual(names(groups), [
+    ['LIQUID', ['Wise', 'Big overdraft', 'Small', 'Tiny USD', 'Empty']],
+    ['CREDIT_CARD', ['Amex', 'Visa']],
+    ['INVESTMENT', ['Fund']],
+  ]);
+  assert.deepEqual(
+    groups.map((group) => group.totals),
+    [
+      [{ currencyCode: 'BDT', amountMinor: 500 }],
+      [{ currencyCode: 'BDT', amountMinor: -100 }],
+      [{ currencyCode: 'BDT', amountMinor: 900 }],
+    ],
+  );
+  assert.deepEqual(
+    groups.map((group) => group.share),
+    [500 / 1300, -100 / 1300, 900 / 1300],
+  );
+});
+
+test('the breakdown hides an empty archived Account and puts other archived Accounts last', () => {
+  const groups = breakdownOf([
+    { ...cash, id: 1, name: 'Old empty', openingBalanceMinor: 0, archived: 1 },
+    { ...cash, id: 2, name: 'Old with money', openingBalanceMinor: 5000, archived: 1 },
+    { ...cash, id: 3, name: 'Cash', openingBalanceMinor: 10 },
+    {
+      ...cash,
+      id: 4,
+      name: 'Old card',
+      openingBalanceMinor: 0,
+      archived: 1,
+      kind: 'CREDIT_CARD',
+      card: emptyCardSettings,
+    },
+  ]);
+  assert.deepEqual(names(groups), [['LIQUID', ['Cash', 'Old with money']]]);
+});
+
+test('without a Display Rate, the breakdown sorts by Currency with zero balances last, and gives a total for each Currency', () => {
+  const groups = breakdownOf(
+    [
+      { ...wise, id: 5, name: 'Small USD', openingBalanceMinor: 1 },
+      wise,
+      cash,
+      { ...cash, id: 6, name: 'Coins', openingBalanceMinor: 5 },
+      { ...cash, id: 7, name: 'Empty', openingBalanceMinor: 0 },
+      { ...cash, id: 8, name: 'Overdraft', openingBalanceMinor: -2000 },
+      card,
+    ],
+    { rate: null },
+  );
+  assert.deepEqual(names(groups), [
+    ['LIQUID', ['Overdraft', 'Cash', 'Coins', 'Wise', 'Small USD', 'Empty']],
+    ['CREDIT_CARD', ['Card']],
+  ]);
+  assert.deepEqual(groups[0].totals, [
+    { currencyCode: 'BDT', amountMinor: -995 },
+    { currencyCode: 'USD', amountMinor: 11 },
+  ]);
+  assert.deepEqual(groups[1].totals, [{ currencyCode: 'BDT', amountMinor: 0 }]);
+  assert.deepEqual(
+    groups.map((group) => group.share),
+    [null, null],
+  );
+});
+
+test('the breakdown has no share when net worth is zero or less', () => {
+  assert.equal(breakdownOf([{ ...cash, openingBalanceMinor: -10 }])[0].share, null);
+  const zero = breakdownOf([
+    { ...cash, openingBalanceMinor: 10 },
+    { ...card, openingBalanceMinor: -10 },
+  ]);
+  assert.deepEqual(
+    zero.map((group) => group.share),
+    [null, null],
+  );
+});
+
+test('the composition bar shows the amount owed on Credit Cards as a part of the Liquid amount', () => {
+  assert.deepEqual(compositionBar({ LIQUID: 1000, CREDIT_CARD: -300, INVESTMENT: 500 }), {
+    LIQUID: 700,
+    CREDIT_CARD: 300,
+    INVESTMENT: 500,
+  });
+  assert.deepEqual(compositionBar({ LIQUID: 1000, CREDIT_CARD: 200, INVESTMENT: -5 }), {
+    LIQUID: 1000,
+    CREDIT_CARD: 0,
+    INVESTMENT: 0,
+  });
+  assert.deepEqual(compositionBar({ LIQUID: 100, CREDIT_CARD: -300, INVESTMENT: 0 }), {
+    LIQUID: 0,
+    CREDIT_CARD: 300,
+    INVESTMENT: 0,
+  });
 });

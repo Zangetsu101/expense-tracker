@@ -131,6 +131,22 @@ test('netWorthData reads month changes up to today and the lending as it happene
   assert.equal(one.mainCurrency, 'BDT');
 });
 
+test('netWorthData keeps an archived Account and marks it', async () => {
+  try {
+    sqlite.exec('UPDATE accounts SET archived = 1 WHERE id = 2');
+    const { accounts } = await netWorthData(null, today);
+    assert.deepEqual(
+      accounts.map((a) => [a.name, a.archived]),
+      [
+        ['Cash', 0],
+        ['Wise', 1],
+      ],
+    );
+  } finally {
+    sqlite.exec('UPDATE accounts SET archived = 0 WHERE id = 2');
+  }
+});
+
 test('netWorthData adds the received amount of a Transfer between Currencies', async () => {
   try {
     addTransaction(sqlite, {

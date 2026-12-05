@@ -12,6 +12,8 @@ export type NetWorthAccount = {
   currencyCode: string;
   openingBalanceMinor: number;
   investment?: InvestmentBalance;
+  /** 1 for an archived Account. Its history stays in net worth. */
+  archived?: number;
 } & AccountKind;
 /** The change of one Account in one calendar month. */
 export type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
@@ -33,7 +35,7 @@ export type NetWorthSeries = {
   /** The total of the Accounts at each point. */
   accounts: number[];
   liquidNet: number[];
-  composition: { liquid: number; investment: number; card: number };
+  composition: Composition;
   /** The total of the Accounts, plus what people owe you, less what you owe, at each point. */
   withLending: number[];
   totalMinor: number;
@@ -47,13 +49,17 @@ export type NetWorth = {
   accounts: (NetWorthAccount & { balanceMinor: number; mainMinor: number | null })[];
 };
 export type NetWorthSpan = 6 | 12 | 'all';
-
-/** The part of the net worth composition that each Account kind adds to. */
-export const compositionPart = {
-  LIQUID: 'liquid',
-  INVESTMENT: 'investment',
-  CREDIT_CARD: 'card',
-} as const satisfies Record<AccountKindName, keyof NetWorthSeries['composition']>;
+/** The balance of the Accounts of each kind. */
+export type Composition = Record<AccountKindName, number>;
+export type BalanceRow = NetWorth['accounts'][number];
+export type WorthGroup = {
+  kind: AccountKindName;
+  /** The total in each Currency that has an Account in the group. */
+  totals: { currencyCode: string; amountMinor: number }[];
+  /** The part of net worth, or null when each Currency has its own total or net worth is zero or less. */
+  share: number | null;
+  accounts: BalanceRow[];
+};
 
 function owed(lending: LendingMove[], day: number) {
   const totals = new Map<string, { oweYouMinor: number; youOweMinor: number }>();
@@ -98,15 +104,15 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
     const debts = owed(lending, day);
     return currencies.map((currencyCode) => {
       const owedHere = debts.get(currencyCode) ?? { oweYouMinor: 0, youOweMinor: 0 };
-      const composition = { liquid: 0, investment: 0, card: 0 };
+      const composition: Composition = { LIQUID: 0, INVESTMENT: 0, CREDIT_CARD: 0 };
       for (const account of accounts) {
         if (account.currencyCode === currencyCode)
-          composition[compositionPart[account.kind]] += balanceAt(account, month);
+          composition[account.kind] += balanceAt(account, month);
       }
       return {
         currencyCode,
-        balance: composition.liquid + composition.investment + composition.card,
-        ...composition,
+        balance: composition.LIQUID + composition.INVESTMENT + composition.CREDIT_CARD,
+        composition,
         ...owedHere,
       };
     });
@@ -125,9 +131,9 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
     );
   const combined = {
     accounts: inMain((row) => row.balance),
-    liquid: inMain((row) => row.liquid, convertToUnrounded),
-    investment: inMain((row) => row.investment, convertToUnrounded),
-    card: inMain((row) => row.card, convertToUnrounded),
+    liquid: inMain((row) => row.composition.LIQUID, convertToUnrounded),
+    investment: inMain((row) => row.composition.INVESTMENT, convertToUnrounded),
+    card: inMain((row) => row.composition.CREDIT_CARD, convertToUnrounded),
     oweYou: inMain((row) => row.oweYouMinor),
     youOwe: inMain((row) => row.youOweMinor),
   };
@@ -141,7 +147,11 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
     currencyCode,
     accounts: balances,
     liquidNet: liquid.map((value, k) => Math.round(value + card[k])),
-    composition: { liquid: liquid.at(-1)!, investment: investment.at(-1)!, card: card.at(-1)! },
+    composition: {
+      LIQUID: liquid.at(-1)!,
+      INVESTMENT: investment.at(-1)!,
+      CREDIT_CARD: card.at(-1)!,
+    },
     withLending: balances.map((value, k) => value + oweYou[k] - youOwe[k]),
     totalMinor: balances.at(-1)!,
     lending: { oweYouMinor: oweYou.at(-1)!, youOweMinor: youOwe.at(-1)! },
@@ -151,9 +161,9 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
     : currencies.map((currencyCode, index) =>
         makeSeries(currencyCode, {
           accounts: perCurrency.map((rows) => rows[index].balance),
-          liquid: perCurrency.map((rows) => rows[index].liquid),
-          investment: perCurrency.map((rows) => rows[index].investment),
-          card: perCurrency.map((rows) => rows[index].card),
+          liquid: perCurrency.map((rows) => rows[index].composition.LIQUID),
+          investment: perCurrency.map((rows) => rows[index].composition.INVESTMENT),
+          card: perCurrency.map((rows) => rows[index].composition.CREDIT_CARD),
           oweYou: perCurrency.map((rows) => rows[index].oweYouMinor),
           youOwe: perCurrency.map((rows) => rows[index].youOweMinor),
         }),
@@ -174,4 +184,84 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
       };
     }),
   };
+}
+
+export const breakdownOrder: AccountKindName[] = ['LIQUID', 'CREDIT_CARD', 'INVESTMENT'];
+
+/** How the groups sort and add up their Accounts, for one combined total or for each Currency. */
+type GroupRules = {
+  currencyOrder: (row: BalanceRow) => number;
+  size: (row: BalanceRow) => number;
+  totals: (accounts: BalanceRow[]) => NetWorthSeries[];
+  share: (kind: AccountKindName) => number | null;
+};
+
+function groupRules(result: NetWorth): GroupRules {
+  const { series } = result;
+  if (combinedCurrency(result) === null)
+    return {
+      currencyOrder: (row) => series.findIndex((item) => item.currencyCode === row.currencyCode),
+      size: (row) => Math.abs(row.balanceMinor),
+      totals: (accounts) =>
+        series.filter(({ currencyCode }) =>
+          accounts.some((row) => row.currencyCode === currencyCode),
+        ),
+      share: () => null,
+    };
+  const [main] = series;
+  return {
+    currencyOrder: () => 0,
+    size: (row) => Math.abs(row.mainMinor ?? row.balanceMinor),
+    totals: () => series,
+    share: (kind) => (main.totalMinor > 0 ? main.composition[kind] / main.totalMinor : null),
+  };
+}
+
+/** An archived Account shows only when its balance is not zero, so the rows add up to the group total. */
+export function worthGroups(result: NetWorth): WorthGroup[] {
+  const rules = groupRules(result);
+  const zeroLast = (row: BalanceRow) => Number(row.balanceMinor === 0);
+  const shown = result.accounts
+    .filter((row) => !row.archived || row.balanceMinor !== 0)
+    .sort(
+      (a, b) =>
+        (a.archived ?? 0) - (b.archived ?? 0) ||
+        zeroLast(a) - zeroLast(b) ||
+        rules.currencyOrder(a) - rules.currencyOrder(b) ||
+        rules.size(b) - rules.size(a) ||
+        a.name.localeCompare(b.name),
+    );
+  return breakdownOrder.flatMap((kind) => {
+    const accounts = shown.filter((row) => row.kind === kind);
+    if (!accounts.length) return [];
+    return [
+      {
+        kind,
+        accounts,
+        totals: rules.totals(accounts).map(({ currencyCode, composition }) => ({
+          currencyCode,
+          amountMinor: composition[kind],
+        })),
+        share: rules.share(kind),
+      },
+    ];
+  });
+}
+
+/**
+ * The sizes of the parts of the composition bar. The amount owed on Credit Cards takes its part
+ * out of the Liquid part, so the two parts together show the money in Liquid Accounts.
+ */
+export function compositionBar({ LIQUID, CREDIT_CARD, INVESTMENT }: Composition): Composition {
+  const owed = Math.max(0, -CREDIT_CARD);
+  return {
+    LIQUID: Math.max(0, LIQUID - owed),
+    CREDIT_CARD: owed,
+    INVESTMENT: Math.max(0, INVESTMENT),
+  };
+}
+
+/** The Currency of the one combined total, or null when each Currency has its own total. */
+export function combinedCurrency(result: NetWorth) {
+  return result.series.length === 1 ? result.series[0].currencyCode : null;
 }
