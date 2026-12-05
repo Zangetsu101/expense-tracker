@@ -1082,6 +1082,15 @@ test('a v3 backup preserves archived Accounts and rejects an archived favorite A
   const oldBank = (await accounts.listManagedAccounts()).find((a) => a.name === 'Old Bank');
   await accounts.archiveAccount(oldBank.id);
   await assert.rejects(accounts.setFavoriteAccount(oldBank.id), /Favorite/);
+  const { listAccounts } = await import('./database.ts');
+  assert.equal(
+    (await listAccounts()).some((a) => a.id === oldBank.id),
+    false,
+  );
+  assert.equal(
+    (await listAccounts({ includeArchived: true })).some((a) => a.id === oldBank.id),
+    true,
+  );
 
   const backup = await backupStore.snapshot();
   assert.equal(backup.schemaVersion, 3);

@@ -62,7 +62,7 @@ export function resetDatabase() {
 }
 
 export async function listAccounts(options?: { includeArchived?: boolean }): Promise<Account[]> {
-  const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
+  const where = options?.includeArchived ? '' : `WHERE ${accountRoleSql('formChoice', 'a.id')}`;
   return queryAccounts<Omit<Account, 'kind'>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,

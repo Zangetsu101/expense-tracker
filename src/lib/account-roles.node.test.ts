@@ -30,6 +30,7 @@ const idsByRole = {
   dividendDestination: [1, 4],
   homeActivity: [1, 2, 4, 5],
   displayRate: [1, 2, 3],
+  formChoice: [1, 2, 3],
   reportsAccount: [1, 2, 3],
 } as const;
 

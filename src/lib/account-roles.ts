@@ -21,9 +21,11 @@ const roles = {
   cardPayer: { kinds: ['LIQUID'], includesArchived: false },
   /** The Liquid Account that the Investment screen suggests for money in and out. */
   investmentCash: { kinds: ['LIQUID'], includesArchived: false },
+  /** An Account that a Transaction form offers as a choice. */
+  formChoice: { kinds: ['LIQUID', 'CREDIT_CARD', 'INVESTMENT'], includesArchived: false },
   /**
    * The Account of an Expense or an Income. A saved Transaction can stay on an archived
-   * Account. The Account list of a new entry hides archived Accounts.
+   * Account. A form offers only the Accounts that can fill both this role and formChoice.
    */
   entryAccount: { kinds: ['LIQUID', 'CREDIT_CARD'], includesArchived: true },
   /** The Liquid Account that receives a Dividend. */
