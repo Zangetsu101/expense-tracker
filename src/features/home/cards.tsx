@@ -120,9 +120,9 @@ export function HomeCard({
   else if (creditCard)
     amount = (
       <Amount
-        minor={creditCard.card.creditMinor || creditCard.card.owedMinor}
+        minor={creditCard.bill.creditMinor || creditCard.bill.owedMinor}
         currency={creditCard.currencyCode}
-        credit={!!creditCard.card.creditMinor}
+        credit={!!creditCard.bill.creditMinor}
       />
     );
   else if (account)
@@ -180,8 +180,8 @@ export function HomeCard({
       </View>
       {!account && <Text style={{ color: c.muted, fontSize: 12 }}>In your accounts</Text>}
       {creditCard && (
-        <Text style={{ color: creditCard.card.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
-          {creditCard.card.creditMinor ? 'Credit' : 'Owed now'}
+        <Text style={{ color: creditCard.bill.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
+          {creditCard.bill.creditMinor ? 'Credit' : 'Owed now'}
         </Text>
       )}
       {amount}
@@ -197,7 +197,7 @@ export function HomeCard({
             }
             creditCards={accounts
               .filter(isCreditCard)
-              .filter((a) => account === null || a.card.parentAccountId === account.id)}
+              .filter((a) => account === null || a.bill.parentAccountId === account.id)}
             context={context}
           />
           <CardBody card={card} context={context} onScrub={setScrub} />
@@ -255,11 +255,7 @@ function BillDue({ bill }: { bill: CardBill }) {
   );
 }
 
-function BillPhaseRow({
-  creditCard: { card: bill, currencyCode },
-}: {
-  creditCard: CreditCardAccount;
-}) {
+function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: CreditCardAccount }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
   const { statementDate } = bill;
   const phase = billPhase(bill);
@@ -305,7 +301,7 @@ function CreditCardBody({
   creditCard: CreditCardAccount;
   onSettle: () => void;
 }) {
-  const { card: bill } = creditCard;
+  const { bill } = creditCard;
   return (
     <View style={{ gap: 8 }}>
       <BillPhaseRow creditCard={creditCard} />
@@ -352,7 +348,7 @@ function AfterCards({
   creditCards: CreditCardAccount[];
   context: CardContext;
 }) {
-  const owing = creditCards.filter((creditCard) => creditCard.card.owedMinor > 0);
+  const owing = creditCards.filter((creditCard) => creditCard.bill.owedMinor > 0);
   if (!owing.length) return null;
   const rate =
     context.displayRate && validDisplayRate(context.displayRate) ? context.displayRate : null;
@@ -361,7 +357,7 @@ function AfterCards({
     convertTo(
       owing.map((creditCard) => ({
         currencyCode: creditCard.currencyCode,
-        amountMinor: pick(creditCard.card),
+        amountMinor: pick(creditCard.bill),
       })),
       rate,
       currency,
@@ -379,15 +375,15 @@ function AfterCards({
       owing.map((creditCard) => ({
         id: creditCard.id,
         currencyCode: creditCard.currencyCode,
-        balanceMinor: creditCard.card.owedMinor,
+        balanceMinor: creditCard.bill.owedMinor,
       })),
       null,
     )
       .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
       .join(' · ')} on cards`;
-  const overdue = owing.some((creditCard) => creditCard.card.overdue);
+  const overdue = owing.some((creditCard) => creditCard.bill.overdue);
   const due = owing
-    .map((creditCard) => creditCard.card)
+    .map((creditCard) => creditCard.bill)
     .filter((bill) => bill.billMinor > 0 && (!overdue || bill.overdue))
     .flatMap((bill) => (bill.dueDate === null ? [] : [bill.dueDate]))
     .sort((a, b) => a - b)[0];

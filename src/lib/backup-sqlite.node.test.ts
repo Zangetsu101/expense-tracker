@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveSource } from '../test/node-source-resolve.ts';
+import { emptyCardSettings } from './account-kind.ts';
 
 const sql = new DatabaseSync(':memory:');
 const adapter = {
@@ -1028,10 +1029,7 @@ test('new Investments clear Favorite and linked Transactions limit conversion', 
   await assert.rejects(accounts.updateAccount(fund.id, input), /Valuations/);
   await assert.rejects(addDividend(2), /liquid destination/);
   await addDividend();
-  for (const kind of [
-    { kind: 'CREDIT_CARD', card: { parentAccountId: null, statementDay: null, dueDay: null } },
-    { kind: 'INVESTMENT' },
-  ])
+  for (const kind of [{ kind: 'CREDIT_CARD', card: emptyCardSettings }, { kind: 'INVESTMENT' }])
     await assert.rejects(
       accounts.updateAccount(payout.id, {
         name: payout.name,

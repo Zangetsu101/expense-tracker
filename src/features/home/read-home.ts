@@ -1,10 +1,10 @@
 import { creditCardBills } from '@/lib/credit-cards';
-import { accountKindSql, type AccountKind, type AccountKindName } from '@/lib/account-kind';
+import { accountKindColumns, readAccountKind, type AccountKindRow } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
 import { getDisplayRate } from '@/lib/display-rate-store';
-import type { DeckAccount } from './deck.ts';
+import type { DeckAccount, DeckAccountFields } from './deck.ts';
 import type { PaceRow } from './pace.ts';
 import { parsePeriodSetting, type HomePeriod, type PeriodSetting } from './period.ts';
 import { periodBack, type ListPeriod, type ListRow, type PeriodRows } from './list.ts';
@@ -191,9 +191,9 @@ export async function homeDeckData(today: number): Promise<{
 }> {
   const db = await database();
   const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
-    db.getAllAsync<Omit<DeckAccount, keyof AccountKind> & { kind: AccountKindName }>(
+    db.getAllAsync<DeckAccountFields & AccountKindRow>(
       `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
-      ${accountKindSql('a')} AS kind,
+      ${accountKindColumns('a')},
       a.openingBalanceMinor
         + COALESCE(SUM(CASE WHEN t.date <= ? THEN l.amountMinor END), 0) AS balanceMinor,
       MAX(CASE WHEN t.date <= ? THEN t.date END) AS lastUsedDay
@@ -214,11 +214,11 @@ export async function homeDeckData(today: number): Promise<{
   ]);
   const bills = await creditCardBills(today);
   return {
-    accounts: accounts.map(({ kind, ...account }): DeckAccount => {
-      if (kind !== 'CREDIT_CARD') return { ...account, kind };
+    // A card that is new since the read of the Bills waits for the next read.
+    accounts: accounts.map(readAccountKind).flatMap((account): DeckAccount[] => {
+      if (account.kind !== 'CREDIT_CARD') return [account];
       const bill = bills.find(({ accountId }) => accountId === account.id);
-      if (!bill) throw new Error('Credit Card Bill unavailable.');
-      return { ...account, kind, card: bill };
+      return bill ? [{ ...account, bill }] : [];
     }),
     allCurrencies: allCurrencies.map((row) => row.currencyCode),
     displayRate,

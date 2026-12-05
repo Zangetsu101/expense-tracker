@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } fr
 import { BackHandler, Keyboard, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import type { Account } from '@/lib/database';
+import type { AccountSnapshot } from '@/lib/database';
 import {
   applyTransferAmount,
   formatTransferRate,
@@ -58,8 +58,8 @@ export function TransferAmountInput({
   onChange,
   children,
 }: {
-  source?: Pick<Account, 'id' | 'name' | 'currencyCode'>;
-  destination?: Pick<Account, 'id' | 'name' | 'currencyCode'>;
+  source?: AccountSnapshot;
+  destination?: AccountSnapshot;
   initialPaid?: number;
   initialReceived?: number;
   editingTransfer?: boolean;

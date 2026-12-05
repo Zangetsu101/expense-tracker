@@ -17,6 +17,9 @@ export type Account = {
   archived?: number;
 } & AccountKind;
 
+/** The Account fields that a Transfer form needs. */
+export type AccountSnapshot = Pick<Account, 'id' | 'name' | 'currencyCode'>;
+
 /** SQL for the id of the favorite Account, or null. */
 export const favoriteAccountIdSql =
   "(SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'favoriteAccountId')";

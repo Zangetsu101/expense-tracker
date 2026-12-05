@@ -6,18 +6,29 @@ export type CreditCardSettings = {
   dueDay: number | null;
 };
 
+export const emptyCardSettings: CreditCardSettings = {
+  parentAccountId: null,
+  statementDay: null,
+  dueDay: null,
+};
+
 /**
  * The kind of an Account. An Account has exactly one kind. Only the Credit Card variant
- * carries the Credit Card settings. A read can give a wider `card` value, such as a Bill.
+ * carries the Credit Card settings.
  */
-export type AccountKind<Card extends CreditCardSettings = CreditCardSettings> =
-  { kind: 'LIQUID' } | { kind: 'CREDIT_CARD'; card: Card } | { kind: 'INVESTMENT' };
+export type AccountKind =
+  { kind: 'LIQUID' } | { kind: 'CREDIT_CARD'; card: CreditCardSettings } | { kind: 'INVESTMENT' };
 
 export type AccountKindName = AccountKind['kind'];
 
+/** The Credit Card settings, or null when the Account is not a Credit Card. */
+export const cardSettings = (account: AccountKind): CreditCardSettings | null =>
+  account.kind === 'CREDIT_CARD' ? account.card : null;
+
 /**
- * SQL for the kind name of the Account with the alias `account`. The `investments` and
- * `credit_cards` tables mark the kind (ADR 0015). An Account without a marker is liquid.
+ * SQL for the kind name of the Account with the alias `account`. The `investments` table
+ * marks an Investment (ADR 0015), and the `credit_cards` table marks a Credit Card. An
+ * Account without a marker is liquid.
  */
 export const accountKindSql = (account: string) =>
   `CASE WHEN EXISTS (SELECT 1 FROM investments WHERE accountId = ${account}.id) THEN 'INVESTMENT'

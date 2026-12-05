@@ -1,4 +1,4 @@
-import { dateFromEpochDay, type Account } from '@/lib/database';
+import { dateFromEpochDay, type AccountSnapshot } from '@/lib/database';
 import { saveLendingEntry, type Person } from '@/lib/lending';
 import type { LendingAction } from '@/lib/ledger';
 import { formatTagText } from '@/lib/tag-store';
@@ -38,9 +38,6 @@ export type EditDraft = {
   excluded: boolean;
   items: ItemDraft[];
 };
-
-/** The Account fields that the edit draft uses. */
-type AccountSnapshot = Pick<Account, 'id' | 'name' | 'currencyCode'>;
 
 function snapshotAccount(id: number, name: string, currencyCode: string): AccountSnapshot {
   return { id, name, currencyCode };

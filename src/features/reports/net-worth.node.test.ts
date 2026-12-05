@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { emptyCardSettings } from '../../lib/account-kind.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 const hooks = registerHooks({
@@ -121,7 +122,7 @@ test('Net worth includes the Investment while the Liquid line includes the Credi
   const creditCard = {
     ...card,
     kind: 'CREDIT_CARD',
-    card: { parentAccountId: null, statementDay: null, dueDay: null },
+    card: emptyCardSettings,
   };
   const {
     series: [series],

@@ -48,14 +48,14 @@ export function Bills({
   accounts: DeckAccount[];
   onSettle: (account: DeckAccount) => void;
 }) {
-  const cards = accounts.filter(isCreditCard).filter((card) => card.card.billMinor > 0);
+  const cards = accounts.filter(isCreditCard).filter((card) => card.bill.billMinor > 0);
   if (!cards.length) return null;
   return (
     <SettleList
       title="Bills to settle"
       cards={cards}
       onSettle={onSettle}
-      row={({ name, currencyCode, card: bill }) => (
+      row={({ name, currencyCode, bill }) => (
         <>
           <Text style={{ color: theme.colors.text }}>
             {name} · {formatBalance(bill.billMinor, currencyCode)}
@@ -76,7 +76,7 @@ export function Bills({
   );
 }
 
-function billLine({ card: bill, currencyCode }: CreditCardAccount) {
+function billLine({ bill, currencyCode }: CreditCardAccount) {
   const phase = billPhase(bill);
   if (phase.phase === 'none-yet') return 'No Bill yet';
   if (phase.phase === 'settled') return `Bill ${shortDay(phase.statementDate)} settled ✓`;
@@ -98,24 +98,23 @@ export function CardsList({
       title="Cards"
       cards={cards}
       onSettle={onSettle}
-      row={(creditCard) => (
+      row={(card) => (
         <>
           <Text style={{ color: theme.colors.text, fontWeight: '700' }}>
-            {creditCard.name} · {formatBalance(creditCard.card.owedMinor, creditCard.currencyCode)}{' '}
-            owed
+            {card.name} · {formatBalance(card.bill.owedMinor, card.currencyCode)} owed
           </Text>
           <Text
             style={{
-              color: creditCard.card.billMinor > 0 ? theme.colors.warning : theme.colors.muted,
-              fontWeight: creditCard.card.overdue ? '700' : '400',
+              color: card.bill.billMinor > 0 ? theme.colors.warning : theme.colors.muted,
+              fontWeight: card.bill.overdue ? '700' : '400',
             }}
           >
-            {billLine(creditCard)}
+            {billLine(card)}
           </Text>
-          {creditCard.card.nextStatementDate !== null && (
+          {card.bill.nextStatementDate !== null && (
             <Text style={{ color: theme.colors.muted }}>
-              {formatBalance(creditCard.card.unbilledMinor, creditCard.currencyCode)} not billed yet
-              · statement {shortDay(creditCard.card.nextStatementDate)}
+              {formatBalance(card.bill.unbilledMinor, card.currencyCode)} not billed yet · statement{' '}
+              {shortDay(card.bill.nextStatementDate)}
             </Text>
           )}
         </>

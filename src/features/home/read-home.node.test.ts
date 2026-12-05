@@ -301,13 +301,13 @@ test('the deck derives card bills from both Transfer legs and excludes future ca
   add(103, 'EXPENSE', 900, day(2025, 1, 25), 999);
   const visa = (await homeDeckData(day(2025, 1, 23))).accounts.find((a) => a.id === 999);
   assert.equal(visa.balanceMinor, -1050);
-  assert.equal(visa.card.billMinor, 750);
-  assert.equal(visa.card.unbilledMinor, 300);
-  assert.equal(visa.card.parentAccountId, 1);
-  assert.equal(visa.card.dueDate, day(2025, 2, 5));
+  assert.equal(visa.bill.billMinor, 750);
+  assert.equal(visa.bill.unbilledMinor, 300);
+  assert.equal(visa.bill.parentAccountId, 1);
+  assert.equal(visa.bill.dueDate, day(2025, 2, 5));
   sqlite.prepare('UPDATE legs SET amountMinor = -150 WHERE transactionId = 100').run();
   assert.equal(
-    (await homeDeckData(day(2025, 1, 23))).accounts.find((a) => a.id === 999).card.billMinor,
+    (await homeDeckData(day(2025, 1, 23))).accounts.find((a) => a.id === 999).bill.billMinor,
     650,
   );
 });
@@ -322,8 +322,8 @@ test('a destination in another Currency uses the received amount for balance, tr
   assert.equal(deck.accounts.find((a) => a.id === 1).balanceMinor, 780000);
   const destination = deck.accounts.find((a) => a.id === 2);
   assert.equal(destination.balanceMinor, -10000);
-  assert.equal(destination.card.billMinor, 10000);
-  assert.equal(destination.card.owedMinor, 10000);
+  assert.equal(destination.bill.billMinor, 10000);
+  assert.equal(destination.bill.owedMinor, 10000);
   assert.deepEqual(await homeTrend(2, day(2025, 1, 21), today), [-20000, -20000, -10000, -10000]);
   assert.deepEqual(await homeTrend(1, day(2025, 1, 21), today), [2000000, 2000000, 780000, 780000]);
   const row = (await homeListPage(2, month, today, 0)).periods[0].rows[0];

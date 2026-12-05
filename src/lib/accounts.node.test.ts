@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { legsSchema } from './legs-schema.ts';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { emptyCardSettings } from './account-kind.ts';
 
 const db = new DatabaseSync(':memory:');
 let failCommit = false;
@@ -178,7 +179,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
       currencyCode: 'USD',
       openingBalance: '100',
       kind: 'CREDIT_CARD',
-      card: { parentAccountId: null, statementDay: null, dueDay: null },
+      card: emptyCardSettings,
     }),
     /Change the cards/,
   );
@@ -214,7 +215,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     currencyCode: 'USD',
     openingBalance: '-25',
     kind: 'CREDIT_CARD',
-    card: { parentAccountId: null, statementDay: null, dueDay: null },
+    card: emptyCardSettings,
   });
   assert.equal(
     (await listManagedAccounts()).find((a) => a.id === card.id).card.parentAccountId,

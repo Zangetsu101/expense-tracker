@@ -8,7 +8,7 @@ import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls'
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import type { CreditCardSettings } from '@/lib/account-kind';
+import { cardSettings, emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
 import {
   isActiveLiquidAccount,
   reverseAmountSign,
@@ -1193,7 +1193,7 @@ export function AddAccountSheet({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { kind } = form;
-  const card = form.kind === 'CREDIT_CARD' ? form.card : null;
+  const card = cardSettings(form);
   const changeCard = (settings: Partial<CreditCardSettings>) => {
     if (card) onChange({ ...form, kind: 'CREDIT_CARD', card: { ...card, ...settings } });
   };
@@ -1266,7 +1266,7 @@ export function AddAccountSheet({
                   ? {
                       ...base,
                       kind: value,
-                      card: { parentAccountId: null, statementDay: null, dueDay: null },
+                      card: emptyCardSettings,
                     }
                   : { ...base, kind: value },
               );

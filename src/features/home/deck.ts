@@ -1,7 +1,11 @@
 import type { AccountKind } from '@/lib/account-kind';
 import type { CardBill } from '@/lib/credit-cards';
-/** An Account on Home. The `card` of a Credit Card is its Bill. */
-export type DeckAccount = {
+/** A Credit Card on Home also carries its Bill. */
+type DeckKind =
+  | Exclude<AccountKind, { kind: 'CREDIT_CARD' }>
+  | (Extract<AccountKind, { kind: 'CREDIT_CARD' }> & { bill: CardBill });
+/** The fields of an Account on Home that do not depend on its kind. */
+export type DeckAccountFields = {
   id: number;
   name: string;
   currencyCode: string;
@@ -9,7 +13,8 @@ export type DeckAccount = {
   balanceMinor: number;
   /** The local date of the newest Transaction in or out of the Account. */
   lastUsedDay: number | null;
-} & AccountKind<CardBill>;
+};
+export type DeckAccount = DeckAccountFields & DeckKind;
 /** An Account that is a Credit Card. */
 export type CreditCardAccount = Extract<DeckAccount, { kind: 'CREDIT_CARD' }>;
 export const isCreditCard = (account: DeckAccount): account is CreditCardAccount =>

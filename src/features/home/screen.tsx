@@ -40,8 +40,8 @@ const cardPeek = 44;
 
 function accountDetail(account: DeckAccount) {
   const { balanceMinor, currencyCode } = account;
-  if (account.kind !== 'CREDIT_CARD') return formatBalance(balanceMinor, currencyCode);
-  const bill = account.card;
+  if (!isCreditCard(account)) return formatBalance(balanceMinor, currencyCode);
+  const { bill } = account;
   const label = bill.creditMinor ? 'Credit' : 'Bill';
   return `${label} · ${formatBalance(bill.creditMinor || bill.billMinor, currencyCode)}`;
 }
@@ -98,7 +98,7 @@ function Home({ reset }: { reset: () => void }) {
   const [sheetCards, setSheetCards] = useState<CreditCardAccount[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
-    const bill = isCreditCard(account) ? account.card : undefined;
+    const bill = isCreditCard(account) ? account.bill : undefined;
     const source =
       bill?.parentAccountId ??
       deck.accounts.find((a) => !isCreditCard(a) && a.id !== account.id)?.id;

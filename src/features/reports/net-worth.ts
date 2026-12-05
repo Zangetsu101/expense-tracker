@@ -49,7 +49,7 @@ export type NetWorth = {
 export type NetWorthSpan = 6 | 12 | 'all';
 
 /** The part of the net worth composition that each Account kind adds to. */
-const compositionPart = {
+export const compositionPart = {
   LIQUID: 'liquid',
   INVESTMENT: 'investment',
   CREDIT_CARD: 'card',

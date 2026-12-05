@@ -1,6 +1,7 @@
 import {
   accountKindColumns,
   accountKindSql,
+  cardSettings,
   readAccountKind,
   type AccountKind,
   type AccountKindName,
@@ -68,7 +69,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
   if (!name || name.length > 100) throw new Error('Enter an account name (up to 100 characters).');
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a three-letter currency code.');
   const openingBalanceMinor = parseOpeningBalance(input.openingBalance);
-  const card = input.kind === 'CREDIT_CARD' ? input.card : null;
+  const card = cardSettings(input);
   for (const day of [card?.statementDay, card?.dueDay])
     if (day != null && (!Number.isInteger(day) || day < 1 || day > 31))
       throw new Error('Statement and due days must be between 1 and 31.');
