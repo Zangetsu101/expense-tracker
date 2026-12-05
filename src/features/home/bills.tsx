@@ -4,7 +4,8 @@ import { FormButton } from '@/components/form-controls';
 import { billPhase } from '@/lib/credit-cards';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { isCreditCard, type CreditCardAccount, type DeckAccount } from './deck';
+import { isCreditCardAccount } from '@/lib/account-kind';
+import type { DeckCreditCard, DeckAccount } from './deck';
 import { shortDay } from '@/lib/periods';
 
 function SettleList({
@@ -14,9 +15,9 @@ function SettleList({
   row,
 }: {
   title: string;
-  cards: CreditCardAccount[];
+  cards: DeckCreditCard[];
   onSettle: (account: DeckAccount) => void;
-  row: (card: CreditCardAccount) => ReactNode;
+  row: (card: DeckCreditCard) => ReactNode;
 }) {
   return (
     <View style={{ gap: 12, padding: 20 }}>
@@ -48,7 +49,7 @@ export function Bills({
   accounts: DeckAccount[];
   onSettle: (account: DeckAccount) => void;
 }) {
-  const cards = accounts.filter(isCreditCard).filter((card) => card.bill.billMinor > 0);
+  const cards = accounts.filter(isCreditCardAccount).filter((card) => card.bill.billMinor > 0);
   if (!cards.length) return null;
   return (
     <SettleList
@@ -76,7 +77,7 @@ export function Bills({
   );
 }
 
-function billLine({ bill, currencyCode }: CreditCardAccount) {
+function billLine({ bill, currencyCode }: DeckCreditCard) {
   const phase = billPhase(bill);
   if (phase.phase === 'none-yet') return 'No Bill yet';
   if (phase.phase === 'settled') return `Bill ${shortDay(phase.statementDate)} settled ✓`;
@@ -90,7 +91,7 @@ export function CardsList({
   cards,
   onSettle,
 }: {
-  cards: CreditCardAccount[];
+  cards: DeckCreditCard[];
   onSettle: (account: DeckAccount) => void;
 }) {
   return (

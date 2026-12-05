@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { legsSchema } from './legs-schema.ts';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { emptyCardSettings } from './account-kind.ts';
+import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
 
 const db = new DatabaseSync(':memory:');
 let failCommit = false;
@@ -55,8 +56,10 @@ registerHooks({
 });
 const {
   archiveAccount,
+  cardPayerSql,
   createAccount,
   deleteAccount,
+  isCardPayer,
   listManagedAccounts,
   parseOpeningBalance,
   restoreAccount,
@@ -184,6 +187,15 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     }),
     /Change the cards/,
   );
+  await assert.rejects(
+    updateAccount(card.id, {
+      name: card.name,
+      currencyCode: 'USD',
+      openingBalance: '-25',
+      kind: 'INVESTMENT',
+    }),
+    /Change this Credit Card to a Liquid Account first\./,
+  );
   await createAccount({
     name: 'Different Currency',
     currencyCode: 'BDT',
@@ -259,10 +271,10 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
   await archiveAccount(parent.id);
   const afterArchive = await listManagedAccounts();
-  assert.equal(afterArchive.find((a) => a.id === parent.id).archived, 1);
+  assert.equal(afterArchive.find((a) => a.id === parent.id).archived, true);
   assert.equal(afterArchive.find((a) => a.id === parent.id).isFavorite, 0);
   assert.equal(
-    afterArchive.some((a) => a.isFavorite === 1 && a.archived === 0),
+    afterArchive.some((a) => a.isFavorite === 1 && !a.archived),
     true,
     'favorite moves to another active Account',
   );
@@ -281,12 +293,26 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
   await restoreAccount(parent.id);
   const afterRestore = await listManagedAccounts();
-  assert.equal(afterRestore.find((a) => a.id === parent.id).archived, 0);
+  assert.equal(afterRestore.find((a) => a.id === parent.id).archived, false);
 
   for (const account of afterRestore.filter((a) => !a.archived)) await archiveAccount(account.id);
   assert.equal(
     (await listManagedAccounts()).some((a) => a.isFavorite === 1),
     false,
+  );
+  await createAccount({
+    name: 'Archive Fund',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'INVESTMENT',
+  });
+  const fund = (await listManagedAccounts()).find((a) => a.name === 'Archive Fund');
+  await archiveAccount(fund.id);
+  await restoreAccount(fund.id);
+  assert.equal(
+    (await listManagedAccounts()).some((a) => a.isFavorite === 1),
+    false,
+    'a restored Investment does not become the Favorite',
   );
   await restoreAccount(fallback.id);
   assert.equal((await listManagedAccounts()).find((a) => a.id === fallback.id).isFavorite, 1);
@@ -321,9 +347,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
   );
   assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
   assert.equal(
-    afterParentDelete.some(
-      (a) => a.isFavorite === 1 && a.archived === 0 && a.kind !== 'INVESTMENT',
-    ),
+    afterParentDelete.some((a) => a.isFavorite === 1 && !a.archived && a.kind !== 'INVESTMENT'),
     true,
     'favorite moves to another active non-Investment Account',
   );
@@ -460,4 +484,8 @@ test('deleteAccount notifies listeners after commit and clears favoriteAccountId
   } finally {
     unsubscribe();
   }
+});
+
+test('the card payer guard and SQL accept the same Accounts', async () => {
+  assert.deepEqual(await assertGuardMatchesSql(isCardPayer, cardPayerSql), [1]);
 });

@@ -7,19 +7,24 @@ import { AccountChoices } from '@/components/entry-choices';
 import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
+import { isActiveAccount, type ActiveAccount } from '@/lib/account-archive';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
 import {
   cardSettings,
   emptyCardSettings,
+  isCreditCardAccount,
+  isInvestmentAccount,
+  isLiquidAccount,
   withKind,
   type CreditCardSettings,
 } from '@/lib/account-kind';
 import {
-  isActiveLiquidAccount,
+  isCardPayer,
   reverseAmountSign,
   type AccountInput,
   type ManagedAccount,
 } from '@/lib/accounts';
+import { isFavoriteCandidate } from '@/lib/favorite-account';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
@@ -32,7 +37,7 @@ import {
 import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investments';
 import { countLabel, formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
-import type { AccountsOverview } from './queries.ts';
+import { activeLiquidAccounts, type AccountsOverview } from './queries.ts';
 
 const colors = {
   ...theme.colors,
@@ -331,9 +336,9 @@ export function AccountsHero({
   const { active, mainCurrency, currencies } = activeCurrencySummary(overview.accounts);
   if (active.length === 0) return null;
 
-  const liquidAccounts = active.filter(isActiveLiquidAccount);
-  const cardAccounts = active.filter((account) => account.kind === 'CREDIT_CARD');
-  const investmentAccounts = active.filter((account) => account.kind === 'INVESTMENT');
+  const liquidAccounts = active.filter(isLiquidAccount);
+  const cardAccounts = active.filter(isCreditCardAccount);
+  const investmentAccounts = active.filter(isInvestmentAccount);
 
   const liquidRows = currencyTotals(
     liquidAccounts,
@@ -506,7 +511,7 @@ function cardSubtitle(bill: CardBill | undefined, balance: number, currency: str
   return parts.length ? parts.join(' · ') : currency;
 }
 
-function AccountListRow({
+function AccountListRow<A extends ManagedAccount>({
   account,
   subtitle,
   accessibilityLabel,
@@ -516,13 +521,13 @@ function AccountListRow({
   onSelect,
   trailing,
 }: {
-  account: ManagedAccount;
+  account: A;
   subtitle: string;
   accessibilityLabel?: string;
   muted?: boolean;
   first?: boolean;
   disabled: boolean;
-  onSelect: (account: ManagedAccount) => void;
+  onSelect: (account: A) => void;
   trailing: ReactNode;
 }) {
   return (
@@ -556,9 +561,9 @@ export function CashAndBanksSection({
 }: {
   overview: AccountsOverview;
   disabled: boolean;
-  onSelect: (account: ManagedAccount) => void;
+  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
 }) {
-  const accounts = overview.accounts.filter(isActiveLiquidAccount);
+  const accounts = activeLiquidAccounts(overview.accounts);
   if (accounts.length === 0) return null;
   return (
     <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
@@ -594,11 +599,9 @@ export function CreditCardsSection({
 }: {
   overview: AccountsOverview;
   disabled: boolean;
-  onSelect: (account: ManagedAccount) => void;
+  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
 }) {
-  const cards = overview.accounts.filter(
-    (account) => !account.archived && account.kind === 'CREDIT_CARD',
-  );
+  const cards = overview.accounts.filter(isActiveAccount).filter(isCreditCardAccount);
   if (cards.length === 0) return null;
   const mainCurrency = mainCurrencyOf(cards);
   const billRows = currencyTotals(
@@ -708,9 +711,7 @@ function InvestmentRow({
 }
 
 export function InvestmentGroup({ overview }: { overview: AccountsOverview }) {
-  const active = overview.accounts.filter(
-    (account) => !account.archived && account.kind === 'INVESTMENT',
-  );
+  const active = overview.accounts.filter(isActiveAccount).filter(isInvestmentAccount);
   if (!active.length) return null;
   return (
     <SectionFrame title="Investments" meta={countLabel(active.length, 'account', 'accounts')}>
@@ -762,7 +763,7 @@ export function ArchivedAccountsSection({
   onSelect: (account: ManagedAccount) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const archived = overview.accounts.filter((account) => !!account.archived);
+  const archived = overview.accounts.filter((account) => account.archived);
   if (archived.length === 0) return null;
   const label = `Archived (${archived.length})`;
   const kindLabel = (account: ManagedAccount) => {
@@ -977,7 +978,7 @@ export function AccountActionsSheet({
   onDelete,
   onClose,
 }: {
-  account: ManagedAccount;
+  account: ActiveAccount<ManagedAccount>;
   balance: number;
   bill?: CardBill;
   pending: boolean;
@@ -1028,7 +1029,7 @@ export function AccountActionsSheet({
             onPress={onSettleBill}
           />
         )}
-        {!account.isFavorite && account.kind !== 'INVESTMENT' && (
+        {!account.isFavorite && isFavoriteCandidate(account) && (
           <SheetActionRow
             label="Set as Quick add favorite"
             trailing="☆"
@@ -1327,7 +1328,7 @@ export function AddAccountSheet({
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
   const submitLabel = form.id ? 'Save account' : copy.createLabel;
-  const payers = accounts.filter((a) => isActiveLiquidAccount(a) && a.id !== form.id);
+  const payers = accounts.filter((a) => isCardPayer(a) && a.id !== form.id);
   return (
     <AppSheet
       pending={pending}

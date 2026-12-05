@@ -9,6 +9,7 @@ import {
 import { router } from 'expo-router';
 import { AccountSheet, AccountTitle } from '@/components/account-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { isActiveAccount } from '@/lib/account-archive';
 import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
@@ -169,18 +170,16 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
           selected={accountId === undefined}
           onPress={() => selectAccount(undefined)}
         />
-        {accounts
-          .filter((item) => !item.archived)
-          .map((item) => (
-            <AccountSheet.Option
-              key={item.id}
-              name={item.name}
-              detail={item.currencyCode}
-              favorite={!!item.isFavorite}
-              selected={accountId === item.id}
-              onPress={() => selectAccount(item.id)}
-            />
-          ))}
+        {accounts.filter(isActiveAccount).map((item) => (
+          <AccountSheet.Option
+            key={item.id}
+            name={item.name}
+            detail={item.currencyCode}
+            favorite={!!item.isFavorite}
+            selected={accountId === item.id}
+            onPress={() => selectAccount(item.id)}
+          />
+        ))}
       </AccountSheet>
     );
   return (

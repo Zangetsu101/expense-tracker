@@ -6,6 +6,7 @@ import { FormInput, JoinedChoice } from '@/components/form-controls';
 import { QuickAddDate } from '@/components/quick-add-date';
 import { CategoryChoicesSkeleton } from '@/components/quick-select-category';
 import { accountsQuery } from '@/lib/account-queries';
+import type { ActiveAccount } from '@/lib/account-archive';
 import type { Account } from '@/lib/database';
 import type { LendingAction } from '@/lib/ledger';
 import { theme } from '@/theme';
@@ -29,7 +30,7 @@ export function AccountsSection({
   children,
 }: {
   pending?: ReactNode;
-  children: (accounts: Account[]) => ReactNode;
+  children: (accounts: ActiveAccount[]) => ReactNode;
 }) {
   return (
     <ChoicesSection
@@ -52,14 +53,14 @@ export function AccountField({
   disabled,
   onSelect,
 }: {
-  accounts: Account[];
+  accounts: ActiveAccount[];
   selectedId?: number;
   label: string;
   incoming: boolean;
   currency?: string;
   currencyReason?: string;
   disabled: boolean;
-  onSelect: (account: Account) => void;
+  onSelect: (account: ActiveAccount) => void;
 }) {
   const eligible = currency ? accounts.filter((item) => item.currencyCode === currency) : accounts;
   return (
@@ -100,12 +101,12 @@ export function TransferDestinationField({
   onSelect,
   onPreset,
 }: {
-  accounts: Account[];
+  accounts: ActiveAccount[];
   sourceId?: number;
   selectedId?: number;
   label: string;
   disabled: boolean;
-  onSelect: (account: Account) => void;
+  onSelect: (account: ActiveAccount) => void;
   onPreset?: (amount: number) => void;
 }) {
   const destinations = accounts.filter((item) => item.id !== sourceId);

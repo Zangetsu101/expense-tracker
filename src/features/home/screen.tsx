@@ -1,7 +1,8 @@
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
-import { isCreditCard, type CreditCardAccount, type DeckAccount } from './deck';
+import { isCreditCardAccount } from '@/lib/account-kind';
+import type { DeckCreditCard, DeckAccount } from './deck';
 import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
@@ -12,6 +13,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { isCardPayer } from '@/lib/accounts';
 import { accountParams } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
@@ -40,7 +42,7 @@ const cardPeek = 44;
 
 function accountDetail(account: DeckAccount) {
   const { balanceMinor, currencyCode } = account;
-  if (!isCreditCard(account)) return formatBalance(balanceMinor, currencyCode);
+  if (!isCreditCardAccount(account)) return formatBalance(balanceMinor, currencyCode);
   const { bill } = account;
   const label = bill.creditMinor ? 'Credit' : 'Bill';
   return `${label} · ${formatBalance(bill.creditMinor || bill.billMinor, currencyCode)}`;
@@ -95,13 +97,12 @@ function Home({ reset }: { reset: () => void }) {
       pathname: '/quick-add',
       params: accountParams(quickAddAccountId),
     });
-  const [sheetCards, setSheetCards] = useState<CreditCardAccount[]>([]);
+  const [sheetCards, setSheetCards] = useState<DeckCreditCard[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
-    const bill = isCreditCard(account) ? account.bill : undefined;
+    const bill = isCreditCardAccount(account) ? account.bill : undefined;
     const source =
-      bill?.parentAccountId ??
-      deck.accounts.find((a) => !isCreditCard(a) && a.id !== account.id)?.id;
+      bill?.parentAccountId ?? deck.accounts.find((a) => isCardPayer(a) && a.id !== account.id)?.id;
     router.push({
       pathname: '/quick-add',
       params: {

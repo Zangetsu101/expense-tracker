@@ -5,6 +5,7 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
 
 const sqlite = new DatabaseSync(':memory:');
 let failLink = false;
@@ -62,8 +63,13 @@ registerHooks({
   },
 });
 const { database } = await import('./database.ts');
-const { addQuickTransaction, parseQuickAddTags, MAX_QUICK_ADD_TAGS } =
-  await import('./quick-add-tags.ts');
+const {
+  addQuickTransaction,
+  dividendDestinationSql,
+  isDividendDestination,
+  parseQuickAddTags,
+  MAX_QUICK_ADD_TAGS,
+} = await import('./quick-add-tags.ts');
 await database();
 sqlite.exec("INSERT INTO tags (name) VALUES ('Food')");
 const localDay = (date) =>
@@ -164,4 +170,24 @@ test('saves report exclusion and signed Line Items with an Expense', async (t) =
   });
   assert.equal(receipt.excludeFromReport, 1);
   assert.equal(receipt.lineItems[0].amountMinor, -100);
+});
+
+test('the Dividend destination guard and SQL accept the same Accounts', async () => {
+  assert.deepEqual(
+    await assertGuardMatchesSql(isDividendDestination, dividendDestinationSql),
+    [1, 2],
+  );
+});
+
+test('an Expense on an Investment names the Accounts that it can use', async () => {
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (40, 'Fund', 'BDT');
+    INSERT INTO investments (accountId) VALUES (40);`);
+  try {
+    await assert.rejects(
+      addQuickTransaction({ ...input, accountId: 40 }, ''),
+      /Choose a Liquid Account or Credit Card\./,
+    );
+  } finally {
+    sqlite.exec('DELETE FROM accounts WHERE id = 40');
+  }
 });

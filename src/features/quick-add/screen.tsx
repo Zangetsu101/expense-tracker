@@ -8,6 +8,7 @@ import {
   usePrefetchCategoryEvidence,
   type CategoryScope,
 } from '@/features/transaction-form/queries';
+import { isInvestmentAccount } from '@/lib/account-kind';
 import { accountsQuery } from '@/lib/account-queries';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
@@ -30,7 +31,7 @@ import {
 } from 'react-native';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatAmountMinor } from '@/lib/amount';
-import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { addQuickTransaction, isDividendDestination } from '@/lib/quick-add-tags';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';
@@ -237,7 +238,7 @@ function QuickAddForm() {
       ? params.currency
       : undefined;
   const selectedAccount = accounts.find(
-    (item) => item.id === accountId && (mode === 'TRANSFER' || item.kind !== 'INVESTMENT'),
+    (item) => item.id === accountId && (mode === 'TRANSFER' || !isInvestmentAccount(item)),
   );
   const splitCurrency =
     mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
@@ -261,7 +262,11 @@ function QuickAddForm() {
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
   const canPayDividend =
-    mode === 'TRANSFER' && account?.kind === 'INVESTMENT' && destination?.kind === 'LIQUID';
+    mode === 'TRANSFER' &&
+    !!account &&
+    isInvestmentAccount(account) &&
+    !!destination &&
+    isDividendDestination(destination);
   const dividend = canPayDividend && dividendSelected;
   const dividendCategories = useQuery({ ...categoriesQuery('INCOME'), enabled: false });
   const lastCategory = useQuery({
@@ -535,7 +540,7 @@ function QuickAddForm() {
                       accounts={
                         mode === 'TRANSFER'
                           ? readyAccounts
-                          : readyAccounts.filter((item) => item.kind !== 'INVESTMENT')
+                          : readyAccounts.filter((item) => !isInvestmentAccount(item))
                       }
                       selectedId={accountId}
                       label={accountLabel}
@@ -558,9 +563,9 @@ function QuickAddForm() {
                         selectedId={toId}
                         label={destinationLabel}
                         disabled={saving}
-                        onSelect={({ id, kind }) => {
-                          setToId(id);
-                          if (kind !== 'LIQUID') setDividendSelected(false);
+                        onSelect={(selected) => {
+                          setToId(selected.id);
+                          if (!isDividendDestination(selected)) setDividendSelected(false);
                         }}
                         onPreset={
                           'applyReceivedPreset' in amountActions
@@ -730,7 +735,7 @@ function QuickAddForm() {
             <AmountSuggestions
               scope={categoryScope}
               categories={categoryRead.data}
-              accounts={accounts.filter((item) => item.kind !== 'INVESTMENT')}
+              accounts={accounts.filter((item) => !isInvestmentAccount(item))}
               accountChosen={accountChosen}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { accountKindSql, queryAccounts, withKind } from './account-kind.ts';
+import {
+  accountKindSql,
+  isCreditCardAccount,
+  isInvestmentAccount,
+  isLiquidAccount,
+  queryAccounts,
+  withKind,
+} from './account-kind.ts';
 import { legsSchema } from './legs-schema.ts';
 
 const db = new DatabaseSync(':memory:');
@@ -50,4 +57,15 @@ test('withKind keeps card settings only for a Credit Card', () => {
     statementDay: null,
     dueDay: null,
   });
+});
+
+test('each kind guard accepts only its own kind', async () => {
+  const accounts = await queryAccounts(
+    adapter,
+    (kindColumns) => `SELECT a.id, ${kindColumns('a')} FROM accounts a ORDER BY a.id`,
+  );
+  const ids = (guard) => accounts.filter(guard).map(({ id }) => id);
+  assert.deepEqual(ids(isLiquidAccount), [1]);
+  assert.deepEqual(ids(isCreditCardAccount), [2, 4]);
+  assert.deepEqual(ids(isInvestmentAccount), [3]);
 });

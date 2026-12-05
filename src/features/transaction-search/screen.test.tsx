@@ -21,8 +21,22 @@ jest.mock('@/lib/transaction-search', () => ({
   searchTransactions: jest.fn(),
 }));
 
-const cash: Account = { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1, kind: 'LIQUID' };
-const bank: Account = { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' };
+const cash: Account = {
+  id: 1,
+  name: 'Cash',
+  currencyCode: 'USD',
+  isFavorite: 1,
+  archived: false,
+  kind: 'LIQUID',
+};
+const bank: Account = {
+  id: 2,
+  name: 'Bank',
+  currencyCode: 'USD',
+  isFavorite: 0,
+  archived: false,
+  kind: 'LIQUID',
+};
 const food: ManagedCategory = {
   id: 5,
   name: 'Food',

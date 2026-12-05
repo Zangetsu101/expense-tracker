@@ -76,6 +76,7 @@ const account = (id: number, name: string): DeckAccount => ({
   id,
   name,
   isFavorite: id === 1 ? 1 : 0,
+  archived: false,
   currencyCode: 'BDT',
   balanceMinor: 100000,
   lastUsedDay: null,
