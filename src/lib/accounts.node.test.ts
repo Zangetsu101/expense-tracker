@@ -296,10 +296,18 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
 
 test('restoring an Investment does not make it the Favorite', async (t) => {
   const active = (await listManagedAccounts()).filter((a) => !a.archived);
+  const favorite = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'favoriteAccountId'")
+    .get();
   for (const account of active) await archiveAccount(account.id);
   t.after(async () => {
     db.exec("DELETE FROM accounts WHERE name = 'Restored Stocks'");
     for (const account of active) await restoreAccount(account.id);
+    db.exec("DELETE FROM app_settings WHERE key = 'favoriteAccountId'");
+    if (favorite)
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', ?)").run(
+        favorite.value,
+      );
   });
   await createAccount({
     name: 'Restored Stocks',

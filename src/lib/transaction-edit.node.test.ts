@@ -653,25 +653,25 @@ test('changing a lending action warns about credit for both the old and new peop
 });
 
 test('a Dividend can move only to another Liquid Account', async () => {
-  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
-    (30, 'Dividend Card', 'BDT'), (31, 'Dividend Stocks', 'BDT'), (32, 'Old Bank', 'BDT');
-  INSERT INTO credit_cards (accountId) VALUES (30);
-  INSERT INTO investments (accountId) VALUES (31);
-  UPDATE accounts SET archived = 1 WHERE id = 32;
-  INSERT OR IGNORE INTO categories (id, name, type) VALUES (20, 'Salary', 'INCOME');`);
-  addTransaction(sqlite, {
-    id: 30,
-    type: 'INCOME',
-    amountMinor: 100,
-    date: 20001,
-    accountId: 1,
-    categoryId: 20,
-  });
-  sqlite.exec(
-    'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (30, 31)',
-  );
   const edit = { note: '', excludeFromReport: false, tagText: '' };
   try {
+    sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
+      (30, 'Dividend Card', 'BDT'), (31, 'Dividend Stocks', 'BDT'), (32, 'Old Bank', 'BDT');
+    INSERT INTO credit_cards (accountId) VALUES (30);
+    INSERT INTO investments (accountId) VALUES (31);
+    UPDATE accounts SET archived = 1 WHERE id = 32;
+    INSERT INTO categories (id, name, type) VALUES (30, 'Dividends', 'INCOME');`);
+    addTransaction(sqlite, {
+      id: 30,
+      type: 'INCOME',
+      amountMinor: 100,
+      date: 20001,
+      accountId: 1,
+      categoryId: 30,
+    });
+    sqlite.exec(
+      'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (30, 31)',
+    );
     await assert.rejects(
       saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 30 }),
       /liquid destination Account/,
@@ -681,6 +681,6 @@ test('a Dividend can move only to another Liquid Account', async () => {
   } finally {
     sqlite.exec(`DELETE FROM transactions WHERE id = 30;
       DELETE FROM investments WHERE accountId = 31; DELETE FROM credit_cards WHERE accountId = 30;
-      DELETE FROM accounts WHERE id IN (30, 31, 32);`);
+      DELETE FROM accounts WHERE id IN (30, 31, 32); DELETE FROM categories WHERE id = 30;`);
   }
 });

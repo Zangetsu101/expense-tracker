@@ -1070,6 +1070,29 @@ test('a v3 backup restores Valuations and Dividend links and rejects a card as t
   assert.deepEqual(await backupStore.snapshot(), backup);
 });
 
+test('an archived Account leaves the form list and cannot be the Favorite', async () => {
+  await restoreText(v2File());
+  const accounts = await import('./accounts.ts');
+  const { listAccounts } = await import('./database.ts');
+  await accounts.createAccount({
+    name: 'Closed Bank',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'LIQUID',
+  });
+  const closed = (await accounts.listManagedAccounts()).find((a) => a.name === 'Closed Bank');
+  await accounts.archiveAccount(closed.id);
+  await assert.rejects(accounts.setFavoriteAccount(closed.id), /Favorite/);
+  assert.equal(
+    (await listAccounts()).some((a) => a.id === closed.id),
+    false,
+  );
+  assert.equal(
+    (await listAccounts({ includeArchived: true })).some((a) => a.id === closed.id),
+    true,
+  );
+});
+
 test('a v3 backup preserves archived Accounts and rejects an archived favorite Account', async () => {
   await restoreText(v2File());
   const accounts = await import('./accounts.ts');
@@ -1081,16 +1104,6 @@ test('a v3 backup preserves archived Accounts and rejects an archived favorite A
   });
   const oldBank = (await accounts.listManagedAccounts()).find((a) => a.name === 'Old Bank');
   await accounts.archiveAccount(oldBank.id);
-  await assert.rejects(accounts.setFavoriteAccount(oldBank.id), /Favorite/);
-  const { listAccounts } = await import('./database.ts');
-  assert.equal(
-    (await listAccounts()).some((a) => a.id === oldBank.id),
-    false,
-  );
-  assert.equal(
-    (await listAccounts({ includeArchived: true })).some((a) => a.id === oldBank.id),
-    true,
-  );
 
   const backup = await backupStore.snapshot();
   assert.equal(backup.schemaVersion, 3);

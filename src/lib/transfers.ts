@@ -96,11 +96,10 @@ export async function addTransfer(input: TransferInput & { date?: Date; tagText?
       note: input.note?.trim() || null,
       ...sides(input, received),
     });
-    // Tell only the Accounts whose Home list can show this Transfer.
-    const visible = new Set(
+    const homeActivityIds = new Set(
       [first, second].filter((account) => canFillRole('homeActivity', account)).map(({ id }) => id),
     );
-    accountIds = [input.fromAccountId, input.toAccountId].filter((id) => visible.has(id));
+    accountIds = [input.fromAccountId, input.toAccountId].filter((id) => homeActivityIds.has(id));
     await addTransactionTags(tx, id, tags);
   });
   notifyDataChanged(accountIds.length ? { id, date: epochDay(date), accountIds } : undefined);
