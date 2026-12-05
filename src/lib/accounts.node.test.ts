@@ -298,6 +298,7 @@ test('restoring an Investment does not make it the Favorite', async (t) => {
   const active = (await listManagedAccounts()).filter((a) => !a.archived);
   for (const account of active) await archiveAccount(account.id);
   t.after(async () => {
+    db.exec("DELETE FROM accounts WHERE name = 'Restored Stocks'");
     for (const account of active) await restoreAccount(account.id);
   });
   await createAccount({

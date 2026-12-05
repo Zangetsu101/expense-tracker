@@ -2,8 +2,8 @@ import { accountKindSql, type AccountKindName } from './account-kind.ts';
 
 /**
  * A role that an Account can fill. The kind of the Account and its archive state decide
- * if the Account can fill the role. The SQLite triggers also reject an Account of the
- * wrong kind (ADR 0015).
+ * if the Account can fill the role. The SQLite triggers in `legs-schema.ts` also reject
+ * an Account of the wrong kind (ADR 0013).
  */
 export type AccountRole = keyof typeof roles;
 

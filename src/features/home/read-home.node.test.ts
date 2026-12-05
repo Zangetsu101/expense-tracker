@@ -139,22 +139,21 @@ test('Account scope includes either side of a Transfer', async () => {
   assert.equal(cash.next, null);
 });
 
-test('the list of all Accounts leaves out Transfers between Investments and keeps archived Accounts', async () => {
+test('the list of all Accounts leaves out Transfers between Investments and keeps archived Accounts', async (t) => {
   seedList();
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode, archived) VALUES
     (70, 'Stocks', 'BDT', 0), (71, 'Bonds', 'BDT', 0), (72, 'Old wallet', 'BDT', 1);
     INSERT INTO investments (accountId) VALUES (70), (71);`);
-  try {
-    add(10, 'TRANSFER', 100, day(2025, 1, 6), 70, 0, 71);
-    add(11, 'TRANSFER', 100, day(2025, 1, 7), 70, 0, 1);
-    add(12, 'EXPENSE', 100, day(2025, 1, 8), 72);
-    add(13, 'TRANSFER', 100, day(2025, 1, 9), 70, 0, 72);
-    const page = await homeListPage(null, month, day(2025, 1, 20), 0);
-    assert.deepEqual(ids(page), [['January', [13, 12, 11, 4, 3, 2, 1]]]);
-  } finally {
+  t.after(() =>
     sqlite.exec(`DELETE FROM transactions WHERE id IN (10, 11, 12, 13);
-      DELETE FROM investments WHERE accountId IN (70, 71); DELETE FROM accounts WHERE id IN (70, 71, 72);`);
-  }
+      DELETE FROM investments WHERE accountId IN (70, 71); DELETE FROM accounts WHERE id IN (70, 71, 72);`),
+  );
+  add(10, 'TRANSFER', 100, day(2025, 1, 6), 70, 0, 71);
+  add(11, 'TRANSFER', 100, day(2025, 1, 7), 70, 0, 1);
+  add(12, 'EXPENSE', 100, day(2025, 1, 8), 72);
+  add(13, 'TRANSFER', 100, day(2025, 1, 9), 70, 0, 72);
+  const page = await homeListPage(null, month, day(2025, 1, 20), 0);
+  assert.deepEqual(ids(page), [['January', [13, 12, 11, 4, 3, 2, 1]]]);
 });
 
 test('a row has the emoji of its Category, or of the parent Category', async () => {

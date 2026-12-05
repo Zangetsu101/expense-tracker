@@ -96,6 +96,7 @@ export async function addTransfer(input: TransferInput & { date?: Date; tagText?
       note: input.note?.trim() || null,
       ...sides(input, received),
     });
+    // Tell only the Accounts whose Home list can show this Transfer.
     const visible = new Set(
       [first, second].filter((account) => canFillRole('homeActivity', account)).map(({ id }) => id),
     );
