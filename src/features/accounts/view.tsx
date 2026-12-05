@@ -8,7 +8,12 @@ import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls'
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import { cardSettings, emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
+import {
+  cardSettings,
+  emptyCardSettings,
+  withKind,
+  type CreditCardSettings,
+} from '@/lib/account-kind';
 import {
   isActiveLiquidAccount,
   reverseAmountSign,
@@ -1194,8 +1199,13 @@ export function AddAccountSheet({
   const { width, height } = useWindowDimensions();
   const { kind } = form;
   const card = cardSettings(form);
+  // The days stay when the user changes the kind and then picks Credit card again.
+  const [lastCard, setLastCard] = useState(card ?? emptyCardSettings);
   const changeCard = (settings: Partial<CreditCardSettings>) => {
-    if (card) onChange({ ...form, kind: 'CREDIT_CARD', card: { ...card, ...settings } });
+    if (!card) return;
+    const next = { ...card, ...settings };
+    setLastCard(next);
+    onChange({ ...form, kind: 'CREDIT_CARD', card: next });
   };
   const copy = {
     LIQUID: {
@@ -1252,7 +1262,7 @@ export function AddAccountSheet({
             disabled={pending}
             onChange={(value) => {
               if (value === kind) return;
-              const base = {
+              const fields = {
                 id: form.id,
                 name: form.name,
                 currencyCode: form.currencyCode,
@@ -1261,15 +1271,7 @@ export function AddAccountSheet({
                     ? reverseAmountSign(form.openingBalance)
                     : form.openingBalance,
               };
-              onChange(
-                value === 'CREDIT_CARD'
-                  ? {
-                      ...base,
-                      kind: value,
-                      card: emptyCardSettings,
-                    }
-                  : { ...base, kind: value },
-              );
+              onChange(withKind(fields, value, { ...lastCard, parentAccountId: null }));
             }}
           />
           <FormInput

@@ -195,7 +195,14 @@ const transfer: EditableTransfer = {
 const accounts: Account[] = [
   { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
   { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
-  { id: 3, name: 'Card', currencyCode: 'EUR', isFavorite: 0, kind: 'LIQUID' },
+  {
+    id: 3,
+    name: 'Card',
+    currencyCode: 'EUR',
+    isFavorite: 0,
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: null, statementDay: null, dueDay: null },
+  },
 ];
 
 const safeArea = {

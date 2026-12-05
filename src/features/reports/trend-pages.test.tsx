@@ -64,7 +64,8 @@ const card: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 0,
-  kind: 'LIQUID',
+  kind: 'CREDIT_CARD',
+  card: { parentAccountId: 7, statementDay: null, dueDay: null },
 };
 const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const spend = (date: number, amountMinor: number, category: Partial<Spend> = {}): Spend => ({

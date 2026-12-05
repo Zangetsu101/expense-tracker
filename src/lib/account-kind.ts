@@ -1,3 +1,5 @@
+import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
+
 /** The settings of a Credit Card. Only a Credit Card has them. */
 export type CreditCardSettings = {
   /** The liquid Account that pays the card by default, or null. */
@@ -12,18 +14,22 @@ export const emptyCardSettings: CreditCardSettings = {
   dueDay: null,
 };
 
-/**
- * The kind of an Account. An Account has exactly one kind. Only the Credit Card variant
- * carries the Credit Card settings.
- */
 export type AccountKind =
   { kind: 'LIQUID' } | { kind: 'CREDIT_CARD'; card: CreditCardSettings } | { kind: 'INVESTMENT' };
 
 export type AccountKindName = AccountKind['kind'];
 
-/** The Credit Card settings, or null when the Account is not a Credit Card. */
 export const cardSettings = (account: AccountKind): CreditCardSettings | null =>
   account.kind === 'CREDIT_CARD' ? account.card : null;
+
+/** Adds the kind to `fields`. Only a Credit Card keeps `card`. */
+export function withKind<Fields extends object>(
+  fields: Fields,
+  kind: AccountKindName,
+  card = emptyCardSettings,
+): Fields & AccountKind {
+  return kind === 'CREDIT_CARD' ? { ...fields, kind, card } : { ...fields, kind };
+}
 
 /**
  * SQL for the kind name of the Account with the alias `account`. The `investments` table
@@ -35,16 +41,16 @@ export const accountKindSql = (account: string) =>
     WHEN EXISTS (SELECT 1 FROM credit_cards WHERE accountId = ${account}.id) THEN 'CREDIT_CARD'
     ELSE 'LIQUID' END`;
 
-/** SQL for the `kind` and `card` columns of the Account with the alias `account`. Give each row to readAccountKind(). */
-export const accountKindColumns = (account: string) =>
+/** SQL for the `kind` and `card` columns of the Account with the alias `account`. */
+const accountKindColumns = (account: string) =>
   `${accountKindSql(account)} AS kind,
   (SELECT json_object('parentAccountId', parentAccountId, 'statementDay', statementDay, 'dueDay', dueDay)
     FROM credit_cards WHERE accountId = ${account}.id) AS card`;
 
-export type AccountKindRow = { kind: AccountKindName; card: string | null };
+type AccountKindRow = { kind: AccountKindName; card: string | null };
 
 /** Changes the `kind` and `card` columns of a row into one AccountKind value. */
-export function readAccountKind<Row extends AccountKindRow>({
+function readAccountKind<Row extends AccountKindRow>({
   kind,
   card,
   ...row
@@ -52,4 +58,17 @@ export function readAccountKind<Row extends AccountKindRow>({
   if (kind !== 'CREDIT_CARD') return { ...row, kind };
   if (card === null) throw new Error('The Credit Card settings are missing.');
   return { ...row, kind, card: JSON.parse(card) as CreditCardSettings };
+}
+
+/**
+ * Runs a query for Accounts and adds the kind to each row. Write `kindColumns` in the
+ * SELECT list of `sql`. The alias of the Account table is `a`.
+ */
+export async function queryAccounts<Fields>(
+  db: Pick<SQLiteDatabase, 'getAllAsync'>,
+  sql: (kindColumns: string) => string,
+  params: SQLiteBindValue[] = [],
+): Promise<(Fields & AccountKind)[]> {
+  const rows = await db.getAllAsync<Fields & AccountKindRow>(sql(accountKindColumns('a')), params);
+  return rows.map((row) => readAccountKind(row) as Fields & AccountKind);
 }

@@ -511,7 +511,7 @@ test('convert an imported Account without changing its signed opening balance an
   );
 });
 
-test('editing a Credit Card shows its settings, and changing it to an Account drops them', async () => {
+test('editing a Credit Card shows its settings, keeps its days across kind changes, and saves an Account without them', async () => {
   const user = userEvent.setup();
   const card = {
     ...bank,
@@ -534,6 +534,11 @@ test('editing a Credit Card shows its settings, and changing it to an Account dr
 
   await user.press(screen.getByRole('radio', { name: 'Account' }));
   expect(screen.queryByLabelText('Statement day')).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('radio', { name: 'Credit card' }));
+  expect(screen.getByLabelText('Statement day')).toHaveDisplayValue('20');
+  expect(screen.getByLabelText('Due day')).toHaveDisplayValue('5');
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).not.toBeSelected();
+  await user.press(screen.getByRole('radio', { name: 'Account' }));
   await user.press(screen.getByRole('button', { name: 'Save account' }));
   await waitFor(() =>
     expect(updateAccount).toHaveBeenCalledWith(2, {

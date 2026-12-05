@@ -1,5 +1,5 @@
 import { creditCardBills } from '@/lib/credit-cards';
-import { accountKindColumns, readAccountKind, type AccountKindRow } from '@/lib/account-kind';
+import { queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
@@ -191,9 +191,10 @@ export async function homeDeckData(today: number): Promise<{
 }> {
   const db = await database();
   const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
-    db.getAllAsync<DeckAccountFields & AccountKindRow>(
-      `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
-      ${accountKindColumns('a')},
+    queryAccounts<DeckAccountFields>(
+      db,
+      (kindColumns) => `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
+      ${kindColumns},
       a.openingBalanceMinor
         + COALESCE(SUM(CASE WHEN t.date <= ? THEN l.amountMinor END), 0) AS balanceMinor,
       MAX(CASE WHEN t.date <= ? THEN t.date END) AS lastUsedDay
@@ -214,8 +215,8 @@ export async function homeDeckData(today: number): Promise<{
   ]);
   const bills = await creditCardBills(today);
   return {
-    // A card that is new since the read of the Bills waits for the next read.
-    accounts: accounts.map(readAccountKind).flatMap((account): DeckAccount[] => {
+    // A card that stops being a card after the Account read has no Bill. It waits for the next read.
+    accounts: accounts.flatMap((account): DeckAccount[] => {
       if (account.kind !== 'CREDIT_CARD') return [account];
       const bill = bills.find(({ accountId }) => accountId === account.id);
       return bill ? [{ ...account, bill }] : [];

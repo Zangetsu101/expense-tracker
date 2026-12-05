@@ -1,11 +1,9 @@
 import {
-  accountKindColumns,
   accountKindSql,
   cardSettings,
-  readAccountKind,
+  queryAccounts,
   type AccountKind,
   type AccountKindName,
-  type AccountKindRow,
 } from './account-kind.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
@@ -40,13 +38,12 @@ export function parseOpeningBalance(value: string): number {
 }
 
 export async function listManagedAccounts(): Promise<ManagedAccount[]> {
-  const db = await database();
-  const rows = await db.getAllAsync<Omit<ManagedAccount, keyof AccountKind> & AccountKindRow>(
-    `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
-      ${isFavoriteSql('a')} AS isFavorite, ${accountKindColumns('a')}
+  return queryAccounts<Omit<ManagedAccount, 'kind'>>(
+    await database(),
+    (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns}
     FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
   );
-  return rows.map(readAccountKind);
 }
 
 export type AccountInput = {

@@ -1,4 +1,5 @@
 import { useState, useTransition } from 'react';
+import { cardSettings, withKind } from '@/lib/account-kind';
 import {
   createAccount,
   reverseAmountSign,
@@ -43,25 +44,16 @@ export function useAccountSheet(
   }
   function edit(account: ManagedAccount) {
     setEditing(account);
-    const base = {
+    const card = cardSettings(account);
+    const fields = {
       id: account.id,
       name: account.name,
       currencyCode: account.currencyCode,
+      openingBalance: String(
+        (card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
+      ),
     };
-    setForm(
-      account.kind === 'CREDIT_CARD'
-        ? {
-            ...base,
-            openingBalance: String(-account.openingBalanceMinor / 100),
-            kind: account.kind,
-            card: { ...account.card },
-          }
-        : {
-            ...base,
-            openingBalance: String(account.openingBalanceMinor / 100),
-            kind: account.kind,
-          },
-    );
+    setForm(withKind(fields, account.kind, card ?? undefined));
     setFormError(undefined);
     setSheet(true);
   }

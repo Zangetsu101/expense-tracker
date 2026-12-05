@@ -1,9 +1,4 @@
-import {
-  accountKindColumns,
-  readAccountKind,
-  type AccountKind,
-  type AccountKindRow,
-} from '@/lib/account-kind';
+import { queryAccounts } from '@/lib/account-kind';
 import { mainCurrencyOf } from '@/lib/currency';
 import { database, isFavoriteSql } from '@/lib/database';
 import { lendingEntryRows } from '@/lib/ledger-store';
@@ -47,25 +42,22 @@ export async function netWorthData(
   today: number,
 ): Promise<NetWorthInput> {
   const db = await database();
-  const accountsRead = db
-    .getAllAsync<
-      Omit<NetWorthAccount, keyof AccountKind | 'investment'> &
-        AccountKindRow & { isFavorite: number }
-    >(
-      `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, ${isFavoriteSql('a')} AS isFavorite,
-      ${accountKindColumns('a')}
+  const accountsRead = queryAccounts<
+    Omit<NetWorthAccount, 'kind' | 'investment'> & { isFavorite: number }
+  >(
+    db,
+    (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor,
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns}
       FROM accounts a ${accountId === null ? '' : 'WHERE a.id = ?'} ORDER BY a.name, a.id`,
-      accountId === null ? [] : [accountId],
-    )
-    .then(async (rows) => {
-      const accounts = rows.map(readAccountKind);
-      return {
-        accounts,
-        investments: accounts.some(({ kind }) => kind === 'INVESTMENT')
-          ? await investmentBalances(today)
-          : [],
-      };
-    });
+    accountId === null ? [] : [accountId],
+  ).then(async (accounts) => {
+    return {
+      accounts,
+      investments: accounts.some(({ kind }) => kind === 'INVESTMENT')
+        ? await investmentBalances(today)
+        : [],
+    };
+  });
   const [{ accounts, investments }, changes, lending, rate] = await Promise.all([
     accountsRead,
     db.getAllAsync<NetWorthInput['changes'][number]>(

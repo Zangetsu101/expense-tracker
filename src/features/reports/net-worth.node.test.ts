@@ -27,7 +27,14 @@ const cash = {
   openingBalanceMinor: 1000,
   kind: 'LIQUID',
 };
-const card = { id: 2, name: 'Card', currencyCode: 'BDT', openingBalanceMinor: 0, kind: 'LIQUID' };
+const card = {
+  id: 2,
+  name: 'Card',
+  currencyCode: 'BDT',
+  openingBalanceMinor: 0,
+  kind: 'CREDIT_CARD',
+  card: emptyCardSettings,
+};
 const wise = { id: 3, name: 'Wise', currencyCode: 'USD', openingBalanceMinor: 10, kind: 'LIQUID' };
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
 const changes = [
@@ -119,15 +126,10 @@ test('all history starts at the first month with activity', () => {
 
 test('Net worth includes the Investment while the Liquid line includes the Credit Card', () => {
   const fund = { ...wise, kind: 'INVESTMENT' };
-  const creditCard = {
-    ...card,
-    kind: 'CREDIT_CARD',
-    card: emptyCardSettings,
-  };
   const {
     series: [series],
   } = netWorth(
-    { accounts: [cash, creditCard, fund], changes, lending: [], rate, mainCurrency: 'BDT', today },
+    { accounts: [cash, card, fund], changes, lending: [], rate, mainCurrency: 'BDT', today },
     1,
   );
   assert.deepEqual(series.accounts, [2700, 2500]);

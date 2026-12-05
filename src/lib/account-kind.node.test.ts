@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { accountKindColumns, accountKindSql, readAccountKind } from './account-kind.ts';
+import { accountKindSql, queryAccounts, withKind } from './account-kind.ts';
 import { legsSchema } from './legs-schema.ts';
 
 const db = new DatabaseSync(':memory:');
@@ -10,12 +10,14 @@ db.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
   (1, 'Wallet', 'USD'), (2, 'Card', 'USD'), (3, 'Stocks', 'USD'), (4, 'Bare card', 'USD');
   INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (2, 1, 20, 5), (4, NULL, NULL, NULL);
   INSERT INTO investments (accountId) VALUES (3);`);
+const adapter = { getAllAsync: async (sql, params) => db.prepare(sql).all(...params) };
 
-test('the kind columns read each kind from the marker tables', () => {
-  const rows = db
-    .prepare(`SELECT a.id, ${accountKindColumns('a')} FROM accounts a ORDER BY a.id`)
-    .all()
-    .map(readAccountKind);
+test('queryAccounts reads each kind from the marker tables', async () => {
+  const rows = await queryAccounts(
+    adapter,
+    (kindColumns) => `SELECT a.id, ${kindColumns} FROM accounts a WHERE a.id > ? ORDER BY a.id`,
+    [0],
+  );
   assert.deepEqual(rows, [
     { id: 1, kind: 'LIQUID' },
     { id: 2, kind: 'CREDIT_CARD', card: { parentAccountId: 1, statementDay: 20, dueDay: 5 } },
@@ -38,6 +40,13 @@ test('the kind expression gives only the kind name', () => {
   );
 });
 
-test('a Credit Card row without settings is an error', () => {
-  assert.throws(() => readAccountKind({ kind: 'CREDIT_CARD', card: null }), /Credit Card settings/);
+test('withKind keeps card settings only for a Credit Card', () => {
+  const card = { parentAccountId: 1, statementDay: 20, dueDay: 5 };
+  assert.deepEqual(withKind({ id: 1 }, 'CREDIT_CARD', card), { id: 1, kind: 'CREDIT_CARD', card });
+  assert.deepEqual(withKind({ id: 1 }, 'INVESTMENT', card), { id: 1, kind: 'INVESTMENT' });
+  assert.deepEqual(withKind({ id: 1 }, 'CREDIT_CARD').card, {
+    parentAccountId: null,
+    statementDay: null,
+    dueDay: null,
+  });
 });
