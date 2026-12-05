@@ -2,6 +2,7 @@ import type { ActiveAccount } from './account-archive.ts';
 import { queryAccounts, type AccountKind } from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
+import { saveFavorite } from './favorite-account.ts';
 import { openLedger } from './legs-schema.ts';
 import * as SQLite from 'expo-sqlite';
 
@@ -89,15 +90,8 @@ export async function listAccounts(options?: { includeArchived: true }): Promise
 export async function setFavoriteAccount(accountId: number) {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const account = await tx.getFirstAsync<{ id: number }>(
-      'SELECT id FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)',
-      [accountId],
-    );
-    if (!account) throw new Error('Choose an active regular Account or Credit Card as Favorite.');
-    await tx.runAsync(
-      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
-      [accountId],
-    );
+    if (!(await saveFavorite(tx, accountId)))
+      throw new Error('Choose an active regular Account or Credit Card as Favorite.');
   });
   notifyDataChanged();
 }

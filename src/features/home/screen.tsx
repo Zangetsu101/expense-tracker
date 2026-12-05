@@ -13,6 +13,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { isCardPayer } from '@/lib/accounts';
 import { accountParams } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
@@ -101,8 +102,7 @@ function Home({ reset }: { reset: () => void }) {
     setSheet(null);
     const bill = isCreditCardAccount(account) ? account.bill : undefined;
     const source =
-      bill?.parentAccountId ??
-      deck.accounts.find((a) => !isCreditCardAccount(a) && a.id !== account.id)?.id;
+      bill?.parentAccountId ?? deck.accounts.find((a) => isCardPayer(a) && a.id !== account.id)?.id;
     router.push({
       pathname: '/quick-add',
       params: {

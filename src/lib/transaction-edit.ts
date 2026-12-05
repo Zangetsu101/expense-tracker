@@ -5,6 +5,7 @@ import { database, epochDay } from './database';
 import type { LendingLabel } from './transaction-format';
 import { parseChangedTagText, readTransactionTags, replaceTransactionTags } from './tag-store';
 import { accountTransactions, updateTransaction } from './ledger-store.ts';
+import { dividendDestinationSql } from './quick-add-tags';
 import { insertLineItems, readLineItems, validateLineItems, type LineItem } from './line-items.ts';
 import type { LendingAction, ReimbursementRow, Transaction } from './ledger.ts';
 import { validateReimbursement, type SplitShare } from './reimbursements.ts';
@@ -174,8 +175,8 @@ async function editTransaction(
   }
   if (original.dividendInvestmentName && common.accountId !== original.accountId) {
     const nonLiquid = await db.getFirstAsync(
-      'SELECT 1 FROM investments WHERE accountId = ? UNION SELECT 1 FROM credit_cards WHERE accountId = ?',
-      [common.accountId, common.accountId],
+      `SELECT 1 FROM accounts a WHERE a.id = ? AND NOT ${dividendDestinationSql('a')}`,
+      [common.accountId],
     );
     if (nonLiquid) throw new Error('A Dividend needs Income on a liquid destination Account.');
   }

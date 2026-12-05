@@ -2,12 +2,16 @@ import {
   accountKindSql,
   cardSettings,
   isInvestmentAccount,
+  isLiquidAccount,
   queryAccounts,
   type AccountKind,
   type AccountKindName,
+  type LiquidAccount,
 } from './account-kind.ts';
+import { isActiveAccount, type ActiveAccount } from './account-archive.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
+import { favoriteCandidateSql } from './favorite-account.ts';
 
 export type ManagedAccount = {
   id: number;
@@ -18,6 +22,18 @@ export type ManagedAccount = {
   archived: boolean;
   isDeletable?: number;
 } & AccountKind;
+
+/** A Liquid Account that can pay a Credit Card by default. It must be active. */
+export type CardPayer<A extends AccountKind & { archived: boolean }> = ActiveAccount<A> &
+  LiquidAccount;
+
+export const isCardPayer = <A extends AccountKind & { archived: boolean }>(
+  account: A,
+): account is CardPayer<A> => isActiveAccount(account) && isLiquidAccount(account);
+
+/** SQL that is true when the Account with the alias `account` can pay a Credit Card. */
+export const cardPayerSql = (account: string) =>
+  `(${account}.archived = 0 AND ${accountKindSql(account)} = 'LIQUID')`;
 
 export function reverseAmountSign(value: string): string {
   const amount = value.trim();
@@ -93,7 +109,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
       [name, id ?? -1],
     );
     if (existing) throw new Error('An Account with this name already exists.');
-    if (input.kind !== 'LIQUID') {
+    if (!isLiquidAccount(input)) {
       const child = await tx.getFirstAsync('SELECT 1 FROM credit_cards WHERE parentAccountId = ?', [
         id ?? -1,
       ]);
@@ -101,7 +117,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         throw new Error('Change the cards that pay from this Account before converting it.');
       if (card?.parentAccountId != null) {
         const parent = await tx.getFirstAsync<{ currencyCode: string }>(
-          'SELECT currencyCode FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM credit_cards) AND id NOT IN (SELECT accountId FROM investments)',
+          `SELECT a.currencyCode FROM accounts a WHERE a.id = ? AND ${cardPayerSql('a')}`,
           [card.parentAccountId],
         );
         if (!parent || card.parentAccountId === id)
@@ -143,7 +159,7 @@ type SqlTransaction = Parameters<
 async function reassignFavorite(tx: SqlTransaction): Promise<void> {
   const replacement = await tx.getFirstAsync<{ id: number }>(
     `SELECT a.id FROM accounts a
-    WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
+    WHERE ${favoriteCandidateSql('a')}
     ORDER BY a.name COLLATE NOCASE, a.id LIMIT 1`,
     [],
   );
@@ -207,24 +223,16 @@ export async function deleteAccount(id: number): Promise<void> {
 export async function restoreAccount(id: number): Promise<void> {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const account = await tx.getFirstAsync<{ id: number; kind: AccountKindName }>(
-      `SELECT a.id, ${accountKindSql('a')} AS kind FROM accounts a WHERE a.id = ?`,
+    const restored = await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
+    if (restored.changes !== 1) throw new Error('Account not found.');
+    // The restored Account becomes the Favorite when no Account is the Favorite.
+    await tx.runAsync(
+      `INSERT INTO app_settings (key, value)
+      SELECT 'favoriteAccountId', json(a.id) FROM accounts a
+      WHERE a.id = ? AND ${favoriteCandidateSql('a')}
+        AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'favoriteAccountId')`,
       [id],
     );
-    if (!account) throw new Error('Account not found.');
-    await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
-    if (account.kind !== 'INVESTMENT') {
-      const hasFavorite = await tx.getFirstAsync<{ value: string }>(
-        "SELECT value FROM app_settings WHERE key = 'favoriteAccountId'",
-        [],
-      );
-      if (!hasFavorite) {
-        await tx.runAsync(
-          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
-          [id],
-        );
-      }
-    }
   });
   notifyDataChanged();
 }

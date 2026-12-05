@@ -54,6 +54,7 @@ jest.mock('@/components/app-sheet', () => {
 jest.mock('@/lib/accounts', () => {
   const actual = jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts');
   return {
+    isCardPayer: actual.isCardPayer,
     reverseAmountSign: actual.reverseAmountSign,
     listManagedAccounts: jest.fn(),
     createAccount: jest.fn(),

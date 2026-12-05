@@ -18,7 +18,13 @@ import {
   withKind,
   type CreditCardSettings,
 } from '@/lib/account-kind';
-import { reverseAmountSign, type AccountInput, type ManagedAccount } from '@/lib/accounts';
+import {
+  isCardPayer,
+  reverseAmountSign,
+  type AccountInput,
+  type ManagedAccount,
+} from '@/lib/accounts';
+import { isFavoriteCandidate } from '@/lib/favorite-account';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
@@ -1023,7 +1029,7 @@ export function AccountActionsSheet({
             onPress={onSettleBill}
           />
         )}
-        {!account.isFavorite && account.kind !== 'INVESTMENT' && (
+        {!account.isFavorite && isFavoriteCandidate(account) && (
           <SheetActionRow
             label="Set as Quick add favorite"
             trailing="☆"
@@ -1322,10 +1328,7 @@ export function AddAccountSheet({
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
   const submitLabel = form.id ? 'Save account' : copy.createLabel;
-  const payers = accounts
-    .filter(isActiveAccount)
-    .filter(isLiquidAccount)
-    .filter((a) => a.id !== form.id);
+  const payers = accounts.filter((a) => isCardPayer(a) && a.id !== form.id);
   return (
     <AppSheet
       pending={pending}

@@ -63,7 +63,10 @@ jest.mock('@/features/home/read-home', () => ({
   expenseReimbursements: jest.fn(),
   expensesForReimbursement: jest.fn(),
 }));
-jest.mock('@/lib/quick-add-tags', () => ({ addQuickTransaction: jest.fn() }));
+jest.mock('@/lib/quick-add-tags', () => ({
+  ...jest.requireActual<typeof import('@/lib/quick-add-tags')>('@/lib/quick-add-tags'),
+  addQuickTransaction: jest.fn(),
+}));
 jest.mock('@/lib/investments', () => ({ lastDividendCategory: jest.fn() }));
 jest.mock('@/lib/transfers', () => ({ addTransfer: jest.fn() }));
 jest.mock('@/lib/categories', () => ({

@@ -31,7 +31,7 @@ import {
 } from 'react-native';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatAmountMinor } from '@/lib/amount';
-import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { addQuickTransaction, isDividendDestination } from '@/lib/quick-add-tags';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';
@@ -262,7 +262,11 @@ function QuickAddForm() {
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
   const canPayDividend =
-    mode === 'TRANSFER' && account?.kind === 'INVESTMENT' && destination?.kind === 'LIQUID';
+    mode === 'TRANSFER' &&
+    !!account &&
+    isInvestmentAccount(account) &&
+    !!destination &&
+    isDividendDestination(destination);
   const dividend = canPayDividend && dividendSelected;
   const dividendCategories = useQuery({ ...categoriesQuery('INCOME'), enabled: false });
   const lastCategory = useQuery({
@@ -559,9 +563,9 @@ function QuickAddForm() {
                         selectedId={toId}
                         label={destinationLabel}
                         disabled={saving}
-                        onSelect={({ id, kind }) => {
-                          setToId(id);
-                          if (kind !== 'LIQUID') setDividendSelected(false);
+                        onSelect={(selected) => {
+                          setToId(selected.id);
+                          if (!isDividendDestination(selected)) setDividendSelected(false);
                         }}
                         onPreset={
                           'applyReceivedPreset' in amountActions

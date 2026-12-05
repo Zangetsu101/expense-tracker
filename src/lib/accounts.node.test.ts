@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { legsSchema } from './legs-schema.ts';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { emptyCardSettings } from './account-kind.ts';
+import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
 
 const db = new DatabaseSync(':memory:');
 let failCommit = false;
@@ -55,8 +56,10 @@ registerHooks({
 });
 const {
   archiveAccount,
+  cardPayerSql,
   createAccount,
   deleteAccount,
+  isCardPayer,
   listManagedAccounts,
   parseOpeningBalance,
   restoreAccount,
@@ -458,4 +461,8 @@ test('deleteAccount notifies listeners after commit and clears favoriteAccountId
   } finally {
     unsubscribe();
   }
+});
+
+test('the card payer guard and SQL accept the same Accounts', async () => {
+  assert.deepEqual(await assertGuardMatchesSql(isCardPayer, cardPayerSql), [1]);
 });
