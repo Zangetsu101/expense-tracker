@@ -12,17 +12,13 @@ import { addTransactionTags, parseQuickAddTags } from './tag-store';
 import { insertTransaction } from './ledger-store.ts';
 export { MAX_QUICK_ADD_TAGS, parseQuickAddTags } from './tag-store';
 
-/**
- * A Liquid Account that can receive a Dividend. A saved Dividend can stay on an archived
- * Account, so the rule does not check the archive state.
- */
+/** A saved Dividend can stay on an archived Account, so the rule does not check the archive state. */
 export type DividendDestination<A extends AccountKind> = A & LiquidAccount;
 
 export const isDividendDestination = <A extends AccountKind>(
   account: A,
 ): account is DividendDestination<A> => isLiquidAccount(account);
 
-/** SQL that is true when the Account with the alias `account` can receive a Dividend. */
 export const dividendDestinationSql = (account: string) =>
   `(${accountKindSql(account)} = 'LIQUID')`;
 

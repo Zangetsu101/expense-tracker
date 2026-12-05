@@ -28,13 +28,11 @@ export type ManagedAccount = {
   isDeletable?: number;
 } & AccountKind;
 
-/** A Liquid Account that can pay a Credit Card by default. It must be active. */
 export type CardPayer<A extends ArchivableAccount> = ActiveAccount<A> & LiquidAccount;
 
 export const isCardPayer = <A extends ArchivableAccount>(account: A): account is CardPayer<A> =>
   isActiveAccount(account) && isLiquidAccount(account);
 
-/** SQL that is true when the Account with the alias `account` can pay a Credit Card. */
 export const cardPayerSql = (account: string) =>
   `(${account}.archived = 0 AND ${accountKindSql(account)} = 'LIQUID')`;
 

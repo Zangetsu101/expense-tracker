@@ -1,6 +1,3 @@
-// Node test support for the Account rules. Each module that owns a rule writes the rule twice:
-// a guard for Account objects and a SQL fragment for queries. assertGuardMatchesSql() checks
-// that the two copies pick the same Accounts.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import type { ArchivableAccount } from '../lib/account-archive.ts';
