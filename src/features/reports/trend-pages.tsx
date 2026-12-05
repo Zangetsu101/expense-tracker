@@ -383,7 +383,7 @@ function SoFarTab({ scope, history, today }: TabProps & { today: number }) {
   if (movers.status === 'notEnough')
     return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
   const [current] = history.periods;
-  const total = { nowMinor: movers.totalNowMinor, usualMinor: movers.totalUsualMinor };
+  const { total } = movers;
   const above = total.nowMinor > total.usualMinor;
   return (
     <>
@@ -432,13 +432,13 @@ function LastTab({ scope, history }: TabProps) {
   );
   const changed = movers.rows.filter((row) => row.nowMinor !== row.usualMinor);
   const same = movers.rows.length - changed.length;
-  const total = movers.totalNowMinor - movers.totalUsualMinor;
+  const { nowMinor, usualMinor } = movers.total;
   return (
     <>
       <Headline
         label={`Against your usual for a full ${scope.kind}`}
-        head={aboveText(movers.totalNowMinor, movers.totalUsualMinor, scope.currency)}
-        color={total > 0 ? c.warning : c.accent}
+        head={aboveText(nowMinor, usualMinor, scope.currency)}
+        color={nowMinor > usualMinor ? c.warning : c.accent}
       />
       {changed.length === 0 ? (
         <Note>No Category changed against usual.</Note>

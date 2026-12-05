@@ -206,9 +206,7 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
         head="Nothing above usual"
         headColor={c.accent}
         note={`${soFar}, against your usual month`}
-        picture={
-          <Meters rows={[{ nowMinor: movers.totalNowMinor, usualMinor: movers.totalUsualMinor }]} />
-        }
+        picture={<Meters rows={[movers.total]} />}
         onPress={open}
       />
     );

@@ -147,7 +147,7 @@ export type MoverRow = AgainstUsual & {
 };
 export type UsualComparison =
   | { status: 'notEnough'; needed: number }
-  | { status: 'ready'; rows: MoverRow[]; totalNowMinor: number; totalUsualMinor: number };
+  | { status: 'ready'; rows: MoverRow[]; total: AgainstUsual };
 
 type Compared = AgainstUsual & { name: string | null };
 /** The largest increase first. */
@@ -210,8 +210,10 @@ function againstUsual(
   return {
     status: 'ready',
     rows: result,
-    totalNowMinor: sumIn(rows, target.start, target.end),
-    totalUsualMinor: median(used.map((period) => sumIn(rows, period.start, period.end))),
+    total: {
+      nowMinor: sumIn(rows, target.start, target.end),
+      usualMinor: median(used.map((period) => sumIn(rows, period.start, period.end))),
+    },
   };
 }
 

@@ -548,10 +548,7 @@ export function AboveUsualArrow() {
   );
 }
 
-/**
- * Spending so far against the usual full period. The tick is the usual amount. `warning` is
- * true by default when the spending is a fifth or more above usual.
- */
+/** Spending so far against the usual full period. The tick is the usual amount. */
 export function Meter({
   nowMinor,
   usualMinor,

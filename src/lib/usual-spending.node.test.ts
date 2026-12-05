@@ -138,8 +138,7 @@ test('the month so far rolls children up into parent Categories against their us
       ['Coffee', 12, 80, 40],
     ],
   );
-  assert.equal(result.totalNowMinor, 1130);
-  assert.equal(result.totalUsualMinor, 340);
+  assert.deepEqual(result.total, { nowMinor: 1130, usualMinor: 340 });
 });
 
 test('an Expense that comes earlier than usual is not above usual', () => {
@@ -161,7 +160,7 @@ test('the month so far counts Expenses up to and including today', () => {
   ];
   const result = periodSoFar(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
-  assert.equal(result.totalNowMinor, 50);
+  assert.equal(result.total.nowMinor, 50);
   assert.equal(result.rows[0].nowMinor, 50);
 });
 
@@ -189,7 +188,7 @@ test('movers use the length of each past month for its full total', () => {
     movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
     [['Food', 0, 100]],
   );
-  assert.equal(movers.totalUsualMinor, 100);
+  assert.equal(movers.total.usualMinor, 100);
 });
 
 test('movers need 3 full periods with Expenses', () => {
