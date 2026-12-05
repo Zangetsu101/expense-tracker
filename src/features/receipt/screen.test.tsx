@@ -27,6 +27,7 @@ import { reimbursementReceipt } from '@/features/home/read-home';
 import type { ListRow } from '@/features/home/list';
 import { renderWithQueries } from '@/test/render-with-queries';
 import TransactionScreen from './screen';
+import { emptyCardSettings } from '@/lib/account-kind';
 
 type HeaderOptions = {
   title?: string;
@@ -193,9 +194,16 @@ const transfer: EditableTransfer = {
   tags: [],
 };
 const accounts: Account[] = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0 },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0 },
-  { id: 3, name: 'Card', currencyCode: 'EUR', isFavorite: 0 },
+  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+  {
+    id: 3,
+    name: 'Card',
+    currencyCode: 'EUR',
+    isFavorite: 0,
+    kind: 'CREDIT_CARD',
+    card: emptyCardSettings,
+  },
 ];
 
 const safeArea = {

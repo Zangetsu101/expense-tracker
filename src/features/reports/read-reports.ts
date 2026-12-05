@@ -1,10 +1,11 @@
+import { queryAccounts } from '@/lib/account-kind';
 import { mainCurrencyOf } from '@/lib/currency';
 import { database, isFavoriteSql } from '@/lib/database';
 import { lendingEntryRows } from '@/lib/ledger-store';
 import { investmentBalances } from '@/lib/investments';
 import { getDisplayRate } from '@/lib/display-rate-store';
 import { parsePeriodSetting } from '../home/period.ts';
-import type { NetWorthInput } from './net-worth.ts';
+import type { NetWorthAccount, NetWorthInput } from './net-worth.ts';
 import { parseFiscalStart, type RangeSettings } from './range.ts';
 
 const fiscalStartKey = 'reportFiscalStart';
@@ -41,21 +42,22 @@ export async function netWorthData(
   today: number,
 ): Promise<NetWorthInput> {
   const db = await database();
-  const accountsRead = db
-    .getAllAsync<NetWorthInput['accounts'][number] & { isFavorite: number }>(
-      `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, ${isFavoriteSql('a')} AS isFavorite,
-      CASE WHEN EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) THEN 'investment'
-        WHEN EXISTS (SELECT 1 FROM credit_cards WHERE accountId = a.id) THEN 'card'
-        ELSE 'liquid' END AS kind
+  const accountsRead = queryAccounts<
+    Omit<NetWorthAccount, 'kind' | 'investment'> & { isFavorite: number }
+  >(
+    db,
+    (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor,
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
       FROM accounts a ${accountId === null ? '' : 'WHERE a.id = ?'} ORDER BY a.name, a.id`,
-      accountId === null ? [] : [accountId],
-    )
-    .then(async (accounts) => ({
+    accountId === null ? [] : [accountId],
+  ).then(async (accounts) => {
+    return {
       accounts,
-      investments: accounts.some(({ kind }) => kind === 'investment')
+      investments: accounts.some(({ kind }) => kind === 'INVESTMENT')
         ? await investmentBalances(today)
         : [],
-    }));
+    };
+  });
   const [{ accounts, investments }, changes, lending, rate] = await Promise.all([
     accountsRead,
     db.getAllAsync<NetWorthInput['changes'][number]>(

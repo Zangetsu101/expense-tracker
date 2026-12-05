@@ -1,9 +1,10 @@
 import { creditCardBills } from '@/lib/credit-cards';
+import { queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
 import { getDisplayRate } from '@/lib/display-rate-store';
-import type { DeckAccount } from './deck.ts';
+import type { DeckAccount, DeckAccountFields } from './deck.ts';
 import type { PaceRow } from './pace.ts';
 import { parsePeriodSetting, type HomePeriod, type PeriodSetting } from './period.ts';
 import { periodBack, type ListPeriod, type ListRow, type PeriodRows } from './list.ts';
@@ -190,8 +191,10 @@ export async function homeDeckData(today: number): Promise<{
 }> {
   const db = await database();
   const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
-    db.getAllAsync<DeckAccount>(
-      `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
+    queryAccounts<DeckAccountFields>(
+      db,
+      (kindColumns) => `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
+      ${kindColumns('a')},
       a.openingBalanceMinor
         + COALESCE(SUM(CASE WHEN t.date <= ? THEN l.amountMinor END), 0) AS balanceMinor,
       MAX(CASE WHEN t.date <= ? THEN t.date END) AS lastUsedDay
@@ -212,10 +215,12 @@ export async function homeDeckData(today: number): Promise<{
   ]);
   const bills = await creditCardBills(today);
   return {
-    accounts: accounts.map((account) => ({
-      ...account,
-      bill: bills.find((bill) => bill.accountId === account.id),
-    })),
+    // A card that stops being a card after the Account read has no Bill. It waits for the next read.
+    accounts: accounts.flatMap((account): DeckAccount[] => {
+      if (account.kind !== 'CREDIT_CARD') return [account];
+      const bill = bills.find(({ accountId }) => accountId === account.id);
+      return bill ? [{ ...account, bill }] : [];
+    }),
     allCurrencies: allCurrencies.map((row) => row.currencyCode),
     displayRate,
     period: parsePeriodSetting(setting?.value),

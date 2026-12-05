@@ -127,7 +127,7 @@ function AccountsSheetHost({
           router.push({ pathname: '/transactions', params: { accountId: String(account.id) } });
         }}
         onSettleBill={
-          account.card && (bill?.billMinor ?? 0) > 0
+          account.kind === 'CREDIT_CARD' && (bill?.billMinor ?? 0) > 0
             ? () => {
                 onChangeSheet(null);
                 router.push({
@@ -135,7 +135,7 @@ function AccountsSheetHost({
                   params: {
                     mode: 'TRANSFER',
                     toId: String(account.id),
-                    ...(account.card?.parentAccountId != null && {
+                    ...(account.card.parentAccountId != null && {
                       accountId: String(account.card.parentAccountId),
                     }),
                   },
@@ -159,7 +159,10 @@ function AccountsSheetHost({
 
   if (activeSheet.kind === 'confirmArchive' || activeSheet.kind === 'confirmDelete') {
     const dependentCards = accounts
-      .filter((item) => !item.archived && item.card?.parentAccountId === account.id)
+      .filter(
+        (item) =>
+          !item.archived && item.kind === 'CREDIT_CARD' && item.card.parentAccountId === account.id,
+      )
       .map((item) => item.name);
     if (activeSheet.kind === 'confirmDelete') {
       return (
@@ -195,7 +198,7 @@ function AccountsSheetHost({
       onRestore={() => onRunAction(() => restoreAccount(account.id))}
       onViewHistory={() => {
         onChangeSheet(null);
-        if (account.isInvestment) {
+        if (account.kind === 'INVESTMENT') {
           router.push({
             pathname: '/accounts/investment',
             params: { accountId: String(account.id) },

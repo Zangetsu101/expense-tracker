@@ -73,6 +73,7 @@ const cash: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 1,
+  kind: 'LIQUID',
 };
 const bank: ManagedAccount = {
   id: 8,
@@ -80,6 +81,7 @@ const bank: ManagedAccount = {
   currencyCode: 'EUR',
   openingBalanceMinor: 0,
   isFavorite: 0,
+  kind: 'LIQUID',
 };
 const spending = (
   categoryId: number,

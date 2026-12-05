@@ -4,7 +4,7 @@ import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { homeDeckData, homeListPage, homePace, homeTrend } from './read-home';
-import type { DeckAccount } from './deck';
+import type { CreditCardAccount, DeckAccount } from './deck';
 import type { DisplayRate } from '@/lib/display-rate';
 import HomeScreen from './screen';
 
@@ -60,15 +60,18 @@ const bank: DeckAccount = {
   balanceMinor: 30000,
   isFavorite: 1,
   lastUsedDay: null,
+  kind: 'LIQUID',
 };
 const cash: DeckAccount = { ...bank, id: 6, name: 'Cash', balanceMinor: 5000, isFavorite: 0 };
-const visa: DeckAccount = {
+const visa: CreditCardAccount = {
   id: 2,
   name: 'Visa',
   currencyCode: 'BDT',
   balanceMinor: -11000,
   isFavorite: 0,
   lastUsedDay: null,
+  kind: 'CREDIT_CARD',
+  card: { parentAccountId: 1, statementDay: 24, dueDay: 9 },
   bill: {
     accountId: 2,
     parentAccountId: 1,
@@ -86,11 +89,11 @@ const visa: DeckAccount = {
     overdue: true,
   },
 };
-const newCard: DeckAccount = {
+const newCard: CreditCardAccount = {
   ...visa,
   balanceMinor: -1200,
   bill: {
-    ...visa.bill!,
+    ...visa.bill,
     billMinor: 0,
     owedMinor: 1200,
     unbilledMinor: 1200,
@@ -160,7 +163,7 @@ test('a settled Bill stays visible while new spending is not billed yet', async 
     {
       ...visa,
       balanceMinor: -4000,
-      bill: { ...visa.bill!, billMinor: 0, owedMinor: 4000, overdue: false },
+      bill: { ...visa.bill, billMinor: 0, owedMinor: 4000, overdue: false },
     },
   ]);
   await renderHome();
@@ -177,7 +180,7 @@ test('a statement with nothing owed shows its Bill as settled', async () => {
     {
       ...visa,
       balanceMinor: -4000,
-      bill: { ...visa.bill!, billMinor: 0, owedMinor: 4000, statementMinor: 0, overdue: false },
+      bill: { ...visa.bill, billMinor: 0, owedMinor: 4000, statementMinor: 0, overdue: false },
     },
   ]);
   await renderHome();
@@ -192,7 +195,7 @@ test('with a due day and no statement day, the Bill shows its due date and says 
     {
       ...visa,
       bill: {
-        ...visa.bill!,
+        ...visa.bill,
         statementDay: null,
         statementDate: null,
         nextStatementDate: null,
@@ -209,7 +212,7 @@ test('with a due day and no statement day, the Bill shows its due date and says 
 });
 
 test('without a due day the Bill says so', async () => {
-  deck([bank, { ...visa, bill: { ...visa.bill!, dueDay: null, dueDate: null, overdue: false } }]);
+  deck([bank, { ...visa, bill: { ...visa.bill, dueDay: null, dueDate: null, overdue: false } }]);
   await renderHome();
   expect(
     within(await screen.findByLabelText('Visa')).getByText(
@@ -224,7 +227,7 @@ test('without a statement day all owed is the Bill and nothing is waiting to be 
     {
       ...visa,
       bill: {
-        ...visa.bill!,
+        ...visa.bill,
         statementDay: null,
         dueDay: null,
         statementDate: null,
@@ -251,7 +254,7 @@ test('shows overpayment as credit, excludes it from cash and offers no settlemen
       ...visa,
       balanceMinor: 5000,
       bill: {
-        ...visa.bill!,
+        ...visa.bill,
         billMinor: 0,
         owedMinor: 0,
         unbilledMinor: 0,
@@ -308,14 +311,14 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
     id: 4,
     name: 'First card',
     currencyCode: 'USD',
-    bill: { ...visa.bill!, accountId: 4, parentAccountId: 3, billMinor: 1000 },
+    bill: { ...visa.bill, accountId: 4, parentAccountId: 3, billMinor: 1000 },
   };
   const second = {
     ...newCard,
     id: 5,
     name: 'Second card',
     currencyCode: 'USD',
-    bill: { ...newCard.bill!, accountId: 5, parentAccountId: 3 },
+    bill: { ...newCard.bill, accountId: 5, parentAccountId: 3 },
   };
   deck([bank, usdParent, first, second]);
   await renderHome();
@@ -341,7 +344,7 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
 });
 
 test('converts what is owed on foreign-currency cards using Display Rate', async () => {
-  deck([bank, { ...visa, currencyCode: 'USD', bill: { ...visa.bill!, parentAccountId: null } }], {
+  deck([bank, { ...visa, currencyCode: 'USD', bill: { ...visa.bill, parentAccountId: null } }], {
     base: 'USD',
     quote: 'BDT',
     rate: 120,
@@ -370,7 +373,7 @@ test('without one total for the Accounts, All accounts converts what is owed on 
     id: 8,
     name: 'USD card',
     currencyCode: 'USD',
-    bill: { ...newCard.bill!, accountId: 8, parentAccountId: null },
+    bill: { ...newCard.bill, accountId: 8, parentAccountId: null },
   };
   deck([bank, euro, visa, usdCard], { base: 'USD', quote: 'BDT', rate: 100 });
   await renderHome();

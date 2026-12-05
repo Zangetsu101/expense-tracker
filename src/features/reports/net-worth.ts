@@ -1,3 +1,4 @@
+import type { AccountKind, AccountKindName } from '@/lib/account-kind';
 import type { InvestmentBalance } from '@/lib/investments';
 import { byMainCurrency } from '@/lib/currency';
 import { convertTo, convertToUnrounded, usableRate, type DisplayRate } from '@/lib/display-rate';
@@ -10,9 +11,8 @@ export type NetWorthAccount = {
   name: string;
   currencyCode: string;
   openingBalanceMinor: number;
-  kind?: 'liquid' | 'investment' | 'card';
   investment?: InvestmentBalance;
-};
+} & AccountKind;
 /** The change of one Account in one calendar month. */
 export type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
 export type LendingMove = Pick<
@@ -47,6 +47,13 @@ export type NetWorth = {
   accounts: (NetWorthAccount & { balanceMinor: number; mainMinor: number | null })[];
 };
 export type NetWorthSpan = 6 | 12 | 'all';
+
+/** The part of the net worth composition that each Account kind adds to. */
+export const compositionPart = {
+  LIQUID: 'liquid',
+  INVESTMENT: 'investment',
+  CREDIT_CARD: 'card',
+} as const satisfies Record<AccountKindName, keyof NetWorthSeries['composition']>;
 
 function owed(lending: LendingMove[], day: number) {
   const totals = new Map<string, { oweYouMinor: number; youOweMinor: number }>();
@@ -94,7 +101,7 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
       const composition = { liquid: 0, investment: 0, card: 0 };
       for (const account of accounts) {
         if (account.currencyCode === currencyCode)
-          composition[account.kind ?? 'liquid'] += balanceAt(account, month);
+          composition[compositionPart[account.kind]] += balanceAt(account, month);
       }
       return {
         currencyCode,

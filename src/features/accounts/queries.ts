@@ -7,7 +7,7 @@ import { accountBalances } from '@/lib/reports';
 
 async function readAccountsOverview(today: number) {
   const accountsRead = listManagedAccounts().then(async (accounts) => {
-    const investments = accounts.some((account) => account.isInvestment)
+    const investments = accounts.some((account) => account.kind === 'INVESTMENT')
       ? await investmentBalances(today)
       : [];
     return { accounts, investments };

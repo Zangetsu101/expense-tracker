@@ -62,8 +62,8 @@ function cachedOverview(options?: {
       currencyCode: 'USD',
       openingBalanceMinor: investedMinor,
       isFavorite: 0,
-      isInvestment: 1,
       isDeletable: options?.isDeletable ?? 0,
+      kind: 'INVESTMENT',
     },
     ...(options?.withLiquid
       ? [
@@ -73,7 +73,7 @@ function cachedOverview(options?: {
             currencyCode: 'USD',
             openingBalanceMinor: 50000,
             isFavorite: 1,
-            isInvestment: 0,
+            kind: 'LIQUID' as const,
           },
         ]
       : []),

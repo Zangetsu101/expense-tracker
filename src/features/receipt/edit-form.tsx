@@ -371,7 +371,9 @@ export function EditForm({
                           transfer
                             ? readyAccounts
                             : readyAccounts.filter(
-                                (item) => !item.isInvestment && (!isDividend || !item.isCreditCard),
+                                (item) =>
+                                  item.kind !== 'INVESTMENT' &&
+                                  (!isDividend || item.kind !== 'CREDIT_CARD'),
                               )
                         }
                         selectedId={source?.id}

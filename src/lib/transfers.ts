@@ -1,3 +1,4 @@
+import { accountKindSql, type AccountKindName } from './account-kind.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { database, epochDay } from './database';
@@ -57,9 +58,12 @@ function sides(input: TransferInput, received: number | null) {
 }
 
 async function transferAccounts(tx: Pick<SQLiteDatabase, 'getAllAsync'>, input: TransferInput) {
-  const accounts = await tx.getAllAsync<{ id: number; currencyCode: string; isInvestment: number }>(
-    `SELECT a.id, a.currencyCode, EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
-    FROM accounts a WHERE a.id IN (?, ?)`,
+  const accounts = await tx.getAllAsync<{
+    id: number;
+    currencyCode: string;
+    kind: AccountKindName;
+  }>(
+    `SELECT a.id, a.currencyCode, ${accountKindSql('a')} AS kind FROM accounts a WHERE a.id IN (?, ?)`,
     [input.fromAccountId, input.toAccountId],
   );
   if (accounts.length !== 2) throw new Error('Account not found.');
@@ -92,7 +96,7 @@ export async function addTransfer(input: TransferInput & { date?: Date; tagText?
       ...sides(input, received),
     });
     const visible = new Set(
-      [first, second].filter((account) => !account.isInvestment).map(({ id }) => id),
+      [first, second].filter((account) => account.kind !== 'INVESTMENT').map(({ id }) => id),
     );
     accountIds = [input.fromAccountId, input.toAccountId].filter((id) => visible.has(id));
     await addTransactionTags(tx, id, tags);

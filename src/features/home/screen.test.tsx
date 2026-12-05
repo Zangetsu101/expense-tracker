@@ -79,6 +79,7 @@ const account = (id: number, name: string): DeckAccount => ({
   currencyCode: 'BDT',
   balanceMinor: 100000,
   lastUsedDay: null,
+  kind: 'LIQUID',
 });
 const accounts = [account(1, 'Cash'), account(2, 'Bank'), account(3, 'Savings')];
 const deck = {

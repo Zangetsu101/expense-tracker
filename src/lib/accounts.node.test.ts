@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { legsSchema } from './legs-schema.ts';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { emptyCardSettings } from './account-kind.ts';
 
 const db = new DatabaseSync(':memory:');
 let failCommit = false;
@@ -73,9 +74,9 @@ test('opening balance parses exact minor units, including negative and zero', ()
 
 test('creation validates before writing, parameterizes names and stores currency and opening balance', async () => {
   for (const input of [
-    { name: ' ', currencyCode: 'USD', openingBalance: '0' },
-    { name: 'Cash', currencyCode: 'US$ ', openingBalance: '0' },
-    { name: 'Cash', currencyCode: 'USD', openingBalance: '1.234' },
+    { name: ' ', currencyCode: 'USD', openingBalance: '0', kind: 'LIQUID' },
+    { name: 'Cash', currencyCode: 'US$ ', openingBalance: '0', kind: 'LIQUID' },
+    { name: 'Cash', currencyCode: 'USD', openingBalance: '1.234', kind: 'LIQUID' },
   ])
     await assert.rejects(createAccount(input));
   assert.equal((await listManagedAccounts()).length, 0);
@@ -83,10 +84,16 @@ test('creation validates before writing, parameterizes names and stores currency
     name: "  O'Brien; DROP TABLE accounts; -- ",
     currencyCode: ' bdt ',
     openingBalance: '-10.01',
+    kind: 'LIQUID',
   });
-  await createAccount({ name: 'Savings', currencyCode: 'USD', openingBalance: '25' });
+  await createAccount({
+    name: 'Savings',
+    currencyCode: 'USD',
+    openingBalance: '25',
+    kind: 'LIQUID',
+  });
   await assert.rejects(
-    createAccount({ name: ' savings ', currencyCode: 'EUR', openingBalance: '0' }),
+    createAccount({ name: ' savings ', currencyCode: 'EUR', openingBalance: '0', kind: 'LIQUID' }),
     /already exists/,
   );
   const rows = await listManagedAccounts();
@@ -108,13 +115,23 @@ test('Account cache notification follows commit and excludes failed writes', asy
     }),
   );
   try {
-    await createAccount({ name: 'Cache notification', currencyCode: 'USD', openingBalance: '1' });
+    await createAccount({
+      name: 'Cache notification',
+      currencyCode: 'USD',
+      openingBalance: '1',
+      kind: 'LIQUID',
+    });
     assert.equal(events.length, 1);
     assert.equal(events[0].inTransaction, false, 'observers must only see committed writes');
     assert.ok(events[0].found);
     failCommit = true;
     await assert.rejects(
-      createAccount({ name: 'Rolled back notification', currencyCode: 'USD', openingBalance: '1' }),
+      createAccount({
+        name: 'Rolled back notification',
+        currencyCode: 'USD',
+        openingBalance: '1',
+        kind: 'LIQUID',
+      }),
       /commit failed/,
     );
     assert.equal(
@@ -124,7 +141,12 @@ test('Account cache notification follows commit and excludes failed writes', asy
     assert.equal(events.length, 1, 'rollback must not refresh the cache');
     failCommit = false;
     await assert.rejects(
-      createAccount({ name: 'Cache notification', currencyCode: 'USD', openingBalance: '1' }),
+      createAccount({
+        name: 'Cache notification',
+        currencyCode: 'USD',
+        openingBalance: '1',
+        kind: 'LIQUID',
+      }),
     );
     assert.equal(events.length, 1, 'rejected duplicate must not refresh the cache');
   } finally {
@@ -134,26 +156,31 @@ test('Account cache notification follows commit and excludes failed writes', asy
 });
 
 test('cards keep non-card parents across Currencies; imported Accounts can be renamed and converted', async () => {
-  await createAccount({ name: 'Card parent', currencyCode: 'USD', openingBalance: '100' });
+  await createAccount({
+    name: 'Card parent',
+    currencyCode: 'USD',
+    openingBalance: '100',
+    kind: 'LIQUID',
+  });
   const parent = (await listManagedAccounts()).find((a) => a.name === 'Card parent');
   await createAccount({
     name: 'Credit card',
     currencyCode: 'USD',
     openingBalance: '-25',
-    isCreditCard: true,
-    parentAccountId: parent.id,
-    statementDay: 20,
-    dueDay: 5,
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: parent.id, statementDay: 20, dueDay: 5 },
   });
   const card = (await listManagedAccounts()).find((a) => a.name === 'Credit card');
-  assert.equal(card.card.parentAccountId, parent.id);
+  assert.equal(card.kind, 'CREDIT_CARD');
+  assert.deepEqual(card.card, { parentAccountId: parent.id, statementDay: 20, dueDay: 5 });
   assert.equal(card.openingBalanceMinor, -2500);
   await assert.rejects(
     updateAccount(parent.id, {
       name: parent.name,
       currencyCode: 'USD',
       openingBalance: '100',
-      isCreditCard: true,
+      kind: 'CREDIT_CARD',
+      card: emptyCardSettings,
     }),
     /Change the cards/,
   );
@@ -161,16 +188,16 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     name: 'Different Currency',
     currencyCode: 'BDT',
     openingBalance: '0',
-    isCreditCard: true,
-    parentAccountId: parent.id,
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: parent.id, statementDay: null, dueDay: null },
   });
   await assert.rejects(
     createAccount({
       name: 'Card parent cycle',
       currencyCode: 'USD',
       openingBalance: '0',
-      isCreditCard: true,
-      parentAccountId: card.id,
+      kind: 'CREDIT_CARD',
+      card: { parentAccountId: card.id, statementDay: null, dueDay: null },
     }),
     /liquid Account/,
   );
@@ -179,8 +206,8 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
       name: 'Invalid day',
       currencyCode: 'USD',
       openingBalance: '0',
-      isCreditCard: true,
-      dueDay: 32,
+      kind: 'CREDIT_CARD',
+      card: { parentAccountId: null, statementDay: null, dueDay: 32 },
     }),
     /between 1 and 31/,
   );
@@ -188,7 +215,8 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     name: 'Renamed card',
     currencyCode: 'USD',
     openingBalance: '-25',
-    isCreditCard: true,
+    kind: 'CREDIT_CARD',
+    card: emptyCardSettings,
   });
   assert.equal(
     (await listManagedAccounts()).find((a) => a.id === card.id).card.parentAccountId,
@@ -198,13 +226,24 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     name: 'Renamed account',
     currencyCode: 'USD',
     openingBalance: '25',
+    kind: 'LIQUID',
   });
-  assert.equal((await listManagedAccounts()).find((a) => a.id === card.id).card, undefined);
+  assert.deepEqual((await listManagedAccounts()).find((a) => a.id === card.id).kind, 'LIQUID');
 });
 
 test('archiving hides an Account, reassigns Favorite, clears Card parent, and restores cleanly', async () => {
-  await createAccount({ name: 'Archive Parent', currencyCode: 'BDT', openingBalance: '50' });
-  await createAccount({ name: 'Archive Fallback', currencyCode: 'BDT', openingBalance: '10' });
+  await createAccount({
+    name: 'Archive Parent',
+    currencyCode: 'BDT',
+    openingBalance: '50',
+    kind: 'LIQUID',
+  });
+  await createAccount({
+    name: 'Archive Fallback',
+    currencyCode: 'BDT',
+    openingBalance: '10',
+    kind: 'LIQUID',
+  });
   const all = await listManagedAccounts();
   const parent = all.find((a) => a.name === 'Archive Parent');
   const fallback = all.find((a) => a.name === 'Archive Fallback');
@@ -212,8 +251,8 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
     name: 'Archive Card',
     currencyCode: 'BDT',
     openingBalance: '-20',
-    isCreditCard: true,
-    parentAccountId: parent.id,
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: parent.id, statementDay: null, dueDay: null },
   });
   const card = (await listManagedAccounts()).find((a) => a.name === 'Archive Card');
   await setFavoriteAccount(parent.id);
@@ -234,8 +273,8 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
       name: 'Card With Archived Parent',
       currencyCode: 'BDT',
       openingBalance: '0',
-      isCreditCard: true,
-      parentAccountId: parent.id,
+      kind: 'CREDIT_CARD',
+      card: { parentAccountId: parent.id, statementDay: null, dueDay: null },
     }),
     /liquid Account/,
   );
@@ -267,8 +306,8 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     name: 'Delete Card',
     currencyCode: 'BDT',
     openingBalance: '-10',
-    isCreditCard: true,
-    parentAccountId: parent.id,
+    kind: 'CREDIT_CARD',
+    card: { ...emptyCardSettings, parentAccountId: parent.id },
   });
   const card = (await listManagedAccounts()).find((a) => a.name === 'Delete Card');
   assert.equal(card.isDeletable, 1);
@@ -282,7 +321,9 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
   );
   assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
   assert.equal(
-    afterParentDelete.some((a) => a.isFavorite === 1 && a.archived === 0 && !a.isInvestment),
+    afterParentDelete.some(
+      (a) => a.isFavorite === 1 && a.archived === 0 && a.kind !== 'INVESTMENT',
+    ),
     true,
     'favorite moves to another active non-Investment Account',
   );
@@ -301,7 +342,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     name: 'Empty Investment',
     currencyCode: 'BDT',
     openingBalance: '100',
-    isInvestment: true,
+    kind: 'INVESTMENT',
   });
   const investment = (await listManagedAccounts()).find((a) => a.name === 'Empty Investment');
   assert.equal(investment.isDeletable, 1);
@@ -330,7 +371,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     name: 'Dividend Fund',
     currencyCode: 'BDT',
     openingBalance: '0',
-    isInvestment: true,
+    kind: 'INVESTMENT',
   });
   const before = await listManagedAccounts();
   const usedBank = before.find((a) => a.name === 'Used Bank');
@@ -340,8 +381,8 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     name: 'Used Bank Card',
     currencyCode: 'BDT',
     openingBalance: '0',
-    isCreditCard: true,
-    parentAccountId: usedBank.id,
+    kind: 'CREDIT_CARD',
+    card: { ...emptyCardSettings, parentAccountId: usedBank.id },
   });
   const card = (await listManagedAccounts()).find((a) => a.name === 'Used Bank Card');
   await setFavoriteAccount(usedBank.id);
@@ -378,7 +419,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     name: 'Valued Fund',
     currencyCode: 'BDT',
     openingBalance: '0',
-    isInvestment: true,
+    kind: 'INVESTMENT',
   });
   const valuedFund = (await listManagedAccounts()).find((a) => a.name === 'Valued Fund');
   const valTxId = Number(
