@@ -25,6 +25,7 @@ const cash = {
   name: 'Cash',
   currencyCode: 'BDT',
   openingBalanceMinor: 1000,
+  archived: false,
   kind: 'LIQUID',
 };
 const card = {
@@ -32,10 +33,18 @@ const card = {
   name: 'Card',
   currencyCode: 'BDT',
   openingBalanceMinor: 0,
+  archived: false,
   kind: 'CREDIT_CARD',
   card: emptyCardSettings,
 };
-const wise = { id: 3, name: 'Wise', currencyCode: 'USD', openingBalanceMinor: 10, kind: 'LIQUID' };
+const wise = {
+  id: 3,
+  name: 'Wise',
+  currencyCode: 'USD',
+  openingBalanceMinor: 10,
+  archived: false,
+  kind: 'LIQUID',
+};
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
 const changes = [
   { accountId: 1, month: month(2026, 9), changeMinor: 500 },
@@ -207,15 +216,15 @@ test('the breakdown puts Liquid, then Credit cards, then Investments, with the l
 
 test('the breakdown hides an empty archived Account and puts other archived Accounts last', () => {
   const groups = breakdownOf([
-    { ...cash, id: 1, name: 'Old empty', openingBalanceMinor: 0, archived: 1 },
-    { ...cash, id: 2, name: 'Old with money', openingBalanceMinor: 5000, archived: 1 },
+    { ...cash, id: 1, name: 'Old empty', openingBalanceMinor: 0, archived: true },
+    { ...cash, id: 2, name: 'Old with money', openingBalanceMinor: 5000, archived: true },
     { ...cash, id: 3, name: 'Cash', openingBalanceMinor: 10 },
     {
       ...cash,
       id: 4,
       name: 'Old card',
       openingBalanceMinor: 0,
-      archived: 1,
+      archived: true,
       kind: 'CREDIT_CARD',
       card: emptyCardSettings,
     },

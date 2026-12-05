@@ -651,3 +651,25 @@ test('changing a lending action warns about credit for both the old and new peop
     );
   }
 });
+
+test('a Dividend can move only to a Dividend destination', async () => {
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (30, 'Fund', 'BDT'), (31, 'Visa', 'BDT');
+    INSERT INTO investments (accountId) VALUES (30);
+    INSERT INTO credit_cards (accountId) VALUES (31);`);
+  addTransaction(sqlite, { id: 20, type: 'INCOME', amountMinor: 700, date: 20000, accountId: 1 });
+  sqlite.exec(
+    'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (20, 30)',
+  );
+  const edit = { note: '', excludeFromReport: false, tagText: '' };
+  try {
+    await assert.rejects(
+      saveTransactionEdit(await loadEditableTransaction(20), { ...edit, accountId: 31 }),
+      /liquid destination/,
+    );
+    await saveTransactionEdit(await loadEditableTransaction(20), { ...edit, accountId: 2 });
+    assert.equal((await loadEditableTransaction(20)).accountId, 2);
+  } finally {
+    sqlite.exec(`DELETE FROM transactions WHERE id = 20;
+      DELETE FROM accounts WHERE id IN (30, 31);`);
+  }
+});

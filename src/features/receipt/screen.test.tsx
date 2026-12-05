@@ -194,13 +194,14 @@ const transfer: EditableTransfer = {
   tags: [],
 };
 const accounts: Account[] = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0, archived: false, kind: 'LIQUID' },
+  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, archived: false, kind: 'LIQUID' },
   {
     id: 3,
     name: 'Card',
     currencyCode: 'EUR',
     isFavorite: 0,
+    archived: false,
     kind: 'CREDIT_CARD',
     card: emptyCardSettings,
   },
@@ -1392,6 +1393,21 @@ test('adding a split to an Expense filters Accounts to its Currency', async () =
   expect(await screen.findByRole('button', { name: 'Card, EUR' })).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Split with people' }));
   await user.press(await screen.findByRole('button', { name: 'Rafi' }));
+  expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+});
+
+test('the edit form of a Dividend offers only Dividend destinations', async () => {
+  const user = userEvent.setup();
+  jest.mocked(loadEditableTransaction).mockResolvedValue({
+    ...transaction,
+    type: 'INCOME',
+    kind: 'INCOME',
+    categoryId: null,
+    dividendInvestmentName: 'Fund',
+  });
+  await renderScreen();
+  await openEditor(user);
+  expect(await screen.findByRole('button', { name: 'Bank, USD' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
 });
 

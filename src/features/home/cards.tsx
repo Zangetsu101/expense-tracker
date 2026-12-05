@@ -22,10 +22,10 @@ import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@
 import { DisplayRateLink } from '@/components/display-rate-link';
 import { theme } from '@/theme';
 import { homeBalances } from './balances.ts';
+import { isCreditCardAccount } from '@/lib/account-kind';
 import {
-  isCreditCard,
   pageDots,
-  type CreditCardAccount,
+  type DeckCreditCard,
   type DeckAccount,
   type DeckCard,
   type PageDot,
@@ -85,7 +85,7 @@ export type CardContext = {
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
   onShowAccount: (accountId: number) => void;
-  onCards: (cards: CreditCardAccount[]) => void;
+  onCards: (cards: DeckCreditCard[]) => void;
   allCurrencies: string[];
   onSetDisplayRate: () => void;
 };
@@ -107,14 +107,14 @@ export function HomeCard({
   const account = card.account;
   const summary = paceSummary({
     balances: homeBalances(
-      accounts.filter((a) => !isCreditCard(a)),
+      accounts.filter((a) => !isCreditCardAccount(a)),
       null,
     ),
     pace: [],
     rate: displayRate,
     mainCurrency,
   });
-  const creditCard = account && isCreditCard(account) ? account : null;
+  const creditCard = account && isCreditCardAccount(account) ? account : null;
   let amount: ReactNode;
   if (card.face === 'trend' && scrub !== null)
     amount = <Amount minor={scrub} currency={card.account.currencyCode} still />;
@@ -197,7 +197,7 @@ export function HomeCard({
                 : summary.total
             }
             creditCards={accounts
-              .filter(isCreditCard)
+              .filter(isCreditCardAccount)
               .filter((a) => account === null || a.bill.parentAccountId === account.id)}
             context={context}
           />
@@ -256,7 +256,7 @@ function BillDue({ bill }: { bill: CardBill }) {
   );
 }
 
-function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: CreditCardAccount }) {
+function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: DeckCreditCard }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
   const { statementDate } = bill;
   const phase = billPhase(bill);
@@ -299,7 +299,7 @@ function CreditCardBody({
   creditCard,
   onSettle,
 }: {
-  creditCard: CreditCardAccount;
+  creditCard: DeckCreditCard;
   onSettle: () => void;
 }) {
   const { bill } = creditCard;
@@ -346,7 +346,7 @@ function AfterCards({
   context,
 }: {
   balance: { currencyCode: string; amountMinor: number } | null;
-  creditCards: CreditCardAccount[];
+  creditCards: DeckCreditCard[];
   context: CardContext;
 }) {
   const owing = creditCards.filter((creditCard) => creditCard.bill.owedMinor > 0);

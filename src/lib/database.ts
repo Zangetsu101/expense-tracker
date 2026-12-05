@@ -1,6 +1,8 @@
+import { type ActiveAccount, type ArchiveRow } from './account-archive.ts';
 import { queryAccounts, type AccountKind } from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
+import { saveFavorite } from './favorite-account.ts';
 import { openLedger } from './legs-schema.ts';
 import * as SQLite from 'expo-sqlite';
 
@@ -9,7 +11,7 @@ export type Account = {
   name: string;
   currencyCode: string;
   isFavorite: number;
-  archived?: number;
+  archived: boolean;
 } & AccountKind;
 
 /** The Account fields that a Transaction form shows. */
@@ -60,9 +62,8 @@ export function resetDatabase() {
   connection = undefined;
 }
 
-export async function listAccounts(options?: { includeArchived?: boolean }): Promise<Account[]> {
-  const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
-  return queryAccounts<Omit<Account, 'kind'>>(
+async function readAccounts(where: string) {
+  return queryAccounts<ArchiveRow<Omit<Account, 'kind'>>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,
       ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
@@ -71,18 +72,26 @@ export async function listAccounts(options?: { includeArchived?: boolean }): Pro
     ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,
   );
 }
+
+/** Reads the active Accounts, or all Accounts with `includeArchived`. */
+export async function listAccounts(): Promise<ActiveAccount[]>;
+export async function listAccounts(options: { includeArchived: true }): Promise<Account[]>;
+export async function listAccounts(options?: { includeArchived: true }): Promise<Account[]> {
+  if (options?.includeArchived)
+    return (await readAccounts('')).map((account) => ({
+      ...account,
+      archived: account.archived === 1,
+    }));
+  return (await readAccounts('WHERE a.archived = 0')).map((account): ActiveAccount => ({
+    ...account,
+    archived: false,
+  }));
+}
 export async function setFavoriteAccount(accountId: number) {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const account = await tx.getFirstAsync<{ id: number }>(
-      'SELECT id FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)',
-      [accountId],
-    );
-    if (!account) throw new Error('Choose an active regular Account or Credit Card as Favorite.');
-    await tx.runAsync(
-      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
-      [accountId],
-    );
+    if (!(await saveFavorite(tx, accountId)))
+      throw new Error('Choose an active Liquid Account or Credit Card as Favorite.');
   });
   notifyDataChanged();
 }

@@ -1,3 +1,9 @@
+import {
+  accountKindSql,
+  isLiquidAccount,
+  type AccountKind,
+  type LiquidAccount,
+} from './account-kind.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, epochDay } from './database';
 import { validateReimbursement, type SplitShare } from './reimbursements.ts';
@@ -5,6 +11,16 @@ import { insertLineItems, validateLineItems, type LineItem } from './line-items.
 import { addTransactionTags, parseQuickAddTags } from './tag-store';
 import { insertTransaction } from './ledger-store.ts';
 export { MAX_QUICK_ADD_TAGS, parseQuickAddTags } from './tag-store';
+
+/** A saved Dividend can stay on an archived Account, so the rule does not check the archive state. */
+export type DividendDestination<A extends AccountKind> = A & LiquidAccount;
+
+export const isDividendDestination = <A extends AccountKind>(
+  account: A,
+): account is DividendDestination<A> => isLiquidAccount(account);
+
+export const dividendDestinationSql = (account: string) =>
+  `(${accountKindSql(account)} = 'LIQUID')`;
 
 type QuickAddInput = {
   type: 'EXPENSE' | 'INCOME';

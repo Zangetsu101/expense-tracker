@@ -119,7 +119,7 @@ async function assertAllowedAccount(tx: Reader, transaction: NewTransaction) {
   const investment = await tx.getFirstAsync('SELECT 1 FROM investments WHERE accountId = ?', [
     transaction.accountId,
   ]);
-  if (investment) throw new Error('Choose a regular Account or Credit Card.');
+  if (investment) throw new Error('Choose a Liquid Account or Credit Card.');
 }
 
 /** Saves a new Transaction with its legs, and returns its id. */

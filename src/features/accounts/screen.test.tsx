@@ -51,10 +51,14 @@ jest.mock('@/components/app-sheet', () => {
     ),
   };
 });
+jest.mock('@/lib/investments', () => ({
+  ...jest.requireActual<typeof import('@/lib/investments')>('@/lib/investments'),
+  investmentBalances: jest.fn(async () => []),
+}));
 jest.mock('@/lib/accounts', () => {
   const actual = jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts');
   return {
-    isActiveLiquidAccount: actual.isActiveLiquidAccount,
+    isCardPayer: actual.isCardPayer,
     reverseAmountSign: actual.reverseAmountSign,
     listManagedAccounts: jest.fn(),
     createAccount: jest.fn(),
@@ -85,7 +89,7 @@ const cash: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 1,
-  archived: 0,
+  archived: false,
   kind: 'LIQUID',
 };
 const bank: ManagedAccount = {
@@ -94,7 +98,7 @@ const bank: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 0,
-  archived: 0,
+  archived: false,
   kind: 'LIQUID',
 };
 const balance = (account: ManagedAccount, balanceMinor: number): AccountBalance => ({
@@ -297,14 +301,14 @@ test('archiving warns on non-zero balance, favorite, and card parent, then moves
   jest.mocked(archiveAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
       { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
-      { ...cash, archived: 1, isFavorite: 0 },
+      { ...cash, archived: true, isFavorite: 0 },
     ]);
     notifyDataChanged();
   });
   jest.mocked(restoreAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
       { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
-      { ...cash, archived: 0, isFavorite: 0 },
+      { ...cash, archived: false, isFavorite: 0 },
     ]);
     notifyDataChanged();
   });
@@ -332,7 +336,7 @@ test('archiving warns on non-zero balance, favorite, and card parent, then moves
 });
 
 test('all accounts archived shows empty active card with Archived disclosure below', async () => {
-  const archivedCash = { ...cash, archived: 1, isFavorite: 0 };
+  const archivedCash = { ...cash, archived: true, isFavorite: 0 };
   jest.mocked(listManagedAccounts).mockResolvedValue([archivedCash]);
   jest.mocked(accountBalances).mockResolvedValue([balance(archivedCash, 0)]);
   await renderScreen();
@@ -460,6 +464,64 @@ test('Lending retries its own read and keeps Accounts usable', async () => {
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('button', { name: 'Lending' })).toBeOnTheScreen();
   expect(listManagedAccounts).toHaveBeenCalledTimes(1);
+});
+
+test('the default source of a new card is only an active Liquid Account', async () => {
+  const user = userEvent.setup();
+  const visa = {
+    ...bank,
+    id: 3,
+    name: 'Visa',
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: null, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...bank, archived: true }, visa]);
+  jest.mocked(accountBalances).mockResolvedValue([cash, bank, visa].map((a) => balance(a, 0)));
+  await renderScreen();
+  await screen.findByRole('button', { name: 'Cash' });
+  await user.press(screen.getByRole('button', { name: 'Add account' }));
+  await user.press(screen.getByRole('radio', { name: 'Credit card' }));
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Bank, USD' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Visa, USD' })).not.toBeOnTheScreen();
+});
+
+test('Cash & banks lists only active Liquid Accounts', async () => {
+  jest.mocked(listManagedAccounts).mockResolvedValue([bank, { ...cash, archived: true }]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(bank, 0), balance(cash, 0)]);
+  await renderScreen();
+  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
+});
+
+test('Investments lists only active Investments', async () => {
+  const fund = { ...bank, id: 4, name: 'Fund', kind: 'INVESTMENT' } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...fund, archived: true }]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 0), balance(fund, 0)]);
+  await renderScreen();
+  expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
+  expect(screen.queryByText('Investments')).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
+});
+
+test('archiving warns only about active cards that pay from the Account', async () => {
+  const user = userEvent.setup();
+  const card = {
+    ...bank,
+    id: 3,
+    name: 'Visa',
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: 1, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
+  const oldCard = { ...card, id: 4, name: 'Old card', archived: true } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, card, oldCard]);
+  jest.mocked(accountBalances).mockResolvedValue([cash, card, oldCard].map((a) => balance(a, 0)));
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: 'Cash' }));
+  await user.press(screen.getByRole('button', { name: 'Archive account' }));
+  expect(screen.getByText(/Default settlement account for Visa/)).toBeOnTheScreen();
+  expect(screen.queryByText(/Old card/)).not.toBeOnTheScreen();
 });
 
 test('create a card with a parent in another Currency, statement days and an opening amount owed', async () => {
@@ -635,7 +697,7 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
     currencyCode: 'USD',
     openingBalanceMinor: 0,
     isFavorite: 0,
-    archived: 0,
+    archived: false,
     isDeletable: 0,
     kind: 'CREDIT_CARD',
     card: { ...emptyCardSettings, parentAccountId: emptyBank.id },
@@ -720,8 +782,8 @@ test('a failed delete hides warnings and bullets, shows the error, and offers on
 
 test('Archived sheet offers Delete account only for empty archived Accounts', async () => {
   const user = userEvent.setup();
-  const archivedEmpty: ManagedAccount = { ...bank, archived: 1, isDeletable: 1 };
-  const archivedUsed: ManagedAccount = { ...cash, archived: 1, isFavorite: 0, isDeletable: 0 };
+  const archivedEmpty: ManagedAccount = { ...bank, archived: true, isDeletable: 1 };
+  const archivedUsed: ManagedAccount = { ...cash, archived: true, isFavorite: 0, isDeletable: 0 };
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([archivedEmpty, archivedUsed]);
   jest
     .mocked(accountBalances)

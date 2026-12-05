@@ -1024,7 +1024,10 @@ test('new Investments clear Favorite and linked Transactions limit conversion', 
     (await accounts.listManagedAccounts()).find(({ id }) => id === fund.id).isFavorite,
     0,
   );
-  await assert.rejects(accounts.setFavoriteAccount(fund.id), /Favorite/);
+  await assert.rejects(
+    accounts.setFavoriteAccount(fund.id),
+    /Choose an active Liquid Account or Credit Card as Favorite\./,
+  );
   await investment.recordValuation(fund.id, 12000, day);
   await assert.rejects(accounts.updateAccount(fund.id, input), /Valuations/);
   await assert.rejects(addDividend(2), /liquid destination/);
@@ -1089,7 +1092,23 @@ test('a v3 backup preserves archived Accounts and rejects an archived favorite A
   await restoreText(v2File());
   await restoreText(encodeBackup(backup));
   assert.deepEqual(await backupStore.snapshot(), backup);
-  assert.equal((await accounts.listManagedAccounts()).find((a) => a.id === oldBank.id).archived, 1);
+  assert.equal(
+    (await accounts.listManagedAccounts()).find((a) => a.id === oldBank.id).archived,
+    true,
+  );
+  const { listAccounts } = await import('./database.ts');
+  assert.deepEqual(
+    (await listAccounts()).map(({ id, archived }) => ({ id, archived })),
+    [
+      { id: 1, archived: false },
+      { id: 2, archived: false },
+      { id: 3, archived: false },
+    ],
+  );
+  assert.equal(
+    (await listAccounts({ includeArchived: true })).find((a) => a.id === oldBank.id).archived,
+    true,
+  );
 
   const archivedFavorite = structuredClone(backup);
   archivedFavorite.settings.favoriteAccountId = oldBank.id;

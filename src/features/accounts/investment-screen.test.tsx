@@ -47,6 +47,8 @@ function cachedOverview(options?: {
   hasValuations?: boolean;
   dividends?: { currencyCode: string; amountMinor: number }[];
   withLiquid?: boolean;
+  /** Archives the Liquid Account that `withLiquid` adds. */
+  liquidArchived?: boolean;
   isDeletable?: number;
 }) {
   const today = epochDay(new Date());
@@ -62,6 +64,7 @@ function cachedOverview(options?: {
       currencyCode: 'USD',
       openingBalanceMinor: investedMinor,
       isFavorite: 0,
+      archived: false,
       isDeletable: options?.isDeletable ?? 0,
       kind: 'INVESTMENT',
     },
@@ -73,6 +76,7 @@ function cachedOverview(options?: {
             currencyCode: 'USD',
             openingBalanceMinor: 50000,
             isFavorite: 1,
+            archived: !!options?.liquidArchived,
             kind: 'LIQUID' as const,
           },
         ]
@@ -136,6 +140,24 @@ test('Investment detail shows disabled actions until the reads finish', async ()
   expect(screen.getByRole('button', { name: 'Dividend' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled();
   expect(screen.queryByRole('progressbar', { name: 'Loading investment' })).toBeNull();
+});
+
+test('an archived Liquid Account does not count while the Investment loads or after', async () => {
+  const { client } = cachedOverview({ withLiquid: true, liquidArchived: true });
+  const history = Promise.withResolvers<Awaited<ReturnType<typeof investmentHistory>>>();
+  jest.mocked(investmentHistory).mockReturnValueOnce(history.promise);
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  try {
+    expect(
+      await screen.findByRole('progressbar', { name: 'Loading investment' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Add a liquid Account to receive dividends.')).toBeOnTheScreen();
+  } finally {
+    await act(async () => history.resolve([]));
+  }
+  expect(await screen.findByRole('button', { name: 'Update value' })).toBeEnabled();
+  expect(screen.getByText('Add a liquid Account to receive dividends.')).toBeOnTheScreen();
 });
 
 test('unvalued bucket hides Total return and Value growth', async () => {
@@ -304,7 +326,7 @@ test('an archived Investment shows Restore instead of active transfer actions', 
     prev
       ? {
           ...prev,
-          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: 1 } : a)),
+          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: true } : a)),
         }
       : prev,
   );

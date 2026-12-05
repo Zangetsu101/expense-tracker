@@ -4,9 +4,12 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { FormButton } from '@/components/form-controls';
+import type { ActiveAccount } from '@/lib/account-archive';
+import { isInvestmentAccount } from '@/lib/account-kind';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
 import type { Person } from '@/lib/lending';
+import { isDividendDestination } from '@/lib/quick-add-tags';
 import { parseQuickAddTags } from '@/lib/tag-store';
 import {
   AccountField,
@@ -37,6 +40,13 @@ import { commitEditDraft, editKindNames, initialEditDraft, type EditKind } from 
 import type { EditableReceipt } from './queries';
 
 const c = theme.colors;
+
+/** The Accounts that the source field offers. A Dividend needs a Dividend destination. */
+function sourceAccounts(accounts: ActiveAccount[], transfer: boolean, isDividend: boolean) {
+  if (transfer) return accounts;
+  if (isDividend) return accounts.filter(isDividendDestination);
+  return accounts.filter((item) => !isInvestmentAccount(item));
+}
 
 function HeaderAction({
   label,
@@ -367,15 +377,7 @@ export function EditForm({
                   {(readyAccounts) => (
                     <>
                       <AccountField
-                        accounts={
-                          transfer
-                            ? readyAccounts
-                            : readyAccounts.filter(
-                                (item) =>
-                                  item.kind !== 'INVESTMENT' &&
-                                  (!isDividend || item.kind !== 'CREDIT_CARD'),
-                              )
-                        }
+                        accounts={sourceAccounts(readyAccounts, !!transfer, isDividend)}
                         selectedId={source?.id}
                         label={`${incoming ? 'Into' : 'From'} ${source?.name ?? 'an account'}`}
                         incoming={incoming}

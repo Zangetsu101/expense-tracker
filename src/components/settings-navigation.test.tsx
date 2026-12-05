@@ -32,6 +32,7 @@ jest.mock('@/lib/accounts', () => {
       currencyCode: 'BDT',
       openingBalanceMinor: 0,
       isFavorite: 1,
+      archived: false,
       kind: 'LIQUID',
     },
     {
@@ -40,6 +41,7 @@ jest.mock('@/lib/accounts', () => {
       currencyCode: 'USD',
       openingBalanceMinor: 0,
       isFavorite: 0,
+      archived: false,
       kind: 'LIQUID',
     },
   ];

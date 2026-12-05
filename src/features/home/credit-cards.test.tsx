@@ -4,7 +4,7 @@ import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { homeDeckData, homeListPage, homePace, homeTrend } from './read-home';
-import type { CreditCardAccount, DeckAccount } from './deck';
+import type { DeckCreditCard, DeckAccount } from './deck';
 import type { DisplayRate } from '@/lib/display-rate';
 import HomeScreen from './screen';
 
@@ -59,16 +59,18 @@ const bank: DeckAccount = {
   currencyCode: 'BDT',
   balanceMinor: 30000,
   isFavorite: 1,
+  archived: false,
   lastUsedDay: null,
   kind: 'LIQUID',
 };
 const cash: DeckAccount = { ...bank, id: 6, name: 'Cash', balanceMinor: 5000, isFavorite: 0 };
-const visa: CreditCardAccount = {
+const visa: DeckCreditCard = {
   id: 2,
   name: 'Visa',
   currencyCode: 'BDT',
   balanceMinor: -11000,
   isFavorite: 0,
+  archived: false,
   lastUsedDay: null,
   kind: 'CREDIT_CARD',
   card: { parentAccountId: 1, statementDay: 24, dueDay: 9 },
@@ -89,7 +91,7 @@ const visa: CreditCardAccount = {
     overdue: true,
   },
 };
-const newCard: CreditCardAccount = {
+const newCard: DeckCreditCard = {
   ...visa,
   balanceMinor: -1200,
   bill: {
@@ -139,6 +141,30 @@ test('the card shows all owed, the Bill left after a part payment, and spending 
   expect(within(card).getByText('Not billed yet')).toBeOnTheScreen();
   expect(within(card).getByText('৳40.00')).toBeOnTheScreen();
   expect(within(card).getByText('Statement 24 Nov')).toBeOnTheScreen();
+  await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '7000' },
+  });
+});
+
+test('a card without a default source settles from a Liquid Account, not from another card', async () => {
+  const user = userEvent.setup();
+  const amex: DeckCreditCard = {
+    ...newCard,
+    id: 8,
+    name: 'Amex',
+    card: { ...newCard.card, parentAccountId: null },
+    bill: { ...newCard.bill, accountId: 8, parentAccountId: null },
+  };
+  const unpaid = {
+    ...visa,
+    card: { ...visa.card, parentAccountId: null },
+    bill: { ...visa.bill, parentAccountId: null },
+  };
+  deck([amex, bank, unpaid]);
+  await renderHome();
+  const card = await screen.findByLabelText('Visa');
   await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/quick-add',

@@ -1,4 +1,5 @@
-import { queryAccounts } from '@/lib/account-kind';
+import type { ArchiveRow } from '@/lib/account-archive';
+import { isInvestmentAccount, queryAccounts } from '@/lib/account-kind';
 import { mainCurrencyOf } from '@/lib/currency';
 import { database, isFavoriteSql } from '@/lib/database';
 import { lendingEntryRows } from '@/lib/ledger-store';
@@ -43,7 +44,7 @@ export async function netWorthData(
 ): Promise<NetWorthInput> {
   const db = await database();
   const accountsRead = queryAccounts<
-    Omit<NetWorthAccount, 'kind' | 'investment'> & { isFavorite: number }
+    ArchiveRow<Omit<NetWorthAccount, 'kind' | 'investment'>> & { isFavorite: number }
   >(
     db,
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
@@ -53,9 +54,7 @@ export async function netWorthData(
   ).then(async (accounts) => {
     return {
       accounts,
-      investments: accounts.some(({ kind }) => kind === 'INVESTMENT')
-        ? await investmentBalances(today)
-        : [],
+      investments: accounts.some(isInvestmentAccount) ? await investmentBalances(today) : [],
     };
   });
   const [{ accounts, investments }, changes, lending, rate] = await Promise.all([
@@ -81,6 +80,7 @@ export async function netWorthData(
   return {
     accounts: accounts.map(({ isFavorite: _, ...account }) => ({
       ...account,
+      archived: account.archived === 1,
       investment: investments.find(({ id }) => id === account.id),
     })),
     changes,
