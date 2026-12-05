@@ -206,7 +206,7 @@ export function LendingActions({
 }: {
   action: LendingAction;
   incoming: boolean;
-  account?: Account;
+  account?: Pick<Account, 'name'>;
   disabled: boolean;
   onChange: (action: LendingAction) => void;
 }) {

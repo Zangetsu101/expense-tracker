@@ -68,6 +68,8 @@ jest.mock('@/lib/category-prediction-history', () => ({
   listCategoryEvidence: jest.fn(async () => []),
 }));
 
+const visaSettings = { parentAccountId: 1, statementDay: null, dueDay: null };
+
 beforeAll(() => notifyManager.setScheduler(queueMicrotask));
 afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
 afterEach(() => {
@@ -81,9 +83,16 @@ beforeEach(() => {
   mockParams = { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '700' };
   jest.mocked(loadFirstTransferRate).mockResolvedValue({ base: 'USD', quote: 'BDT', rate: 122 });
   jest.mocked(listAccounts).mockResolvedValue([
-    { id: 1, name: 'Parent', currencyCode: 'USD', isFavorite: 1 },
-    { id: 2, name: 'Visa', currencyCode: 'USD', isFavorite: 0 },
-    { id: 3, name: 'Another bank', currencyCode: 'USD', isFavorite: 0 },
+    { id: 1, name: 'Parent', currencyCode: 'USD', isFavorite: 1, kind: 'LIQUID' },
+    {
+      id: 2,
+      name: 'Visa',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      kind: 'CREDIT_CARD',
+      card: visaSettings,
+    },
+    { id: 3, name: 'Another bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
   ]);
   jest.mocked(creditCardBills).mockResolvedValue([
     {
@@ -238,10 +247,17 @@ test('a failed bill refresh keeps the cached choices and draft visible', async (
 
 async function crossCurrencyAccounts() {
   jest.mocked(listAccounts).mockResolvedValue([
-    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1 },
-    { id: 2, name: 'Visa', currencyCode: 'USD', isFavorite: 0 },
-    { id: 3, name: 'Another bank', currencyCode: 'BDT', isFavorite: 0 },
-    { id: 4, name: 'Wise', currencyCode: 'USD', isFavorite: 0 },
+    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1, kind: 'LIQUID' },
+    {
+      id: 2,
+      name: 'Visa',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      kind: 'CREDIT_CARD',
+      card: visaSettings,
+    },
+    { id: 3, name: 'Another bank', currencyCode: 'BDT', isFavorite: 0, kind: 'LIQUID' },
+    { id: 4, name: 'Wise', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
   ]);
   await act(async () => {
     await renderQuickAdd();
@@ -351,8 +367,15 @@ test('without a first rate a Settle cannot save until both amounts exist, and sh
     .mocked(loadFirstTransferRate)
     .mockResolvedValue({ base: 'USD', quote: 'BDT', rate: undefined });
   jest.mocked(listAccounts).mockResolvedValue([
-    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1 },
-    { id: 2, name: 'Visa', currencyCode: 'USD', isFavorite: 0 },
+    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1, kind: 'LIQUID' },
+    {
+      id: 2,
+      name: 'Visa',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      kind: 'CREDIT_CARD',
+      card: visaSettings,
+    },
   ]);
   await act(async () => {
     await renderQuickAdd();
@@ -373,8 +396,15 @@ test('a new Transfer keeps the entered amount and saves date and tags with a des
   mockParams = { accountId: '1' };
   jest.mocked(loadFirstTransferRate).mockResolvedValue({ base: 'USD', quote: 'BDT', rate: 122 });
   jest.mocked(listAccounts).mockResolvedValue([
-    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1 },
-    { id: 2, name: 'Visa', currencyCode: 'USD', isFavorite: 0 },
+    { id: 1, name: 'Parent', currencyCode: 'BDT', isFavorite: 1, kind: 'LIQUID' },
+    {
+      id: 2,
+      name: 'Visa',
+      currencyCode: 'USD',
+      isFavorite: 0,
+      kind: 'CREDIT_CARD',
+      card: visaSettings,
+    },
   ]);
   await act(async () => {
     await renderQuickAdd();

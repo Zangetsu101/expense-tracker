@@ -1,4 +1,4 @@
-import { dateFromEpochDay, type Account } from '@/lib/database';
+import { dateFromEpochDay, type AccountSnapshot } from '@/lib/database';
 import { saveLendingEntry, type Person } from '@/lib/lending';
 import type { LendingAction } from '@/lib/ledger';
 import { formatTagText } from '@/lib/tag-store';
@@ -22,8 +22,8 @@ export const editKindNames = {
 export type EditKind = keyof typeof editKindNames;
 
 export type EditDraft = {
-  source?: Account;
-  destination?: Account;
+  source?: AccountSnapshot;
+  destination?: AccountSnapshot;
   amount: number;
   received?: number;
   date: Date;
@@ -39,8 +39,8 @@ export type EditDraft = {
   items: ItemDraft[];
 };
 
-function snapshotAccount(id: number, name: string, currencyCode: string): Account {
-  return { id, name, currencyCode, isFavorite: 0 };
+function snapshotAccount(id: number, name: string, currencyCode: string): AccountSnapshot {
+  return { id, name, currencyCode };
 }
 
 export function initialEditDraft(receipt: EditableReceipt): EditDraft {

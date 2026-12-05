@@ -1,13 +1,10 @@
+import type { CreditCardSettings } from './account-kind.ts';
 import { database, epochDay } from './database.ts';
 
-export type CreditCardSettings = {
-  accountId: number;
-  parentAccountId: number | null;
-  statementDay: number | null;
-  dueDay: number | null;
-};
+/** The settings of one Credit Card, with the id of its Account. */
+export type CreditCardRow = CreditCardSettings & { accountId: number };
 export type CardMovement = { date: number; changeMinor: number };
-export type CardBill = CreditCardSettings & {
+export type CardBill = CreditCardRow & {
   billMinor: number;
   owedMinor: number;
   unbilledMinor: number;
@@ -47,7 +44,7 @@ function monthDay(year: number, month: number, day: number) {
 }
 
 export function calculateCardBill(
-  settings: CreditCardSettings,
+  settings: CreditCardRow,
   openingBalanceMinor: number,
   movements: CardMovement[],
   today: number,
@@ -108,7 +105,7 @@ export function calculateCardBill(
 
 export async function creditCardBills(today = epochDay(new Date())): Promise<CardBill[]> {
   const db = await database();
-  const settings = await db.getAllAsync<CreditCardSettings & { openingBalanceMinor: number }>(
+  const settings = await db.getAllAsync<CreditCardRow & { openingBalanceMinor: number }>(
     'SELECT c.*, a.openingBalanceMinor FROM credit_cards c JOIN accounts a ON a.id = c.accountId',
   );
   if (!settings.length) return [];

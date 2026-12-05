@@ -12,6 +12,7 @@ import {
   updateAccount,
   type ManagedAccount,
 } from '@/lib/accounts';
+import { emptyCardSettings } from '@/lib/account-kind';
 import { creditCardBills } from '@/lib/credit-cards';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { epochDay } from '@/lib/database';
@@ -85,6 +86,7 @@ const cash: ManagedAccount = {
   openingBalanceMinor: 0,
   isFavorite: 1,
   archived: 0,
+  kind: 'LIQUID',
 };
 const bank: ManagedAccount = {
   id: 2,
@@ -93,6 +95,7 @@ const bank: ManagedAccount = {
   openingBalanceMinor: 0,
   isFavorite: 0,
   archived: 0,
+  kind: 'LIQUID',
 };
 const balance = (account: ManagedAccount, balanceMinor: number): AccountBalance => ({
   id: account.id,
@@ -218,6 +221,7 @@ test('a created account shows after the data change, without a second read in th
     name: 'Bank',
     currencyCode: 'USD',
     openingBalance: '0',
+    kind: 'LIQUID',
   });
   expect(screen.queryByLabelText('Account name')).not.toBeOnTheScreen();
   expect(listManagedAccounts).toHaveBeenCalledTimes(2);
@@ -281,24 +285,25 @@ test('a failed favorite change shows the error inside the Actions sheet', async 
 
 test('archiving warns on non-zero balance, favorite, and card parent, then moves Account to Archived', async () => {
   const user = userEvent.setup();
-  const card: ManagedAccount = {
+  const card = {
     ...bank,
     id: 3,
     name: 'Visa',
-    card: { accountId: 3, parentAccountId: 1, statementDay: null, dueDay: null },
-  };
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: 1, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, card]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
   jest.mocked(archiveAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
-      { ...card, isFavorite: 1, card: { ...card.card!, parentAccountId: null } },
+      { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
       { ...cash, archived: 1, isFavorite: 0 },
     ]);
     notifyDataChanged();
   });
   jest.mocked(restoreAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
-      { ...card, isFavorite: 1, card: { ...card.card!, parentAccountId: null } },
+      { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
       { ...cash, archived: 0, isFavorite: 0 },
     ]);
     notifyDataChanged();
@@ -479,11 +484,9 @@ test('create a card with a parent in another Currency, statement days and an ope
     expect(createAccount).toHaveBeenCalledWith(
       expect.objectContaining({
         currencyCode: 'BDT',
-        isCreditCard: true,
-        parentAccountId: 1,
+        kind: 'CREDIT_CARD',
+        card: { parentAccountId: 1, statementDay: 20, dueDay: 5 },
         openingBalance: '-25.50',
-        statementDay: 20,
-        dueDay: 5,
       }),
     ),
   );
@@ -507,8 +510,48 @@ test('convert an imported Account without changing its signed opening balance an
   await waitFor(() =>
     expect(updateAccount).toHaveBeenCalledWith(
       2,
-      expect.objectContaining({ name: 'Visa', isCreditCard: true, openingBalance: '-25' }),
+      expect.objectContaining({ name: 'Visa', kind: 'CREDIT_CARD', openingBalance: '-25' }),
     ),
+  );
+});
+
+test('editing a Credit Card shows its settings, keeps its days across kind changes, and saves an Account without them', async () => {
+  const user = userEvent.setup();
+  const card = {
+    ...bank,
+    name: 'Visa',
+    openingBalanceMinor: -700,
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: 1, statementDay: 20, dueDay: 5 },
+  } satisfies ManagedAccount;
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, card]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
+  jest.mocked(updateAccount).mockResolvedValue();
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: 'Visa' }));
+  await user.press(screen.getByRole('button', { name: 'Edit details' }));
+  expect(screen.getByRole('radio', { name: 'Credit card' })).toBeChecked();
+  expect(screen.getByLabelText('Opening amount owed')).toHaveDisplayValue('7');
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeSelected();
+  expect(screen.getByLabelText('Statement day')).toHaveDisplayValue('20');
+  expect(screen.getByLabelText('Due day')).toHaveDisplayValue('5');
+
+  await user.press(screen.getByRole('radio', { name: 'Account' }));
+  expect(screen.queryByLabelText('Statement day')).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('radio', { name: 'Credit card' }));
+  expect(screen.getByLabelText('Statement day')).toHaveDisplayValue('20');
+  expect(screen.getByLabelText('Due day')).toHaveDisplayValue('5');
+  expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).not.toBeSelected();
+  await user.press(screen.getByRole('radio', { name: 'Account' }));
+  await user.press(screen.getByRole('button', { name: 'Save account' }));
+  await waitFor(() =>
+    expect(updateAccount).toHaveBeenCalledWith(2, {
+      id: 2,
+      name: 'Visa',
+      currencyCode: 'USD',
+      openingBalance: '-7',
+      kind: 'LIQUID',
+    }),
   );
 });
 
@@ -516,12 +559,14 @@ test('separates Credit cards from Cash & banks and offers Settle bill in Actions
   const user = userEvent.setup();
   const card = {
     ...bank,
-    card: { accountId: 2, parentAccountId: 1, statementDay: null, dueDay: null },
-  };
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: 1, statementDay: null, dueDay: null },
+  } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValue([cash, card]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
   jest.mocked(creditCardBills).mockResolvedValueOnce([
     {
+      accountId: 2,
       ...card.card,
       billMinor: 700,
       owedMinor: 700,
@@ -569,7 +614,7 @@ test('creating an Investment frames it as a pooled bucket with an Already invest
       expect.objectContaining({
         name: 'Savings Certificates',
         currencyCode: 'BDT',
-        isInvestment: true,
+        kind: 'INVESTMENT',
       }),
     ),
   );
@@ -584,7 +629,7 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
     isFavorite: 1,
     isDeletable: 1,
   };
-  const card: ManagedAccount = {
+  const card = {
     id: 3,
     name: 'Visa',
     currencyCode: 'USD',
@@ -592,8 +637,9 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
     isFavorite: 0,
     archived: 0,
     isDeletable: 0,
-    card: { accountId: 3, parentAccountId: emptyBank.id, statementDay: null, dueDay: null },
-  };
+    kind: 'CREDIT_CARD',
+    card: { ...emptyCardSettings, parentAccountId: emptyBank.id },
+  } satisfies ManagedAccount;
   const pendingDelete = Promise.withResolvers<void>();
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([usedCash, emptyBank, card]);
   jest
@@ -605,7 +651,7 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
       .mocked(listManagedAccounts)
       .mockResolvedValueOnce([
         usedCash,
-        { ...card, card: { ...card.card!, parentAccountId: null } },
+        { ...card, card: { ...card.card, parentAccountId: null } },
       ]);
     notifyDataChanged();
   });

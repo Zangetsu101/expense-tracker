@@ -237,7 +237,7 @@ function QuickAddForm() {
       ? params.currency
       : undefined;
   const selectedAccount = accounts.find(
-    (item) => item.id === accountId && (mode === 'TRANSFER' || !item.isInvestment),
+    (item) => item.id === accountId && (mode === 'TRANSFER' || item.kind !== 'INVESTMENT'),
   );
   const splitCurrency =
     mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
@@ -261,11 +261,7 @@ function QuickAddForm() {
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
   const canPayDividend =
-    mode === 'TRANSFER' &&
-    !!account?.isInvestment &&
-    !!destination &&
-    !destination.isInvestment &&
-    !destination.isCreditCard;
+    mode === 'TRANSFER' && account?.kind === 'INVESTMENT' && destination?.kind === 'LIQUID';
   const dividend = canPayDividend && dividendSelected;
   const dividendCategories = useQuery({ ...categoriesQuery('INCOME'), enabled: false });
   const lastCategory = useQuery({
@@ -539,7 +535,7 @@ function QuickAddForm() {
                       accounts={
                         mode === 'TRANSFER'
                           ? readyAccounts
-                          : readyAccounts.filter((item) => !item.isInvestment)
+                          : readyAccounts.filter((item) => item.kind !== 'INVESTMENT')
                       }
                       selectedId={accountId}
                       label={accountLabel}
@@ -562,9 +558,9 @@ function QuickAddForm() {
                         selectedId={toId}
                         label={destinationLabel}
                         disabled={saving}
-                        onSelect={({ id, isInvestment, isCreditCard }) => {
+                        onSelect={({ id, kind }) => {
                           setToId(id);
-                          if (isInvestment || isCreditCard) setDividendSelected(false);
+                          if (kind !== 'LIQUID') setDividendSelected(false);
                         }}
                         onPreset={
                           'applyReceivedPreset' in amountActions
@@ -734,7 +730,7 @@ function QuickAddForm() {
             <AmountSuggestions
               scope={categoryScope}
               categories={categoryRead.data}
-              accounts={accounts.filter((item) => !item.isInvestment)}
+              accounts={accounts.filter((item) => item.kind !== 'INVESTMENT')}
               accountChosen={accountChosen}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}

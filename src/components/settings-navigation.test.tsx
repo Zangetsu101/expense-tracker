@@ -32,7 +32,7 @@ jest.mock('@/lib/accounts', () => {
       currencyCode: 'BDT',
       openingBalanceMinor: 0,
       isFavorite: 1,
-      isInvestment: 0,
+      kind: 'LIQUID',
     },
     {
       id: 2,
@@ -40,7 +40,7 @@ jest.mock('@/lib/accounts', () => {
       currencyCode: 'USD',
       openingBalanceMinor: 0,
       isFavorite: 0,
-      isInvestment: 0,
+      kind: 'LIQUID',
     },
   ];
   return { listManagedAccounts: async () => accounts };

@@ -106,7 +106,7 @@ export function HomeCard({
   const account = card.account;
   const summary = paceSummary({
     balances: homeBalances(
-      accounts.filter((a) => !a.bill),
+      accounts.filter((a) => !isCreditCard(a)),
       null,
     ),
     pace: [],

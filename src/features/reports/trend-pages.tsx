@@ -16,7 +16,13 @@ import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
 import { parseKind, transactionsHref, type TrendParams } from '@/lib/report-links';
-import { netWorth, type NetWorth, type NetWorthSeries, type NetWorthSpan } from './net-worth.ts';
+import {
+  compositionPart,
+  netWorth,
+  type NetWorth,
+  type NetWorthSeries,
+  type NetWorthSpan,
+} from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames, type DayRange } from '@/lib/periods';
 import { aboveText, monthPeriodName, signed } from './trends.tsx';
@@ -440,9 +446,9 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
 }
 
 const worthGroups = [
-  { kind: 'liquid', label: 'Liquid', color: c.muted },
-  { kind: 'investment', label: 'Investments', color: c.accent },
-  { kind: 'card', label: 'Credit cards', color: c.warning },
+  { kind: 'LIQUID', label: 'Liquid', color: c.muted },
+  { kind: 'INVESTMENT', label: 'Investments', color: c.accent },
+  { kind: 'CREDIT_CARD', label: 'Credit cards', color: c.warning },
 ] as const;
 const liquidLineColor = '#8cc8ef';
 
@@ -555,7 +561,7 @@ function WorthBreakdown({
   return (
     <Card gap={theme.spacing.lg}>
       {worthGroups.map(({ kind, label, color }) => {
-        const accounts = result.accounts.filter((account) => (account.kind ?? 'liquid') === kind);
+        const accounts = result.accounts.filter((account) => account.kind === kind);
         if (!accounts.length) return null;
         return (
           <View key={kind} style={{ gap: theme.spacing.sm }}>
@@ -564,7 +570,7 @@ function WorthBreakdown({
                 {label} ·{' '}
                 {result.series
                   .map(({ composition, currencyCode }) =>
-                    formatCompositionAmount(composition[kind], currencyCode),
+                    formatCompositionAmount(composition[compositionPart[kind]], currencyCode),
                   )
                   .join(' · ')}
               </Text>

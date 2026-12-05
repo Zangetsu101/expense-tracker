@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { emptyCardSettings } from '../../lib/account-kind.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 const hooks = registerHooks({
@@ -19,9 +20,22 @@ const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const month = (y, m) => y * 12 + m - 1;
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
-const cash = { id: 1, name: 'Cash', currencyCode: 'BDT', openingBalanceMinor: 1000 };
-const card = { id: 2, name: 'Card', currencyCode: 'BDT', openingBalanceMinor: 0 };
-const wise = { id: 3, name: 'Wise', currencyCode: 'USD', openingBalanceMinor: 10 };
+const cash = {
+  id: 1,
+  name: 'Cash',
+  currencyCode: 'BDT',
+  openingBalanceMinor: 1000,
+  kind: 'LIQUID',
+};
+const card = {
+  id: 2,
+  name: 'Card',
+  currencyCode: 'BDT',
+  openingBalanceMinor: 0,
+  kind: 'CREDIT_CARD',
+  card: emptyCardSettings,
+};
+const wise = { id: 3, name: 'Wise', currencyCode: 'USD', openingBalanceMinor: 10, kind: 'LIQUID' };
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
 const changes = [
   { accountId: 1, month: month(2026, 9), changeMinor: 500 },
@@ -111,12 +125,11 @@ test('all history starts at the first month with activity', () => {
 });
 
 test('Net worth includes the Investment while the Liquid line includes the Credit Card', () => {
-  const fund = { ...wise, kind: 'investment' };
-  const creditCard = { ...card, kind: 'card' };
+  const fund = { ...wise, kind: 'INVESTMENT' };
   const {
     series: [series],
   } = netWorth(
-    { accounts: [cash, creditCard, fund], changes, lending: [], rate, mainCurrency: 'BDT', today },
+    { accounts: [cash, card, fund], changes, lending: [], rate, mainCurrency: 'BDT', today },
     1,
   );
   assert.deepEqual(series.accounts, [2700, 2500]);
@@ -127,7 +140,7 @@ test('Net worth includes the Investment while the Liquid line includes the Credi
 test('the composition retains proportions when converted balances round to zero', () => {
   const accounts = [
     { ...cash, openingBalanceMinor: 40 },
-    { ...cash, id: 4, openingBalanceMinor: 40, kind: 'investment' },
+    { ...cash, id: 4, openingBalanceMinor: 40, kind: 'INVESTMENT' },
   ];
   const {
     series: [series],

@@ -1,4 +1,5 @@
 import { useState, useTransition } from 'react';
+import { cardSettings, withKind } from '@/lib/account-kind';
 import {
   createAccount,
   reverseAmountSign,
@@ -7,7 +8,7 @@ import {
 } from '@/lib/accounts';
 import { AddAccountSheet, type AccountForm } from './view';
 
-const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0' };
+const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0', kind: 'LIQUID' };
 
 export function useAccountSheet(
   accounts: ManagedAccount[],
@@ -29,9 +30,10 @@ export function useAccountSheet(
       try {
         const input = {
           ...form,
-          openingBalance: form.isCreditCard
-            ? reverseAmountSign(form.openingBalance)
-            : form.openingBalance,
+          openingBalance:
+            form.kind === 'CREDIT_CARD'
+              ? reverseAmountSign(form.openingBalance)
+              : form.openingBalance,
         };
         if (form.id) await updateAccount(form.id, input);
         else await createAccount(input);
@@ -45,19 +47,16 @@ export function useAccountSheet(
   }
   function edit(account: ManagedAccount) {
     setEditing(account);
-    setForm({
+    const card = cardSettings(account);
+    const fields = {
       id: account.id,
       name: account.name,
       currencyCode: account.currencyCode,
       openingBalance: String(
-        (account.card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
+        (card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
       ),
-      isCreditCard: !!account.card,
-      isInvestment: !!account.isInvestment,
-      parentAccountId: account.card?.parentAccountId,
-      statementDay: account.card?.statementDay,
-      dueDay: account.card?.dueDay,
-    });
+    };
+    setForm(withKind(fields, account.kind, card));
     setFormError(undefined);
     setSheet(true);
   }

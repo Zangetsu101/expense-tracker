@@ -1,3 +1,4 @@
+import { queryAccounts, type AccountKind } from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { openLedger } from './legs-schema.ts';
@@ -9,9 +10,10 @@ export type Account = {
   currencyCode: string;
   isFavorite: number;
   archived?: number;
-  isInvestment?: number;
-  isCreditCard?: number;
-};
+} & AccountKind;
+
+/** The Account fields that a Transaction form shows. */
+export type AccountSnapshot = Pick<Account, 'id' | 'name' | 'currencyCode'>;
 
 /** SQL for the id of the favorite Account, or null. */
 export const favoriteAccountIdSql =
@@ -58,12 +60,12 @@ export function resetDatabase() {
   connection = undefined;
 }
 
-export async function listAccounts(options?: { includeArchived?: boolean }) {
+export async function listAccounts(options?: { includeArchived?: boolean }): Promise<Account[]> {
   const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
-  return (await database()).getAllAsync<Account>(
-    `SELECT a.id, a.name, a.currencyCode, a.archived, ${isFavoriteSql('a')} AS isFavorite,
-      EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment,
-      EXISTS (SELECT 1 FROM credit_cards WHERE accountId = a.id) AS isCreditCard
+  return queryAccounts<Omit<Account, 'kind'>>(
+    await database(),
+    (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,
+      ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
     FROM accounts a
     ${where}
     ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,
