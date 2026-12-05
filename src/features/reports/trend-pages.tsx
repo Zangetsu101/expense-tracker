@@ -3,6 +3,7 @@ import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { DisplayRateLink } from '@/components/display-rate-link';
+import type { AccountKindName } from '@/lib/account-kind';
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
@@ -28,7 +29,6 @@ import {
   type NetWorthSeries,
   type NetWorthSpan,
   type WorthGroup,
-  type WorthKind,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
@@ -558,10 +558,10 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
 }
 
 const liquidLineColor = '#8cc8ef';
-const groupDisplay: Record<WorthKind, { label: string; color: string }> = {
-  liquid: { label: 'Liquid', color: liquidLineColor },
-  card: { label: 'Credit cards', color: c.warning },
-  investment: { label: 'Investments', color: c.accent },
+const groupDisplay: Record<AccountKindName, { label: string; color: string }> = {
+  LIQUID: { label: 'Liquid', color: liquidLineColor },
+  CREDIT_CARD: { label: 'Credit cards', color: c.warning },
+  INVESTMENT: { label: 'Investments', color: c.accent },
 };
 const minCardPartWidth = 5;
 const hairline = { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line };
@@ -606,7 +606,7 @@ function CompositionBar({ parts }: { parts: Composition }) {
                 key={kind}
                 style={{
                   flex: parts[kind],
-                  minWidth: kind === 'card' ? minCardPartWidth : 0,
+                  minWidth: kind === 'CREDIT_CARD' ? minCardPartWidth : 0,
                   backgroundColor: groupDisplay[kind].color,
                 }}
               />
