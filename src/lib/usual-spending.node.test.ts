@@ -33,7 +33,7 @@ const history = (early, late, from = 5) =>
 test('periodsBack gives the current period first and then each period before it', () => {
   assert.deepEqual(months[0], { start: day(2026, 11, 1), end: day(2026, 12, 1) });
   assert.deepEqual(months[1], { start: day(2026, 10, 1), end: day(2026, 11, 1) });
-  assert.equal(months.length, 8);
+  assert.equal(periodsBack('month', today, 1, 7).length, 8);
   const payday = periodsBack('month', today, 25, 1);
   assert.deepEqual(payday[0], { start: day(2026, 10, 25), end: day(2026, 11, 25) });
   // Weeks start on Saturday, as on Home. 13 November 2026 is a Friday.

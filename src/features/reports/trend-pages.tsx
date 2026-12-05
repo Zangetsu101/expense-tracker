@@ -25,7 +25,7 @@ import {
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
-import type { spendHistory } from '@/lib/reports';
+import type { SpendHistory } from '@/lib/reports';
 import { aboveText, monthPeriodName, signed } from './trends.tsx';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
@@ -62,7 +62,16 @@ function useToday() {
 }
 
 /** The Account, the Currency and the kind of period from the route. */
-function useTrendScope() {
+type TrendScope = {
+  accountId: number | undefined;
+  currency: string;
+  kind: PeriodKind;
+  monthStart: number;
+  /** The Account or "All accounts", and the Currency. */
+  label: string;
+};
+
+function useTrendScope(): TrendScope {
   const params = useLocalSearchParams<TrendParams>();
   const accountId = parseRouteId(params.accountId);
   const [{ data: accounts }, { data: settings }] = useSuspenseQueries({
@@ -376,8 +385,8 @@ function treeRows(rows: MoverRow[], order?: (a: MoverLine, b: MoverLine) => numb
 }
 
 type TabProps = {
-  scope: ReturnType<typeof useTrendScope>;
-  history: Awaited<ReturnType<typeof spendHistory>>;
+  scope: TrendScope;
+  history: SpendHistory;
 };
 
 function SoFarTab({ scope, history, today }: TabProps & { today: number }) {
