@@ -465,15 +465,18 @@ function LastTab({ scope, history }: TabProps) {
   );
 }
 
+const moverTabs = ['soFar', 'last'] as const;
+type MoverTab = (typeof moverTabs)[number];
+
 function MoversContent() {
   const today = useToday();
   const scope = useTrendScope();
-  const [tab, setTab] = useState<'soFar' | 'last'>('soFar');
+  const [tab, setTab] = useState<MoverTab>('soFar');
   const { data } = useSuspenseQuery(
     trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
   );
   const [current, last] = data.periods;
-  const names =
+  const names: Record<MoverTab, string> =
     scope.kind === 'week'
       ? { soFar: 'This week so far', last: 'Last week' }
       : { soFar: `${shortMonthName(current)} so far`, last: shortMonthName(last) };
@@ -481,7 +484,7 @@ function MoversContent() {
     <>
       <Note>{scope.label}</Note>
       <SegmentedSwitch
-        options={(['soFar', 'last'] as const).map((value) => ({
+        options={moverTabs.map((value) => ({
           value,
           text: names[value],
           label: names[value],
