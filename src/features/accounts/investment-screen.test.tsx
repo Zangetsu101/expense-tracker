@@ -1,5 +1,5 @@
 import { act, screen, userEvent } from '@testing-library/react-native';
-import { archiveAccount, restoreAccount } from '@/lib/accounts';
+import { archiveAccount, deleteAccount, restoreAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { investmentHistory } from '@/lib/investments';
 import { createQueryClient } from '@/lib/query-client';
@@ -35,6 +35,7 @@ jest.mock('@/lib/investments', () => ({
 jest.mock('@/lib/accounts', () => ({
   ...jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts'),
   archiveAccount: jest.fn(),
+  deleteAccount: jest.fn(),
   restoreAccount: jest.fn(),
 }));
 jest.mock('@/lib/reports', () => ({ accountBalances: jest.fn() }));
@@ -46,6 +47,7 @@ function cachedOverview(options?: {
   hasValuations?: boolean;
   dividends?: { currencyCode: string; amountMinor: number }[];
   withLiquid?: boolean;
+  isDeletable?: number;
 }) {
   const today = epochDay(new Date());
   const client = createQueryClient();
@@ -61,6 +63,7 @@ function cachedOverview(options?: {
       openingBalanceMinor: investedMinor,
       isFavorite: 0,
       isInvestment: 1,
+      isDeletable: options?.isDeletable ?? 0,
     },
     ...(options?.withLiquid
       ? [
@@ -312,4 +315,59 @@ test('an archived Investment shows Restore instead of active transfer actions', 
   expect(screen.queryByRole('button', { name: 'Update value' })).toBeNull();
   await user.press(screen.getByRole('button', { name: 'Restore investment' }));
   expect(restoreAccount).toHaveBeenCalledWith(1);
+});
+
+test('an empty Investment can be deleted from its Edit sheet and returns to Accounts', async () => {
+  mockBack.mockReset();
+  jest.mocked(deleteAccount).mockReset().mockResolvedValue();
+  const { client } = cachedOverview({ balanceMinor: 0, investedMinor: 0, isDeletable: 1 });
+  const user = userEvent.setup();
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  await user.press(await screen.findByRole('button', { name: 'Edit' }));
+  await user.press(screen.getByRole('button', { name: 'Delete investment' }));
+  expect(screen.getByText('Delete Fund?')).toBeOnTheScreen();
+  expect(screen.getByText(/No Transactions use this Investment\./)).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+  expect(deleteAccount).toHaveBeenCalledWith(1);
+  expect(mockBack).toHaveBeenCalled();
+});
+
+test('a used Investment hides Delete investment in its Edit sheet', async () => {
+  const { client } = cachedOverview({ balanceMinor: 10000, isDeletable: 0 });
+  const user = userEvent.setup();
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  await user.press(await screen.findByRole('button', { name: 'Edit' }));
+  expect(screen.getByRole('button', { name: 'Archive investment' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Delete investment' })).not.toBeOnTheScreen();
+});
+
+test('a failed Investment delete keeps the confirmation sheet open with Close and does not go back', async () => {
+  mockBack.mockReset();
+  jest
+    .mocked(deleteAccount)
+    .mockReset()
+    .mockRejectedValueOnce(
+      new Error(
+        'A Transaction now uses this Investment, so it cannot be deleted. Archive it instead.',
+      ),
+    );
+  const { client } = cachedOverview({ balanceMinor: 0, investedMinor: 0, isDeletable: 1 });
+  const user = userEvent.setup();
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  await user.press(await screen.findByRole('button', { name: 'Edit' }));
+  await user.press(screen.getByRole('button', { name: 'Delete investment' }));
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+
+  expect(
+    await screen.findByText(
+      /A Transaction now uses this Investment, so it cannot be deleted\. Archive it instead\./,
+    ),
+  ).toBeOnTheScreen();
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText('Delete Fund?')).not.toBeOnTheScreen();
 });

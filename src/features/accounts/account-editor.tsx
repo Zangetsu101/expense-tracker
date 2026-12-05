@@ -11,7 +11,10 @@ const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0'
 
 export function useAccountSheet(
   accounts: ManagedAccount[],
-  options?: { onArchive?: (account: ManagedAccount) => void },
+  options?: {
+    onArchive?: (account: ManagedAccount) => void;
+    onDelete?: (account: ManagedAccount) => void;
+  },
 ) {
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<ManagedAccount | null>(null);
@@ -72,6 +75,14 @@ export function useAccountSheet(
           options.onArchive?.(target);
         }
       : undefined;
+  const onDelete =
+    editing && editing.isDeletable && options?.onDelete
+      ? () => {
+          const target = editing;
+          setSheet(false);
+          options.onDelete?.(target);
+        }
+      : undefined;
   return {
     pending,
     edit,
@@ -85,6 +96,7 @@ export function useAccountSheet(
         error={formError}
         onSave={save}
         onArchive={onArchive}
+        onDelete={onDelete}
         onClose={() => setSheet(false)}
       />
     ),

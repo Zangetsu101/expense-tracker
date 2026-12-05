@@ -970,6 +970,7 @@ export function AccountActionsSheet({
   onFavorite,
   onEdit,
   onArchive,
+  onDelete,
   onClose,
 }: {
   account: ManagedAccount;
@@ -982,6 +983,7 @@ export function AccountActionsSheet({
   onFavorite: () => void;
   onEdit: () => void;
   onArchive: () => void;
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   const billMinor = bill?.billMinor ?? 0;
@@ -1036,6 +1038,14 @@ export function AccountActionsSheet({
           disabled={pending}
           onPress={onArchive}
         />
+        {onDelete && (
+          <SheetActionRow
+            label="Delete account"
+            tone="warning"
+            disabled={pending}
+            onPress={onDelete}
+          />
+        )}
       </View>
     </BottomSheetFrame>
   );
@@ -1119,6 +1129,82 @@ export function ArchiveConfirmSheet({
   );
 }
 
+export function DeleteConfirmSheet({
+  account,
+  dependentCards,
+  pending,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  account: ManagedAccount;
+  dependentCards: string[];
+  pending: boolean;
+  error?: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const noun = account.isInvestment ? 'Investment' : 'Account';
+  const warnings: string[] = [];
+  if (account.openingBalanceMinor !== 0) {
+    warnings.push(
+      `Opening balance of ${formatBalance(account.openingBalanceMinor, account.currencyCode)} leaves your totals.`,
+    );
+  }
+  if (account.isFavorite) {
+    warnings.push('This is your Quick add favorite. Another active Account takes over.');
+  }
+  if (dependentCards.length > 0) {
+    warnings.push(
+      `${dependentCards.join(', ')} ${dependentCards.length === 1 ? 'pays' : 'pay'} from this Account. That link is cleared.`,
+    );
+  }
+
+  return (
+    <BottomSheetFrame pending={pending} onClose={onClose}>
+      <Text style={styles.sheetTitle}>Delete {account.name}?</Text>
+      {!error && warnings.length > 0 && (
+        <View style={styles.callout}>
+          {warnings.map((warning) => (
+            <Text key={warning} style={styles.calloutText}>
+              • {warning}
+            </Text>
+          ))}
+        </View>
+      )}
+      {!error && (
+        <View style={{ gap: 4 }}>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            • No Transactions use this {noun}.
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>• You cannot undo this.</Text>
+        </View>
+      )}
+      {!!error && <WriteError message={error} />}
+      {error ? (
+        <FormButton label="Close" variant="secondary" disabled={pending} onPress={onClose} />
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <FormButton
+            label="Cancel"
+            variant="secondary"
+            disabled={pending}
+            onPress={onClose}
+            style={{ flex: 1 }}
+          />
+          <FormButton
+            label="Delete"
+            variant="danger"
+            loading={pending}
+            onPress={onConfirm}
+            style={{ flex: 1 }}
+          />
+        </View>
+      )}
+    </BottomSheetFrame>
+  );
+}
+
 export function ArchivedAccountSheet({
   account,
   balance,
@@ -1126,6 +1212,7 @@ export function ArchivedAccountSheet({
   error,
   onRestore,
   onViewHistory,
+  onDelete,
   onClose,
 }: {
   account: ManagedAccount;
@@ -1134,6 +1221,7 @@ export function ArchivedAccountSheet({
   error?: string;
   onRestore: () => void;
   onViewHistory: () => void;
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   return (
@@ -1163,6 +1251,14 @@ export function ArchivedAccountSheet({
           disabled={pending}
           onPress={onViewHistory}
         />
+        {onDelete && (
+          <SheetActionRow
+            label="Delete account"
+            tone="warning"
+            disabled={pending}
+            onPress={onDelete}
+          />
+        )}
       </View>
     </BottomSheetFrame>
   );
@@ -1175,6 +1271,7 @@ export function AddAccountSheet({
   error,
   onSave,
   onArchive,
+  onDelete,
   onClose,
   accounts,
 }: {
@@ -1185,6 +1282,7 @@ export function AddAccountSheet({
   error?: string;
   onSave: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -1348,6 +1446,14 @@ export function AddAccountSheet({
               variant="danger"
               disabled={pending}
               onPress={onArchive}
+            />
+          )}
+          {onDelete && (
+            <FormButton
+              label={form.isInvestment ? 'Delete investment' : 'Delete account'}
+              variant="danger"
+              disabled={pending}
+              onPress={onDelete}
             />
           )}
           <FormButton label="Cancel" variant="secondary" disabled={pending} onPress={onClose} />
