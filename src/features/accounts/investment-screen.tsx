@@ -16,8 +16,7 @@ import { FormButton, FormInput } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
-import { isActiveAccount } from '@/lib/account-archive';
-import { isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
+import { isInvestmentAccount } from '@/lib/account-kind';
 import { parseRouteId } from '@/lib/account-selection';
 import { archiveAccount, deleteAccount, parseOpeningBalance, restoreAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
@@ -31,7 +30,7 @@ import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances } from '@/lib/reports';
 import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { accountsOverviewQuery, type AccountsOverview } from './queries';
+import { accountsOverviewQuery, activeLiquidAccounts } from './queries';
 import { useAccountSheet } from './account-editor';
 import { ArchiveConfirmSheet, DeleteConfirmSheet, WriteError } from './view';
 
@@ -159,13 +158,6 @@ function UpdateValueButton({ disabled, onPress }: { disabled?: boolean; onPress?
     </Pressable>
   );
 }
-
-/**
- * The Liquid Accounts that can send money to the Investment or receive it. The screen and its
- * loading view both use this list, so that they agree.
- */
-const activeLiquidAccounts = (accounts: AccountsOverview['accounts']) =>
-  accounts.filter(isActiveAccount).filter(isLiquidAccount);
 
 function NeedsLiquidAccount() {
   return <Text style={{ color: c.muted }}>Add a liquid Account to receive dividends.</Text>;
@@ -419,7 +411,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
     .map((row) => formatBalance(row.amountMinor, row.currencyCode))
     .join(' · ');
   const liquid = activeLiquidAccounts(overview.accounts);
-  const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
+  const defaultLiquidAccount = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
@@ -514,21 +506,21 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                   onPress={() =>
                     openTransfer({
                       toId: String(id),
-                      ...(defaultCash && { accountId: String(defaultCash.id) }),
+                      ...(defaultLiquidAccount && { accountId: String(defaultLiquidAccount.id) }),
                     })
                   }
                 />
                 <View style={styles.actionRow}>
                   <FormButton
                     label="Dividend"
-                    disabled={!defaultCash}
+                    disabled={!defaultLiquidAccount}
                     variant="secondary"
                     style={styles.actionButton}
                     onPress={() =>
                       openTransfer({
                         accountId: String(id),
                         dividend: '1',
-                        ...(defaultCash && { toId: String(defaultCash.id) }),
+                        ...(defaultLiquidAccount && { toId: String(defaultLiquidAccount.id) }),
                       })
                     }
                   />
@@ -540,12 +532,12 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                     onPress={() =>
                       openTransfer({
                         accountId: String(id),
-                        ...(defaultCash && { toId: String(defaultCash.id) }),
+                        ...(defaultLiquidAccount && { toId: String(defaultLiquidAccount.id) }),
                       })
                     }
                   />
                 </View>
-                {!defaultCash && <NeedsLiquidAccount />}
+                {!defaultLiquidAccount && <NeedsLiquidAccount />}
               </>
             )}
             <Text style={styles.historyHeading}>History</Text>

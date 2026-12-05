@@ -1,4 +1,5 @@
-import { isInvestmentAccount } from '@/lib/account-kind';
+import { isActiveAccount } from '@/lib/account-archive';
+import { isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { creditCardBills } from '@/lib/credit-cards';
 import { queryOptions } from '@tanstack/react-query';
 import { listManagedAccounts } from '@/lib/accounts';
@@ -24,6 +25,13 @@ async function readAccountsOverview(today: number) {
 }
 
 export type AccountsOverview = Awaited<ReturnType<typeof readAccountsOverview>>;
+
+/**
+ * The active Liquid Accounts. Cash & banks lists them, and the Investment screen uses them to
+ * send money to an Investment or to receive it.
+ */
+export const activeLiquidAccounts = (accounts: AccountsOverview['accounts']) =>
+  accounts.filter(isActiveAccount).filter(isLiquidAccount);
 
 export function accountsOverviewQuery(today: number) {
   return queryOptions({

@@ -1097,12 +1097,18 @@ test('a v3 backup preserves archived Accounts and rejects an archived favorite A
     true,
   );
   const { listAccounts } = await import('./database.ts');
-  const all = await listAccounts({ includeArchived: true });
   assert.deepEqual(
     (await listAccounts()).map(({ id, archived }) => ({ id, archived })),
-    all.filter(({ id }) => id !== oldBank.id).map(({ id }) => ({ id, archived: false })),
+    [
+      { id: 1, archived: false },
+      { id: 2, archived: false },
+      { id: 3, archived: false },
+    ],
   );
-  assert.equal(all.find((a) => a.id === oldBank.id).archived, true);
+  assert.equal(
+    (await listAccounts({ includeArchived: true })).find((a) => a.id === oldBank.id).archived,
+    true,
+  );
 
   const archivedFavorite = structuredClone(backup);
   archivedFavorite.settings.favoriteAccountId = oldBank.id;

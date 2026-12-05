@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { accountsQuery } from '@/lib/account-queries';
 import { createQueryClient } from '@/lib/query-client';
 import type { ActiveAccount } from '@/lib/account-archive';
+import { emptyCardSettings, type AccountKind } from '@/lib/account-kind';
 import { epochDay, listAccounts } from '@/lib/database';
 import { creditCardBills } from '@/lib/credit-cards';
 import { notifyDataChanged } from '@/lib/data-changes';
@@ -101,9 +102,14 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
+/** An active USD Account that is not the Favorite. */
+const account = (
+  fields: Pick<ActiveAccount, 'id' | 'name'> & Partial<ActiveAccount> & AccountKind,
+): ActiveAccount => ({ currencyCode: 'USD', isFavorite: 0, archived: false, ...fields });
+
 const accounts: ActiveAccount[] = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1, archived: false, kind: 'LIQUID' },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, archived: false, kind: 'LIQUID' },
+  account({ id: 1, name: 'Cash', isFavorite: 1, kind: 'LIQUID' }),
+  account({ id: 2, name: 'Bank', kind: 'LIQUID' }),
 ];
 const food: ManagedCategory = {
   id: 3,
@@ -376,17 +382,9 @@ test('a completion card names the Account beside the amount, and Income says int
 });
 
 test('a card never selects an Investment Account', async () => {
-  jest.mocked(listAccounts).mockResolvedValue([
-    ...accounts,
-    {
-      id: 9,
-      name: 'Stocks',
-      currencyCode: 'USD',
-      isFavorite: 0,
-      archived: false,
-      kind: 'INVESTMENT',
-    },
-  ]);
+  jest
+    .mocked(listAccounts)
+    .mockResolvedValue([...accounts, account({ id: 9, name: 'Stocks', kind: 'INVESTMENT' })]);
   const stocksLunch = { ...lunch, accountId: 9 };
   jest
     .mocked(listCategoryEvidence)
@@ -943,17 +941,12 @@ test('links Income through the expense picker, fills the only outstanding share 
 
 test('a cross-Currency dividend uses one amount and saves Income in the liquid Account', async () => {
   mockParams = { mode: 'TRANSFER', accountId: '3', toId: '1' };
-  jest.mocked(listAccounts).mockResolvedValue([
-    ...accounts,
-    {
-      id: 3,
-      name: 'Fund',
-      currencyCode: 'EUR',
-      isFavorite: 0,
-      archived: false,
-      kind: 'INVESTMENT',
-    },
-  ]);
+  jest
+    .mocked(listAccounts)
+    .mockResolvedValue([
+      ...accounts,
+      account({ id: 3, name: 'Fund', currencyCode: 'EUR', kind: 'INVESTMENT' }),
+    ]);
   const lastCategory = Promise.withResolvers<{ categoryId: number }>();
   jest.mocked(lastDividendCategory).mockReturnValue(lastCategory.promise);
   const { amount, mode, press } = await open();
@@ -987,26 +980,13 @@ test('a cross-Currency dividend uses one amount and saves Income in the liquid A
 test('only a Liquid Account destination offers a Dividend, and a card clears the choice', async () => {
   const user = userEvent.setup();
   mockParams = { mode: 'TRANSFER', accountId: '3', toId: '1' };
-  jest.mocked(listAccounts).mockResolvedValue([
-    ...accounts,
-    {
-      id: 3,
-      name: 'Fund',
-      currencyCode: 'USD',
-      isFavorite: 0,
-      archived: false,
-      kind: 'INVESTMENT',
-    },
-    {
-      id: 4,
-      name: 'Visa',
-      currencyCode: 'USD',
-      isFavorite: 0,
-      archived: false,
-      kind: 'CREDIT_CARD',
-      card: { parentAccountId: null, statementDay: null, dueDay: null },
-    },
-  ]);
+  jest
+    .mocked(listAccounts)
+    .mockResolvedValue([
+      ...accounts,
+      account({ id: 3, name: 'Fund', kind: 'INVESTMENT' }),
+      account({ id: 4, name: 'Visa', kind: 'CREDIT_CARD', card: emptyCardSettings }),
+    ]);
   jest.mocked(lastDividendCategory).mockResolvedValue(null);
   const { mode } = await open();
   await mode('Dividend payout');

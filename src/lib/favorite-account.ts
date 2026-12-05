@@ -21,17 +21,22 @@ export const isFavoriteCandidate = <A extends ArchivableAccount>(
 export const favoriteCandidateSql = (account: string) =>
   `(${account}.archived = 0 AND ${accountKindSql(account)} != 'INVESTMENT')`;
 
+/**
+ * SQL that writes the Account with the id `?` as the Favorite, if it can be the Favorite. With
+ * `ifNone`, it writes only when no Account is the Favorite.
+ */
+const writeFavoriteSql = (mode: 'replace' | 'ifNone') =>
+  `INSERT ${mode === 'replace' ? 'OR REPLACE' : ''} INTO app_settings (key, value)
+  SELECT 'favoriteAccountId', json(a.id) FROM accounts a
+  WHERE a.id = ? AND ${favoriteCandidateSql('a')}
+  ${mode === 'ifNone' ? "AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'favoriteAccountId')" : ''}`;
+
 /** Makes the Account the Favorite. Returns false when the Account cannot be the Favorite. */
 export async function saveFavorite(
   tx: Pick<SQLiteDatabase, 'runAsync'>,
   accountId: number,
 ): Promise<boolean> {
-  const result = await tx.runAsync(
-    `INSERT OR REPLACE INTO app_settings (key, value)
-    SELECT 'favoriteAccountId', json(a.id) FROM accounts a
-    WHERE a.id = ? AND ${favoriteCandidateSql('a')}`,
-    [accountId],
-  );
+  const result = await tx.runAsync(writeFavoriteSql('replace'), [accountId]);
   return result.changes === 1;
 }
 
@@ -40,11 +45,5 @@ export async function saveFavoriteIfNone(
   tx: Pick<SQLiteDatabase, 'runAsync'>,
   accountId: number,
 ): Promise<void> {
-  await tx.runAsync(
-    `INSERT INTO app_settings (key, value)
-    SELECT 'favoriteAccountId', json(a.id) FROM accounts a
-    WHERE a.id = ? AND ${favoriteCandidateSql('a')}
-      AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'favoriteAccountId')`,
-    [accountId],
-  );
+  await tx.runAsync(writeFavoriteSql('ifNone'), [accountId]);
 }

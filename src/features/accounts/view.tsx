@@ -37,7 +37,7 @@ import {
 import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investments';
 import { countLabel, formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
-import type { AccountsOverview } from './queries.ts';
+import { activeLiquidAccounts, type AccountsOverview } from './queries.ts';
 
 const colors = {
   ...theme.colors,
@@ -563,7 +563,7 @@ export function CashAndBanksSection({
   disabled: boolean;
   onSelect: (account: ActiveAccount<ManagedAccount>) => void;
 }) {
-  const accounts = overview.accounts.filter(isActiveAccount).filter(isLiquidAccount);
+  const accounts = activeLiquidAccounts(overview.accounts);
   if (accounts.length === 0) return null;
   return (
     <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
