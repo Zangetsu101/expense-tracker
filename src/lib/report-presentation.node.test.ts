@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   currencyTotals,
   hasChildren,
+  aboveUsualFirst,
   isAboveUsual,
   scopeCurrencies,
 } from './report-presentation.ts';
@@ -89,4 +90,31 @@ test('a marker shows spending of at least a fifth above usual', () => {
   assert.equal(isAboveUsual({ nowMinor: 50, usualMinor: 100 }), false);
   assert.equal(isAboveUsual({ nowMinor: 5, usualMinor: 0 }), true);
   assert.equal(isAboveUsual({ nowMinor: 0, usualMinor: 0 }), false);
+});
+
+test('the month so far puts Categories above usual first, by the amount above, then the others by the amount spent', () => {
+  const rows = [
+    { name: 'Rent', nowMinor: 25000, usualMinor: 25000 },
+    { name: 'Gifts', nowMinor: 1200, usualMinor: 0 },
+    { name: 'Groceries', nowMinor: 6000, usualMinor: 12000 },
+    { name: 'Shopping', nowMinor: 11500, usualMinor: 2900 },
+    { name: 'Dining', nowMinor: 2100, usualMinor: 2000 },
+    { name: 'Travel', nowMinor: 20000, usualMinor: 16000 },
+  ];
+  assert.deepEqual(
+    rows.sort(aboveUsualFirst).map((row) => row.name),
+    ['Shopping', 'Travel', 'Gifts', 'Rent', 'Groceries', 'Dining'],
+  );
+});
+
+test('rows with the same order sort by name', () => {
+  const rows = [
+    { name: 'Tea', nowMinor: 100, usualMinor: 100 },
+    { name: null, nowMinor: 100, usualMinor: 100 },
+    { name: 'Coffee', nowMinor: 100, usualMinor: 100 },
+  ];
+  assert.deepEqual(
+    rows.sort(aboveUsualFirst).map((row) => row.name),
+    [null, 'Coffee', 'Tea'],
+  );
 });

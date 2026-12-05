@@ -1,4 +1,5 @@
 import { database, epochDay } from '@/lib/database';
+import type { DayRange } from './periods.ts';
 import { periodsBack, type PeriodKind } from './usual-spending.ts';
 
 export type AccountBalance = {
@@ -136,6 +137,9 @@ export async function spendDays(
   );
 }
 
+/** The periods of a spending history, newest first, and the daily spending in them. */
+export type SpendHistory = { periods: DayRange[]; rows: SpendRow[] };
+
 /** Daily spending for the period that has `today` and `back` periods before it, with those periods. */
 export async function spendHistory(
   accountId: number | null,
@@ -143,7 +147,7 @@ export async function spendHistory(
   monthStart: number,
   today: number,
   back: number,
-) {
+): Promise<SpendHistory> {
   const periods = periodsBack(kind, today, monthStart, back);
   return { periods, rows: await spendDays(accountId, periods.at(-1)!.start, periods[0].end) };
 }

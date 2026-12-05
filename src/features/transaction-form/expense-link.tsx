@@ -15,7 +15,7 @@ import {
   type ListRow,
 } from '@/features/home/list';
 import { DayHeader, TransactionRow } from '@/features/home/list-view';
-import { shortDay } from '@/features/home/period';
+import { shortDay } from '@/lib/periods';
 import { expenseReimbursements, expensesForReimbursement } from '@/features/home/read-home';
 import { theme } from '@/theme';
 

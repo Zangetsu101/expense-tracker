@@ -22,6 +22,19 @@ export const monthNames = [
   'December',
 ] as const;
 
+/** A day with its short month, for example "25 Oct". */
+export function shortDay(day: number): string {
+  const { date, month } = dayParts(day);
+  return `${date} ${monthNames[month].slice(0, 3)}`;
+}
+
+/** The name of a month period without the year: "November", or "25 Oct – 24 Nov" for a month that starts on another day. */
+export function shortMonthName({ start, end }: DayRange): string {
+  const first = dayParts(start);
+  if (first.date === 1) return monthNames[first.month];
+  return `${shortDay(start)} – ${shortDay(end - 1)}`;
+}
+
 /** A month that is out of range rolls into the next or the previous year, as in Date.UTC. */
 export const toDay = (year: number, month: number, date: number) =>
   Math.floor(Date.UTC(year, month, date) / dayMs);

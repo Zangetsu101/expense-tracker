@@ -5,7 +5,7 @@ import { billPhase } from '@/lib/credit-cards';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { isCreditCard, type CreditCardAccount, type DeckAccount } from './deck';
-import { shortDay } from './period.ts';
+import { shortDay } from '@/lib/periods';
 
 function SettleList({
   title,

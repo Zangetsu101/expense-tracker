@@ -6,7 +6,8 @@ import {
   type LendingLabel,
 } from '@/lib/transaction-format';
 import type { DeckCard } from './deck.ts';
-import { homePeriod, shortDay, type PeriodSetting } from './period.ts';
+import { shortDay } from '@/lib/periods';
+import { homePeriod, type PeriodSetting } from './period.ts';
 
 /** A Transaction in the list under the deck. `categoryEmoji` is the emoji of its Category, or of the parent Category. */
 export type ListRow = LendingLabel & {

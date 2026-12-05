@@ -11,9 +11,9 @@ import { trendHref } from '@/lib/report-links';
 import { netWorth } from './net-worth.ts';
 import { netWorthQuery, trendQuery } from './queries.ts';
 import { rangeTitle } from './range.ts';
-import type { DayRange } from '@/lib/periods';
-import { minimumPeriods, moverRows, needsText, paceResult } from '@/lib/usual-spending';
-import { c, LoadError, Note } from './view.tsx';
+import { shortMonthName, type DayRange } from '@/lib/periods';
+import { minimumPeriods, needsText, paceResult, periodSoFar } from '@/lib/usual-spending';
+import { c, categoryName, LoadError, Note } from './view.tsx';
 
 const art = { width: 96, height: 44 };
 
@@ -154,7 +154,7 @@ function PaceCard({ accountId, currency, monthStart, today }: Scope) {
 
 function MoversCard({ accountId, currency, monthStart, today }: Scope) {
   const { data } = useSuspenseQuery(trendQuery(accountId ?? null, 'month', monthStart, today));
-  const movers = moverRows(data.rows, data.periods, currency, 1);
+  const movers = periodSoFar(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('movers', accountId, currency));
   if (movers.status === 'notEnough')
     return (
@@ -167,24 +167,21 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
         onPress={open}
       />
     );
-  const changed = movers.rows.filter((row) => row.nowMinor !== row.usualMinor);
-  const label = (row: (typeof changed)[number]) =>
-    `${row.name ?? 'Uncategorized'} ${signed(row.nowMinor - row.usualMinor, currency)}`;
+  const changed = movers.rows
+    .map((row) => ({ name: row.name, change: row.nowMinor - row.usualMinor }))
+    .filter((row) => row.change !== 0)
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+  const label = ({ name, change }: (typeof changed)[number]) =>
+    `${categoryName(name)} ${signed(change, currency)}`;
   return (
     <TrendCard
       title="Movers"
       head={changed.length ? label(changed[0]) : 'No change against usual'}
-      headColor={changed[0] && changed[0].nowMinor < changed[0].usualMinor ? c.accent : c.warning}
+      headColor={changed[0]?.change < 0 ? c.accent : c.warning}
       note={
-        changed.slice(1, 3).map(label).join(' · ') ||
-        monthPeriodName(data.periods[1], today, monthStart)
+        changed.slice(1, 3).map(label).join(' · ') || `${shortMonthName(data.periods[0])} so far`
       }
-      picture={
-        <ChangeBars
-          {...art}
-          changes={changed.slice(0, 3).map((row) => row.nowMinor - row.usualMinor)}
-        />
-      }
+      picture={<ChangeBars {...art} changes={changed.slice(0, 3).map((row) => row.change)} />}
       onPress={open}
     />
   );

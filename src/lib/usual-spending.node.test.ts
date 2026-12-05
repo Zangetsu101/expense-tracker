@@ -33,7 +33,7 @@ const history = (early, late, from = 5) =>
 test('periodsBack gives the current period first and then each period before it', () => {
   assert.deepEqual(months[0], { start: day(2026, 11, 1), end: day(2026, 12, 1) });
   assert.deepEqual(months[1], { start: day(2026, 10, 1), end: day(2026, 11, 1) });
-  assert.equal(months.length, 9);
+  assert.equal(periodsBack('month', today, 1, 7).length, 8);
   const payday = periodsBack('month', today, 25, 1);
   assert.deepEqual(payday[0], { start: day(2026, 10, 25), end: day(2026, 11, 25) });
   // Weeks start on Saturday, as on Home. 13 November 2026 is a Friday.
@@ -138,8 +138,7 @@ test('the month so far rolls children up into parent Categories against their us
       ['Coffee', 12, 80, 40],
     ],
   );
-  assert.equal(result.totalNowMinor, 1130);
-  assert.equal(result.totalUsualMinor, 340);
+  assert.deepEqual(result.total, { nowMinor: 1130, usualMinor: 340 });
 });
 
 test('an Expense that comes earlier than usual is not above usual', () => {
@@ -161,7 +160,7 @@ test('the month so far counts Expenses up to and including today', () => {
   ];
   const result = periodSoFar(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
-  assert.equal(result.totalNowMinor, 50);
+  assert.equal(result.total.nowMinor, 50);
   assert.equal(result.rows[0].nowMinor, 50);
 });
 
@@ -171,21 +170,7 @@ test('movers for the last month compare the full month with the 6 months before 
     row(day(2026, 10, 25), 300),
     row(day(2026, 11, 1), 5000),
   ];
-  const movers = moverRows(rows, months, 'BDT', 1);
-  assert.equal(movers.status, 'ready');
-  assert.deepEqual(
-    movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
-    [['Food', 400, 100]],
-  );
-});
-
-test('movers for the month before last compare it with the 6 months before it', () => {
-  const rows = [
-    ...history([100, 100, 100, 100, 100, 100, 100], [0, 0, 0, 0, 0, 0, 0], 7),
-    row(day(2026, 9, 25), 300),
-    row(day(2026, 10, 25), 5000),
-  ];
-  const movers = moverRows(rows, months, 'BDT', 2);
+  const movers = moverRows(rows, months, 'BDT');
   assert.equal(movers.status, 'ready');
   assert.deepEqual(
     movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -197,23 +182,18 @@ test('movers use the length of each past month for its full total', () => {
   // October has 31 days and an Expense on the 31st. The comparison for November, which has
   // 30 days, must still count that Expense in the usual amount.
   const rows = [...[10, 8, 7].map((m) => row(day(2026, m, 31), 100)), row(day(2026, 9, 30), 100)];
-  const movers = moverRows(
-    rows,
-    periodsBack('month', day(2026, 12, 3), 1, historyPeriods),
-    'BDT',
-    1,
-  );
+  const movers = moverRows(rows, periodsBack('month', day(2026, 12, 3), 1, historyPeriods), 'BDT');
   assert.equal(movers.status, 'ready');
   assert.deepEqual(
     movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
     [['Food', 0, 100]],
   );
-  assert.equal(movers.totalUsualMinor, 100);
+  assert.equal(movers.total.usualMinor, 100);
 });
 
 test('movers need 3 full periods with Expenses', () => {
   // October is the last month, so only September counts toward usual.
-  assert.deepEqual(moverRows(history([100, 100], [0, 0], 2), months, 'BDT', 1), {
+  assert.deepEqual(moverRows(history([100, 100], [0, 0], 2), months, 'BDT'), {
     status: 'notEnough',
     needed: 2,
   });

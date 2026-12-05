@@ -1,4 +1,4 @@
-import { dayParts, monthCycle, toDay, weekStart } from '@/lib/periods';
+import { dayParts, monthCycle, monthNames, shortDay, toDay, weekStart } from '@/lib/periods';
 
 export const homeRanges = [
   { range: 'week', label: 'This week' },
@@ -23,26 +23,6 @@ export type HomePeriod = {
 
 export const defaultPeriodSetting: PeriodSetting = { range: 'month', monthStart: 1 };
 export const maxMonthStart = 28;
-
-const months = [
-  ['Jan', 'January'],
-  ['Feb', 'February'],
-  ['Mar', 'March'],
-  ['Apr', 'April'],
-  ['May', 'May'],
-  ['Jun', 'June'],
-  ['Jul', 'July'],
-  ['Aug', 'August'],
-  ['Sep', 'September'],
-  ['Oct', 'October'],
-  ['Nov', 'November'],
-  ['Dec', 'December'],
-] as const;
-
-export function shortDay(day: number): string {
-  const { date, month } = dayParts(day);
-  return `${date} ${months[month][0]}`;
-}
 
 export function homePeriod(setting: PeriodSetting, today: number): HomePeriod {
   const { year } = dayParts(today);
@@ -76,7 +56,7 @@ export function homePeriod(setting: PeriodSetting, today: number): HomePeriod {
       const startMonth = dayParts(cycle.start).month;
       const labels: [string, string] =
         setting.monthStart === 1
-          ? [months[startMonth][1], months[(startMonth + 11) % 12][1]]
+          ? [monthNames[startMonth], monthNames[(startMonth + 11) % 12]]
           : [`${shortDay(cycle.start)} – ${shortDay(cycle.end - 1)}`, 'last cycle'];
       return span(cycle.start, monthCycle(today, setting.monthStart, 1).start, labels);
     }

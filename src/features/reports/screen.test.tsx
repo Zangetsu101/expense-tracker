@@ -347,7 +347,7 @@ test('with history, the cards compare with usual, the rows get markers, and a ca
     name: /^Pace, \$15\.00 above usual, \$25\.00 by day 15/,
   });
   expect(
-    screen.getByRole('button', { name: /^Movers, No change against usual, February 2026/ }),
+    screen.getByRole('button', { name: 'Movers, Food +$15.00, March so far' }),
   ).toBeOnTheScreen();
   expect(await screen.findByLabelText('above usual month')).toBeOnTheScreen();
   expect(screen.getByText('$15.00 above your usual month of $10.00')).toBeOnTheScreen();
@@ -374,9 +374,37 @@ test('an Expense that comes earlier than usual gets no marker', async () => {
     ]);
   await renderScreen();
 
-  await screen.findByRole('button', { name: /^Movers, / });
+  expect(
+    await screen.findByRole('button', {
+      name: 'Movers, No change against usual, March so far',
+    }),
+  ).toBeOnTheScreen();
   expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
   expect(screen.queryByText(/above your usual month/)).not.toBeOnTheScreen();
+});
+
+test('the Movers card shows the 3 largest changes so far, up or down', async () => {
+  const health = { topId: 2, topName: 'Health', categoryId: 2, categoryName: 'Health' };
+  const travel = { topId: 3, topName: 'Travel', categoryId: 3, categoryName: 'Travel' };
+  const rent = { topId: 4, topName: 'Rent', categoryId: 4, categoryName: 'Rent' };
+  const usualMonths = [day(2025, 12, 2), day(2026, 1, 2), day(2026, 2, 2)];
+  jest
+    .mocked(spendDays)
+    .mockResolvedValue([
+      ...history,
+      ...usualMonths.map((date) => ({ ...spend(date, 10000), ...travel })),
+      ...usualMonths.map((date) => ({ ...spend(date, 5000), ...rent })),
+      { ...spend(day(2026, 3, 3), 13000), ...travel },
+      { ...spend(day(2026, 3, 4), 2000), ...health },
+    ]);
+  await renderScreen();
+
+  // Rent is not paid yet this month, so it has the most room left.
+  expect(
+    await screen.findByRole('button', {
+      name: 'Movers, Rent −$50.00, Travel +$30.00 · Health +$20.00',
+    }),
+  ).toBeOnTheScreen();
 });
 
 test('a parent Category gets the marker of its total, not of its own Expenses', async () => {
