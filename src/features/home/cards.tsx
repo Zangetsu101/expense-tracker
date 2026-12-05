@@ -31,7 +31,8 @@ import {
   type PageDot,
 } from './deck.ts';
 import { paceSummary } from './pace.ts';
-import { periodKey, shortDay, type HomePeriod, type PeriodSetting } from './period.ts';
+import { shortDay } from '@/lib/periods';
+import { periodKey, type HomePeriod, type PeriodSetting } from './period.ts';
 import { homePaceQuery, homeTrendQuery, homeUsualQuery } from './queries.ts';
 import { TrendChart } from './trend-chart.tsx';
 import { trendHref } from '@/lib/report-links';

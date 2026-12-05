@@ -24,9 +24,9 @@ import {
   type NetWorthSpan,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames } from '@/lib/periods';
+import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
 import type { spendHistory } from '@/lib/reports';
-import { aboveText, monthPeriodName, shortDay, shortMonthName, signed } from './trends.tsx';
+import { aboveText, monthPeriodName, signed } from './trends.tsx';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   moverRows,
@@ -40,8 +40,10 @@ import {
 } from '@/lib/usual-spending';
 import {
   AboveUsualArrow,
+  BarTrack,
   c,
   Card,
+  categoryName,
   CategoryTree,
   Chip,
   Heading,
@@ -275,7 +277,7 @@ function MoverHeader({
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
       <Text style={{ color: c.text, flex: 1, fontSize }}>
-        {row.name ?? 'Uncategorized'}
+        {categoryName(row.name)}
         {mark}
         {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
       </Text>
@@ -297,7 +299,7 @@ function MoverValue({ largest, ...props }: RowProps & { largest: number }) {
   return (
     <View style={{ gap: 6 }}>
       <MoverHeader {...props} value={signed(change, currency)} color={color} />
-      <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>
+      <BarTrack>
         <View
           style={{
             position: 'absolute',
@@ -319,7 +321,7 @@ function MoverValue({ largest, ...props }: RowProps & { largest: number }) {
             ...(change >= 0 ? { left: '50%' } : { right: '50%' }),
           }}
         />
-      </View>
+      </BarTrack>
       <Note>
         {formatBalance(row.nowMinor, currency)} spent · usually{' '}
         {formatBalance(row.usualMinor, currency)}

@@ -536,7 +536,7 @@ export type Marks = {
   parents: Map<number | null, AgainstUsual>;
   children: Map<number | null, AgainstUsual>;
 };
-const categoryName = (name: string | null) => name ?? 'Uncategorized';
+export const categoryName = (name: string | null) => name ?? 'Uncategorized';
 
 const markStyle = { color: c.warning, fontSize: theme.type.caption };
 
@@ -548,6 +548,11 @@ export function AboveUsualArrow() {
   );
 }
 
+/** The empty track of a thin bar. Its children are the parts of the bar. */
+export function BarTrack({ children }: { children: ReactNode }) {
+  return <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>{children}</View>;
+}
+
 /** Spending so far against the usual full period. The tick is the usual amount. */
 export function Meter({
   nowMinor,
@@ -557,7 +562,7 @@ export function Meter({
   const scale = Math.max(nowMinor, usualMinor, 1);
   const percent = (minor: number) => `${(Math.max(0, minor) / scale) * 100}%` as const;
   return (
-    <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>
+    <BarTrack>
       <View
         style={{
           position: 'absolute',
@@ -583,7 +588,7 @@ export function Meter({
           }}
         />
       )}
-    </View>
+    </BarTrack>
   );
 }
 

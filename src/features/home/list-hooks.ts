@@ -4,7 +4,7 @@ import { useFocusEffect, useIsFocused } from 'expo-router';
 import { subscribeDataChanges, type SavedTransaction } from '@/lib/data-changes';
 import type { DeckAccount } from './deck.ts';
 import { rowIndex, type ListItem, type ListSection } from './list.ts';
-import { shortDay } from './period.ts';
+import { shortDay } from '@/lib/periods';
 
 const snackbarTime = 6000;
 /** A row that does not come into view in this time shows anyway, so that it never stays hidden. */

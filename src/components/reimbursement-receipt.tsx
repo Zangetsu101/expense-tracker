@@ -3,7 +3,7 @@ import { Link, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { categoryPath, expenseDetail, rowView, type ListRow } from '@/features/home/list';
 import { TransactionRow } from '@/features/home/list-view';
-import { shortDay } from '@/features/home/period';
+import { shortDay } from '@/lib/periods';
 import type { reimbursementReceipt } from '@/features/home/read-home';
 import { formatMoney } from '@/lib/transaction-format';
 import { reimbursementTitle } from '@/lib/reimbursements';

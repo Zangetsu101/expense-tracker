@@ -11,9 +11,9 @@ import { trendHref } from '@/lib/report-links';
 import { netWorth } from './net-worth.ts';
 import { netWorthQuery, trendQuery } from './queries.ts';
 import { rangeTitle } from './range.ts';
-import { dayParts, monthNames, type DayRange } from '@/lib/periods';
+import { shortMonthName, type DayRange } from '@/lib/periods';
 import { minimumPeriods, needsText, paceResult, periodSoFar } from '@/lib/usual-spending';
-import { c, LoadError, Note } from './view.tsx';
+import { c, categoryName, LoadError, Note } from './view.tsx';
 
 const art = { width: 96, height: 44 };
 
@@ -26,19 +26,6 @@ export function signed(minor: number, currency: string) {
 /** The name of a month period, for example "March 2026". */
 export function monthPeriodName(period: DayRange, today: number, monthStart: number) {
   return rangeTitle(period, today, { monthStart, fiscalStart: 0 }).name;
-}
-
-/** The name of a month period without the year: "November", or "25 Oct – 24 Nov" for a month that starts on another day. */
-export function shortMonthName({ start, end }: DayRange) {
-  const first = dayParts(start);
-  if (first.date === 1) return monthNames[first.month];
-  return `${shortDay(start)} – ${shortDay(end - 1)}`;
-}
-
-/** A day with its short month, for example "25 Oct". */
-export function shortDay(day: number) {
-  const { date, month } = dayParts(day);
-  return `${date} ${monthNames[month].slice(0, 3)}`;
 }
 
 export function aboveText(nowMinor: number, usualMinor: number, currency: string) {
@@ -185,7 +172,7 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
     .filter((row) => row.change !== 0)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   const label = ({ name, change }: (typeof changed)[number]) =>
-    `${name ?? 'Uncategorized'} ${signed(change, currency)}`;
+    `${categoryName(name)} ${signed(change, currency)}`;
   return (
     <TrendCard
       title="Movers"
