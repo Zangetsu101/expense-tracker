@@ -22,8 +22,8 @@ export const editKindNames = {
 export type EditKind = keyof typeof editKindNames;
 
 export type EditDraft = {
-  source?: Account;
-  destination?: Account;
+  source?: AccountSnapshot;
+  destination?: AccountSnapshot;
   amount: number;
   received?: number;
   date: Date;
@@ -39,8 +39,11 @@ export type EditDraft = {
   items: ItemDraft[];
 };
 
-function snapshotAccount(id: number, name: string, currencyCode: string): Account {
-  return { id, name, currencyCode, isFavorite: 0 };
+/** The Account fields that the edit draft uses. */
+type AccountSnapshot = Pick<Account, 'id' | 'name' | 'currencyCode'>;
+
+function snapshotAccount(id: number, name: string, currencyCode: string): AccountSnapshot {
+  return { id, name, currencyCode };
 }
 
 export function initialEditDraft(receipt: EditableReceipt): EditDraft {

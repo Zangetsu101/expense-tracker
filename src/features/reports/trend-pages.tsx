@@ -440,9 +440,9 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
 }
 
 const worthGroups = [
-  { kind: 'liquid', label: 'Liquid', color: c.muted },
-  { kind: 'investment', label: 'Investments', color: c.accent },
-  { kind: 'card', label: 'Credit cards', color: c.warning },
+  { kind: 'LIQUID', part: 'liquid', label: 'Liquid', color: c.muted },
+  { kind: 'INVESTMENT', part: 'investment', label: 'Investments', color: c.accent },
+  { kind: 'CREDIT_CARD', part: 'card', label: 'Credit cards', color: c.warning },
 ] as const;
 const liquidLineColor = '#8cc8ef';
 
@@ -554,8 +554,8 @@ function WorthBreakdown({
 }) {
   return (
     <Card gap={theme.spacing.lg}>
-      {worthGroups.map(({ kind, label, color }) => {
-        const accounts = result.accounts.filter((account) => (account.kind ?? 'liquid') === kind);
+      {worthGroups.map(({ kind, part, label, color }) => {
+        const accounts = result.accounts.filter((account) => account.kind === kind);
         if (!accounts.length) return null;
         return (
           <View key={kind} style={{ gap: theme.spacing.sm }}>
@@ -564,7 +564,7 @@ function WorthBreakdown({
                 {label} ·{' '}
                 {result.series
                   .map(({ composition, currencyCode }) =>
-                    formatCompositionAmount(composition[kind], currencyCode),
+                    formatCompositionAmount(composition[part], currencyCode),
                   )
                   .join(' · ')}
               </Text>

@@ -40,8 +40,24 @@ const today = Math.floor(Date.UTC(2026, 10, 12) / 86400000);
 const november: ListPeriod = { start: today - 11, end: today + 1, label: 'November' };
 const october: ListPeriod = { start: today - 42, end: today - 11, label: 'October' };
 const accounts: DeckAccount[] = [
-  { id: 1, name: 'Cash', currencyCode: 'BDT', isFavorite: 1, balanceMinor: 0, lastUsedDay: null },
-  { id: 2, name: 'Bank', currencyCode: 'BDT', isFavorite: 0, balanceMinor: 0, lastUsedDay: null },
+  {
+    id: 1,
+    name: 'Cash',
+    currencyCode: 'BDT',
+    isFavorite: 1,
+    balanceMinor: 0,
+    lastUsedDay: null,
+    kind: 'LIQUID',
+  },
+  {
+    id: 2,
+    name: 'Bank',
+    currencyCode: 'BDT',
+    isFavorite: 0,
+    balanceMinor: 0,
+    lastUsedDay: null,
+    kind: 'LIQUID',
+  },
 ];
 const row = (id: number, patch: Partial<ListRow> = {}): ListRow => ({
   id,

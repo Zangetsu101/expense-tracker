@@ -7,7 +7,7 @@ import {
 } from '@/lib/accounts';
 import { AddAccountSheet, type AccountForm } from './view';
 
-const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0' };
+const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0', kind: 'LIQUID' };
 
 export function useAccountSheet(
   accounts: ManagedAccount[],
@@ -26,9 +26,10 @@ export function useAccountSheet(
       try {
         const input = {
           ...form,
-          openingBalance: form.isCreditCard
-            ? reverseAmountSign(form.openingBalance)
-            : form.openingBalance,
+          openingBalance:
+            form.kind === 'CREDIT_CARD'
+              ? reverseAmountSign(form.openingBalance)
+              : form.openingBalance,
         };
         if (form.id) await updateAccount(form.id, input);
         else await createAccount(input);
@@ -42,19 +43,25 @@ export function useAccountSheet(
   }
   function edit(account: ManagedAccount) {
     setEditing(account);
-    setForm({
+    const base = {
       id: account.id,
       name: account.name,
       currencyCode: account.currencyCode,
-      openingBalance: String(
-        (account.card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
-      ),
-      isCreditCard: !!account.card,
-      isInvestment: !!account.isInvestment,
-      parentAccountId: account.card?.parentAccountId,
-      statementDay: account.card?.statementDay,
-      dueDay: account.card?.dueDay,
-    });
+    };
+    setForm(
+      account.kind === 'CREDIT_CARD'
+        ? {
+            ...base,
+            openingBalance: String(-account.openingBalanceMinor / 100),
+            kind: account.kind,
+            card: { ...account.card },
+          }
+        : {
+            ...base,
+            openingBalance: String(account.openingBalanceMinor / 100),
+            kind: account.kind,
+          },
+    );
     setFormError(undefined);
     setSheet(true);
   }

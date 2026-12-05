@@ -1,7 +1,7 @@
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
-import type { CreditCardAccount, DeckAccount } from './deck';
+import { isCreditCard, type CreditCardAccount, type DeckAccount } from './deck';
 import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
@@ -38,8 +38,10 @@ import { theme } from '@/theme';
 const pageGutter = 20;
 const cardPeek = 44;
 
-function accountDetail({ bill, balanceMinor, currencyCode }: DeckAccount) {
-  if (!bill) return formatBalance(balanceMinor, currencyCode);
+function accountDetail(account: DeckAccount) {
+  const { balanceMinor, currencyCode } = account;
+  if (account.kind !== 'CREDIT_CARD') return formatBalance(balanceMinor, currencyCode);
+  const bill = account.card;
   const label = bill.creditMinor ? 'Credit' : 'Bill';
   return `${label} · ${formatBalance(bill.creditMinor || bill.billMinor, currencyCode)}`;
 }
@@ -96,16 +98,17 @@ function Home({ reset }: { reset: () => void }) {
   const [sheetCards, setSheetCards] = useState<CreditCardAccount[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
+    const bill = isCreditCard(account) ? account.card : undefined;
     const source =
-      account.bill?.parentAccountId ??
-      deck.accounts.find((a) => !a.bill && a.id !== account.id)?.id;
+      bill?.parentAccountId ??
+      deck.accounts.find((a) => !isCreditCard(a) && a.id !== account.id)?.id;
     router.push({
       pathname: '/quick-add',
       params: {
         mode: 'TRANSFER',
         accountId: source ? String(source) : '',
         toId: String(account.id),
-        amountMinor: String(account.bill?.billMinor || account.bill?.owedMinor || ''),
+        amountMinor: String(bill?.billMinor || bill?.owedMinor || ''),
       },
     });
   };

@@ -24,7 +24,7 @@ function account(id: number, currencyCode: string, isFavorite = false): ManagedA
     currencyCode,
     openingBalanceMinor: 0,
     isFavorite: Number(isFavorite),
-    isInvestment: 0,
+    kind: 'LIQUID',
   };
 }
 const bdtAndUsd = [account(1, 'BDT', true), account(2, 'USD'), account(3, 'BDT')];

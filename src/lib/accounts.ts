@@ -1,4 +1,11 @@
-import type { CreditCardSettings } from './credit-cards';
+import {
+  accountKindColumns,
+  accountKindSql,
+  readAccountKind,
+  type AccountKind,
+  type AccountKindName,
+  type AccountKindRow,
+} from './account-kind.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
 
@@ -9,12 +16,10 @@ export type ManagedAccount = {
   openingBalanceMinor: number;
   isFavorite: number;
   archived?: number;
-  isInvestment?: number;
-  card?: CreditCardSettings;
-};
+} & AccountKind;
 
 export function isActiveLiquidAccount(account: ManagedAccount): boolean {
-  return !account.archived && !account.card && !account.isInvestment;
+  return !account.archived && account.kind === 'LIQUID';
 }
 
 export function reverseAmountSign(value: string): string {
@@ -35,31 +40,19 @@ export function parseOpeningBalance(value: string): number {
 
 export async function listManagedAccounts(): Promise<ManagedAccount[]> {
   const db = await database();
-  const [cards, accounts] = await Promise.all([
-    db.getAllAsync<CreditCardSettings>('SELECT * FROM credit_cards'),
-    db.getAllAsync<ManagedAccount>(
-      `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
-        ${isFavoriteSql('a')} AS isFavorite,
-        EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
-      FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
-    ),
-  ]);
-  return accounts.map((account) => ({
-    ...account,
-    card: cards.find((card) => card.accountId === account.id),
-  }));
+  const rows = await db.getAllAsync<Omit<ManagedAccount, keyof AccountKind> & AccountKindRow>(
+    `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
+      ${isFavoriteSql('a')} AS isFavorite, ${accountKindColumns('a')}
+    FROM accounts a ORDER BY a.archived ASC, isFavorite DESC, a.name COLLATE NOCASE, a.id`,
+  );
+  return rows.map(readAccountKind);
 }
 
 export type AccountInput = {
   name: string;
   currencyCode: string;
   openingBalance: string;
-  isCreditCard?: boolean;
-  isInvestment?: boolean;
-  parentAccountId?: number | null;
-  statementDay?: number | null;
-  dueDay?: number | null;
-};
+} & AccountKind;
 
 export async function createAccount(input: AccountInput): Promise<void> {
   return saveAccount(input);
@@ -70,26 +63,25 @@ export async function updateAccount(id: number, input: AccountInput): Promise<vo
 }
 
 async function saveAccount(input: AccountInput, id?: number): Promise<void> {
-  if (input.isCreditCard && input.isInvestment) throw new Error('Choose one Account kind.');
   const name = input.name.trim();
   const currencyCode = input.currencyCode.trim().toUpperCase();
   if (!name || name.length > 100) throw new Error('Enter an account name (up to 100 characters).');
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a three-letter currency code.');
   const openingBalanceMinor = parseOpeningBalance(input.openingBalance);
-  for (const day of [input.statementDay, input.dueDay])
+  const card = input.kind === 'CREDIT_CARD' ? input.card : null;
+  for (const day of [card?.statementDay, card?.dueDay])
     if (day != null && (!Number.isInteger(day) || day < 1 || day > 31))
       throw new Error('Statement and due days must be between 1 and 31.');
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     if (id !== undefined) {
-      const old = await tx.getFirstAsync<{ currencyCode: string; isCreditCard: number }>(
-        `SELECT a.currencyCode, EXISTS (SELECT 1 FROM credit_cards WHERE accountId = a.id) AS isCreditCard
-        FROM accounts a WHERE a.id = ?`,
+      const old = await tx.getFirstAsync<{ currencyCode: string; kind: AccountKindName }>(
+        `SELECT a.currencyCode, ${accountKindSql('a')} AS kind FROM accounts a WHERE a.id = ?`,
         [id],
       );
       if (!old) throw new Error('Account not found.');
       if (old.currencyCode !== currencyCode) throw new Error('Currency cannot be changed.');
-      if (input.isInvestment && old.isCreditCard)
+      if (input.kind === 'INVESTMENT' && old.kind === 'CREDIT_CARD')
         throw new Error('Change this Credit Card to a regular Account first.');
     }
     const existing = await tx.getFirstAsync(
@@ -97,18 +89,18 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
       [name, id ?? -1],
     );
     if (existing) throw new Error('An Account with this name already exists.');
-    if (input.isCreditCard || input.isInvestment) {
+    if (input.kind !== 'LIQUID') {
       const child = await tx.getFirstAsync('SELECT 1 FROM credit_cards WHERE parentAccountId = ?', [
         id ?? -1,
       ]);
       if (child)
         throw new Error('Change the cards that pay from this Account before converting it.');
-      if (input.isCreditCard && input.parentAccountId != null) {
+      if (card?.parentAccountId != null) {
         const parent = await tx.getFirstAsync<{ currencyCode: string }>(
           'SELECT currencyCode FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM credit_cards) AND id NOT IN (SELECT accountId FROM investments)',
-          [input.parentAccountId],
+          [card.parentAccountId],
         );
-        if (!parent || input.parentAccountId === id)
+        if (!parent || card.parentAccountId === id)
           throw new Error('Choose a different liquid Account.');
       }
     }
@@ -126,20 +118,15 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         accountId,
       ]);
     }
-    if (!input.isInvestment)
+    if (input.kind !== 'INVESTMENT')
       await tx.runAsync('DELETE FROM investments WHERE accountId = ?', [accountId]);
-    if (input.isCreditCard)
+    if (card)
       await tx.runAsync(
         'INSERT OR REPLACE INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
-        [
-          accountId,
-          input.parentAccountId ?? null,
-          input.statementDay ?? null,
-          input.dueDay ?? null,
-        ],
+        [accountId, card.parentAccountId, card.statementDay, card.dueDay],
       );
     else await tx.runAsync('DELETE FROM credit_cards WHERE accountId = ?', [accountId]);
-    if (input.isInvestment)
+    if (input.kind === 'INVESTMENT')
       await tx.runAsync('INSERT OR IGNORE INTO investments (accountId) VALUES (?)', [accountId]);
   });
   notifyDataChanged();
@@ -180,14 +167,13 @@ export async function archiveAccount(id: number): Promise<void> {
 export async function restoreAccount(id: number): Promise<void> {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
-    const account = await tx.getFirstAsync<{ id: number; isInvestment: number }>(
-      `SELECT a.id, EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment
-      FROM accounts a WHERE a.id = ?`,
+    const account = await tx.getFirstAsync<{ id: number; kind: AccountKindName }>(
+      `SELECT a.id, ${accountKindSql('a')} AS kind FROM accounts a WHERE a.id = ?`,
       [id],
     );
     if (!account) throw new Error('Account not found.');
     await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
-    if (!account.isInvestment) {
+    if (account.kind !== 'INVESTMENT') {
       const hasFavorite = await tx.getFirstAsync<{ value: string }>(
         "SELECT value FROM app_settings WHERE key = 'favoriteAccountId'",
         [],

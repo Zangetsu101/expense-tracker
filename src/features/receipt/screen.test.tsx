@@ -193,9 +193,9 @@ const transfer: EditableTransfer = {
   tags: [],
 };
 const accounts: Account[] = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0 },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0 },
-  { id: 3, name: 'Card', currencyCode: 'EUR', isFavorite: 0 },
+  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
+  { id: 3, name: 'Card', currencyCode: 'EUR', isFavorite: 0, kind: 'LIQUID' },
 ];
 
 const safeArea = {

@@ -1,17 +1,19 @@
+import type { AccountKind } from '@/lib/account-kind';
 import type { CardBill } from '@/lib/credit-cards';
+/** An Account on Home. The `card` of a Credit Card is its Bill. */
 export type DeckAccount = {
   id: number;
   name: string;
   currencyCode: string;
   isFavorite: number;
   balanceMinor: number;
-  bill?: CardBill;
   /** The local date of the newest Transaction in or out of the Account. */
   lastUsedDay: number | null;
-};
+} & AccountKind<CardBill>;
 /** An Account that is a Credit Card. */
-export type CreditCardAccount = DeckAccount & { bill: CardBill };
-export const isCreditCard = (account: DeckAccount): account is CreditCardAccount => !!account.bill;
+export type CreditCardAccount = Extract<DeckAccount, { kind: 'CREDIT_CARD' }>;
+export const isCreditCard = (account: DeckAccount): account is CreditCardAccount =>
+  account.kind === 'CREDIT_CARD';
 
 /** A card sets the Account scope of Home. A null scope is All accounts. */
 export type DeckCard =

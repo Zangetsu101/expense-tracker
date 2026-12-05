@@ -935,9 +935,14 @@ async function investmentFixture() {
     empty[table] = [];
   await restoreText(JSON.stringify(empty));
   const accounts = await import('./accounts.ts');
-  const input = { name: 'Fund', currencyCode: 'USD', openingBalance: '100' };
-  await accounts.createAccount({ ...input, isInvestment: true });
-  await accounts.createAccount({ name: 'Payout cash', currencyCode: 'BDT', openingBalance: '0' });
+  const input = { name: 'Fund', currencyCode: 'USD', openingBalance: '100', kind: 'LIQUID' };
+  await accounts.createAccount({ ...input, kind: 'INVESTMENT' });
+  await accounts.createAccount({
+    name: 'Payout cash',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'LIQUID',
+  });
   const managed = await accounts.listManagedAccounts();
   const fund = managed.find(({ name }) => name === input.name);
   const payout = managed.find(({ name }) => name === 'Payout cash');
@@ -1013,7 +1018,7 @@ test('new Investments clear Favorite and linked Transactions limit conversion', 
   const { accountBalances } = await import('./reports.ts');
   await accounts.updateAccount(fund.id, input);
   await accounts.setFavoriteAccount(fund.id);
-  await accounts.updateAccount(fund.id, { ...input, isInvestment: true });
+  await accounts.updateAccount(fund.id, { ...input, kind: 'INVESTMENT' });
   assert.equal(
     (await accounts.listManagedAccounts()).find(({ id }) => id === fund.id).isFavorite,
     0,
@@ -1023,7 +1028,10 @@ test('new Investments clear Favorite and linked Transactions limit conversion', 
   await assert.rejects(accounts.updateAccount(fund.id, input), /Valuations/);
   await assert.rejects(addDividend(2), /liquid destination/);
   await addDividend();
-  for (const kind of [{ isCreditCard: true }, { isInvestment: true }])
+  for (const kind of [
+    { kind: 'CREDIT_CARD', card: { parentAccountId: null, statementDay: null, dueDay: null } },
+    { kind: 'INVESTMENT' },
+  ])
     await assert.rejects(
       accounts.updateAccount(payout.id, {
         name: payout.name,
@@ -1067,7 +1075,12 @@ test('a v3 backup restores Valuations and Dividend links and rejects a card as t
 test('a v3 backup preserves archived Accounts and rejects an archived favorite Account', async () => {
   await restoreText(v2File());
   const accounts = await import('./accounts.ts');
-  await accounts.createAccount({ name: 'Old Bank', currencyCode: 'BDT', openingBalance: '0' });
+  await accounts.createAccount({
+    name: 'Old Bank',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'LIQUID',
+  });
   const oldBank = (await accounts.listManagedAccounts()).find((a) => a.name === 'Old Bank');
   await accounts.archiveAccount(oldBank.id);
 

@@ -1,3 +1,9 @@
+import {
+  accountKindColumns,
+  readAccountKind,
+  type AccountKind,
+  type AccountKindRow,
+} from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { openLedger } from './legs-schema.ts';
@@ -9,9 +15,7 @@ export type Account = {
   currencyCode: string;
   isFavorite: number;
   archived?: number;
-  isInvestment?: number;
-  isCreditCard?: number;
-};
+} & AccountKind;
 
 /** SQL for the id of the favorite Account, or null. */
 export const favoriteAccountIdSql =
@@ -58,16 +62,18 @@ export function resetDatabase() {
   connection = undefined;
 }
 
-export async function listAccounts(options?: { includeArchived?: boolean }) {
+export async function listAccounts(options?: { includeArchived?: boolean }): Promise<Account[]> {
   const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
-  return (await database()).getAllAsync<Account>(
+  const rows = await (
+    await database()
+  ).getAllAsync<Omit<Account, keyof AccountKind> & AccountKindRow>(
     `SELECT a.id, a.name, a.currencyCode, a.archived, ${isFavoriteSql('a')} AS isFavorite,
-      EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment,
-      EXISTS (SELECT 1 FROM credit_cards WHERE accountId = a.id) AS isCreditCard
+      ${accountKindColumns('a')}
     FROM accounts a
     ${where}
     ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,
   );
+  return rows.map(readAccountKind);
 }
 export async function setFavoriteAccount(accountId: number) {
   const db = await database();

@@ -8,7 +8,13 @@ import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls'
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import { isActiveLiquidAccount, reverseAmountSign, type ManagedAccount } from '@/lib/accounts';
+import type { CreditCardSettings } from '@/lib/account-kind';
+import {
+  isActiveLiquidAccount,
+  reverseAmountSign,
+  type AccountInput,
+  type ManagedAccount,
+} from '@/lib/accounts';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
@@ -238,17 +244,7 @@ const styles = StyleSheet.create({
   },
 });
 
-export type AccountForm = {
-  id?: number;
-  name: string;
-  currencyCode: string;
-  openingBalance: string;
-  isCreditCard?: boolean;
-  isInvestment?: boolean;
-  parentAccountId?: number | null;
-  statementDay?: number | null;
-  dueDay?: number | null;
-};
+export type AccountForm = { id?: number } & AccountInput;
 
 export function HeaderAddButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
   return (
@@ -331,8 +327,8 @@ export function AccountsHero({
   if (active.length === 0) return null;
 
   const liquidAccounts = active.filter(isActiveLiquidAccount);
-  const cardAccounts = active.filter((account) => !!account.card);
-  const investmentAccounts = active.filter((account) => !!account.isInvestment);
+  const cardAccounts = active.filter((account) => account.kind === 'CREDIT_CARD');
+  const investmentAccounts = active.filter((account) => account.kind === 'INVESTMENT');
 
   const liquidRows = currencyTotals(
     liquidAccounts,
@@ -595,7 +591,9 @@ export function CreditCardsSection({
   disabled: boolean;
   onSelect: (account: ManagedAccount) => void;
 }) {
-  const cards = overview.accounts.filter((account) => !account.archived && !!account.card);
+  const cards = overview.accounts.filter(
+    (account) => !account.archived && account.kind === 'CREDIT_CARD',
+  );
   if (cards.length === 0) return null;
   const mainCurrency = mainCurrencyOf(cards);
   const billRows = currencyTotals(
@@ -706,7 +704,9 @@ function InvestmentRow({
 }
 
 export function InvestmentGroup({ overview }: { overview: AccountsOverview }) {
-  const active = overview.accounts.filter((account) => !account.archived && !!account.isInvestment);
+  const active = overview.accounts.filter(
+    (account) => !account.archived && account.kind === 'INVESTMENT',
+  );
   if (!active.length) return null;
   return (
     <SectionFrame title="Investments" meta={countLabel(active.length, 'account', 'accounts')}>
@@ -762,8 +762,8 @@ export function ArchivedAccountsSection({
   if (archived.length === 0) return null;
   const label = `Archived (${archived.length})`;
   const kindLabel = (account: ManagedAccount) => {
-    if (account.card) return 'Credit card';
-    if (account.isInvestment) return 'Investment';
+    if (account.kind === 'CREDIT_CARD') return 'Credit card';
+    if (account.kind === 'INVESTMENT') return 'Investment';
     return 'Account';
   };
   return (
@@ -985,9 +985,10 @@ export function AccountActionsSheet({
   onClose: () => void;
 }) {
   const billMinor = bill?.billMinor ?? 0;
-  const summary = account.card
-    ? cardSubtitle(bill, balance, account.currencyCode)
-    : `${account.currencyCode} · ${formatBalance(balance, account.currencyCode)}`;
+  const summary =
+    account.kind === 'CREDIT_CARD'
+      ? cardSubtitle(bill, balance, account.currencyCode)
+      : `${account.currencyCode} · ${formatBalance(balance, account.currencyCode)}`;
 
   return (
     <BottomSheetFrame pending={pending} onClose={onClose}>
@@ -1012,7 +1013,7 @@ export function AccountActionsSheet({
           disabled={pending}
           onPress={onViewTransactions}
         />
-        {!!account.card && billMinor > 0 && onSettleBill && (
+        {account.kind === 'CREDIT_CARD' && billMinor > 0 && onSettleBill && (
           <SheetActionRow
             label={`Settle bill (${formatBalance(billMinor, account.currencyCode)})`}
             trailing="›"
@@ -1021,7 +1022,7 @@ export function AccountActionsSheet({
             onPress={onSettleBill}
           />
         )}
-        {!account.isFavorite && !account.isInvestment && (
+        {!account.isFavorite && account.kind !== 'INVESTMENT' && (
           <SheetActionRow
             label="Set as Quick add favorite"
             trailing="☆"
@@ -1061,7 +1062,7 @@ export function ArchiveConfirmSheet({
   const warnings: string[] = [];
   if (balance !== 0) {
     warnings.push(
-      account.card && balance < 0
+      account.kind === 'CREDIT_CARD' && balance < 0
         ? `Open balance owed (${formatBalance(-balance, account.currencyCode)}).`
         : `Non-zero balance (${formatBalance(balance, account.currencyCode)}).`,
     );
@@ -1158,7 +1159,9 @@ export function ArchivedAccountSheet({
           onPress={onRestore}
         />
         <SheetActionRow
-          label={account.isInvestment ? 'View investment history' : 'View past transactions'}
+          label={
+            account.kind === 'INVESTMENT' ? 'View investment history' : 'View past transactions'
+          }
           trailing="›"
           disabled={pending}
           onPress={onViewHistory}
@@ -1189,18 +1192,19 @@ export function AddAccountSheet({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  type AccountKind = 'CARD' | 'INVESTMENT' | 'ACCOUNT';
-  let kind: AccountKind = 'ACCOUNT';
-  if (form.isCreditCard) kind = 'CARD';
-  else if (form.isInvestment) kind = 'INVESTMENT';
+  const { kind } = form;
+  const card = form.kind === 'CREDIT_CARD' ? form.card : null;
+  const changeCard = (settings: Partial<CreditCardSettings>) => {
+    if (card) onChange({ ...form, kind: 'CREDIT_CARD', card: { ...card, ...settings } });
+  };
   const copy = {
-    ACCOUNT: {
+    LIQUID: {
       namePlaceholder: 'Account name',
       openingLabel: 'Opening balance',
       createLabel: 'Create account',
       helperText: 'Currency is fixed after creation. Opening balance may be negative.',
     },
-    CARD: {
+    CREDIT_CARD: {
       namePlaceholder: 'Account name',
       openingLabel: form.id ? 'Opening amount owed' : 'Owed now',
       createLabel: 'Create account',
@@ -1241,23 +1245,31 @@ export function AddAccountSheet({
           <JoinedChoice
             value={kind}
             options={[
-              { value: 'ACCOUNT', label: 'Account' },
-              { value: 'CARD', label: 'Credit card' },
+              { value: 'LIQUID', label: 'Account' },
+              { value: 'CREDIT_CARD', label: 'Credit card' },
               { value: 'INVESTMENT', label: 'Investment' },
             ]}
             disabled={pending}
             onChange={(value) => {
               if (value === kind) return;
-              onChange({
-                ...form,
-                isCreditCard: value === 'CARD',
-                isInvestment: value === 'INVESTMENT',
-                parentAccountId: null,
+              const base = {
+                id: form.id,
+                name: form.name,
+                currencyCode: form.currencyCode,
                 openingBalance:
-                  form.id && (value === 'CARD') !== !!form.isCreditCard
+                  form.id && (value === 'CREDIT_CARD') !== (kind === 'CREDIT_CARD')
                     ? reverseAmountSign(form.openingBalance)
                     : form.openingBalance,
-              });
+              };
+              onChange(
+                value === 'CREDIT_CARD'
+                  ? {
+                      ...base,
+                      kind: value,
+                      card: { parentAccountId: null, statementDay: null, dueDay: null },
+                    }
+                  : { ...base, kind: value },
+              );
             }}
           />
           <FormInput
@@ -1279,7 +1291,7 @@ export function AddAccountSheet({
             maxLength={3}
             editable={!pending && !form.id}
           />
-          {form.isInvestment && <Text style={{ color: colors.muted }}>{openingLabel}</Text>}
+          {kind === 'INVESTMENT' && <Text style={{ color: colors.muted }}>{openingLabel}</Text>}
           <FormInput
             accessibilityLabel={openingLabel}
             placeholder={openingLabel}
@@ -1289,14 +1301,14 @@ export function AddAccountSheet({
             keyboardType="numbers-and-punctuation"
             editable={!pending}
           />
-          {form.isCreditCard && (
+          {card && (
             <>
               {payers.length > 0 && (
                 <>
                   <Text style={{ color: colors.muted }}>Pays from · optional</Text>
                   <AccountChoices>
                     {payers.map((account) => {
-                      const selected = account.id === form.parentAccountId;
+                      const selected = account.id === card.parentAccountId;
                       return (
                         <AccountChoices.Chip
                           key={account.id}
@@ -1305,7 +1317,7 @@ export function AddAccountSheet({
                           disabled={pending}
                           style={{ backgroundColor: colors.raised }}
                           onPress={() =>
-                            onChange({ ...form, parentAccountId: selected ? null : account.id })
+                            changeCard({ parentAccountId: selected ? null : account.id })
                           }
                         />
                       );
@@ -1316,22 +1328,18 @@ export function AddAccountSheet({
               <FormInput
                 accessibilityLabel="Statement day"
                 placeholder="Statement day · optional (1–31)"
-                value={String(form.statementDay ?? '')}
+                value={String(card.statementDay ?? '')}
                 keyboardType="number-pad"
                 editable={!pending}
-                onChangeText={(value) =>
-                  onChange({ ...form, statementDay: value ? Number(value) : null })
-                }
+                onChangeText={(value) => changeCard({ statementDay: value ? Number(value) : null })}
               />
               <FormInput
                 accessibilityLabel="Due day"
                 placeholder="Due day · optional (1–31)"
-                value={String(form.dueDay ?? '')}
+                value={String(card.dueDay ?? '')}
                 keyboardType="number-pad"
                 editable={!pending}
-                onChangeText={(value) =>
-                  onChange({ ...form, dueDay: value ? Number(value) : null })
-                }
+                onChangeText={(value) => changeCard({ dueDay: value ? Number(value) : null })}
               />
             </>
           )}
@@ -1344,7 +1352,7 @@ export function AddAccountSheet({
           <FormButton label={submitLabel} loading={pending} onPress={onSave} />
           {onArchive && (
             <FormButton
-              label={form.isInvestment ? 'Archive investment' : 'Archive account'}
+              label={kind === 'INVESTMENT' ? 'Archive investment' : 'Archive account'}
               variant="danger"
               disabled={pending}
               onPress={onArchive}

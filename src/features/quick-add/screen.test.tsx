@@ -4,7 +4,7 @@ import { AccessibilityInfo, Alert, BackHandler, Keyboard } from 'react-native';
 import { router } from 'expo-router';
 import { accountsQuery } from '@/lib/account-queries';
 import { createQueryClient } from '@/lib/query-client';
-import { epochDay, listAccounts } from '@/lib/database';
+import { epochDay, listAccounts, type Account } from '@/lib/database';
 import { creditCardBills } from '@/lib/credit-cards';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { loadFirstTransferRate } from '@/lib/transfer-rate-store';
@@ -89,9 +89,9 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-const accounts = [
-  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1 },
-  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0 },
+const accounts: Account[] = [
+  { id: 1, name: 'Cash', currencyCode: 'USD', isFavorite: 1, kind: 'LIQUID' },
+  { id: 2, name: 'Bank', currencyCode: 'USD', isFavorite: 0, kind: 'LIQUID' },
 ];
 const food: ManagedCategory = {
   id: 3,
@@ -368,7 +368,7 @@ test('a card never selects an Investment Account', async () => {
     .mocked(listAccounts)
     .mockResolvedValue([
       ...accounts,
-      { id: 9, name: 'Stocks', currencyCode: 'USD', isFavorite: 0, isInvestment: 1 },
+      { id: 9, name: 'Stocks', currencyCode: 'USD', isFavorite: 0, kind: 'INVESTMENT' },
     ]);
   const stocksLunch = { ...lunch, accountId: 9 };
   jest
@@ -930,7 +930,7 @@ test('a cross-Currency dividend uses one amount and saves Income in the liquid A
     .mocked(listAccounts)
     .mockResolvedValue([
       ...accounts,
-      { id: 3, name: 'Fund', currencyCode: 'EUR', isFavorite: 0, isInvestment: 1 },
+      { id: 3, name: 'Fund', currencyCode: 'EUR', isFavorite: 0, kind: 'INVESTMENT' },
     ]);
   const lastCategory = Promise.withResolvers<{ categoryId: number }>();
   jest.mocked(lastDividendCategory).mockReturnValue(lastCategory.promise);

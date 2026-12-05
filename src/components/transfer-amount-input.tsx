@@ -58,8 +58,8 @@ export function TransferAmountInput({
   onChange,
   children,
 }: {
-  source?: Account;
-  destination?: Account;
+  source?: Pick<Account, 'id' | 'name' | 'currencyCode'>;
+  destination?: Pick<Account, 'id' | 'name' | 'currencyCode'>;
   initialPaid?: number;
   initialReceived?: number;
   editingTransfer?: boolean;

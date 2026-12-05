@@ -1,4 +1,5 @@
 import { creditCardBills } from '@/lib/credit-cards';
+import { accountKindSql, type AccountKind, type AccountKindName } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
@@ -190,8 +191,9 @@ export async function homeDeckData(today: number): Promise<{
 }> {
   const db = await database();
   const [accounts, allCurrencies, displayRate, setting] = await Promise.all([
-    db.getAllAsync<DeckAccount>(
+    db.getAllAsync<Omit<DeckAccount, keyof AccountKind> & { kind: AccountKindName }>(
       `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
+      ${accountKindSql('a')} AS kind,
       a.openingBalanceMinor
         + COALESCE(SUM(CASE WHEN t.date <= ? THEN l.amountMinor END), 0) AS balanceMinor,
       MAX(CASE WHEN t.date <= ? THEN t.date END) AS lastUsedDay
@@ -212,10 +214,12 @@ export async function homeDeckData(today: number): Promise<{
   ]);
   const bills = await creditCardBills(today);
   return {
-    accounts: accounts.map((account) => ({
-      ...account,
-      bill: bills.find((bill) => bill.accountId === account.id),
-    })),
+    accounts: accounts.map(({ kind, ...account }): DeckAccount => {
+      if (kind !== 'CREDIT_CARD') return { ...account, kind };
+      const bill = bills.find(({ accountId }) => accountId === account.id);
+      if (!bill) throw new Error('Credit Card Bill unavailable.');
+      return { ...account, kind, card: bill };
+    }),
     allCurrencies: allCurrencies.map((row) => row.currencyCode),
     displayRate,
     period: parsePeriodSetting(setting?.value),
