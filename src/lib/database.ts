@@ -1,4 +1,4 @@
-import type { ActiveAccount } from './account-archive.ts';
+import { type ActiveAccount, type ArchiveRow } from './account-archive.ts';
 import { queryAccounts, type AccountKind } from './account-kind.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
@@ -63,7 +63,7 @@ export function resetDatabase() {
 }
 
 async function readAccounts(where: string) {
-  return queryAccounts<Omit<Account, 'kind' | 'archived'> & { archived: number }>(
+  return queryAccounts<ArchiveRow<Omit<Account, 'kind'>>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.archived,
       ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')}
@@ -82,9 +82,9 @@ export async function listAccounts(options?: { includeArchived: true }): Promise
       ...account,
       archived: account.archived === 1,
     }));
-  return (await readAccounts('WHERE a.archived = 0')).map((account) => ({
+  return (await readAccounts('WHERE a.archived = 0')).map((account): ActiveAccount => ({
     ...account,
-    archived: false as const,
+    archived: false,
   }));
 }
 export async function setFavoriteAccount(accountId: number) {

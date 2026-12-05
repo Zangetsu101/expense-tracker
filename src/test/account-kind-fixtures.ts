@@ -3,10 +3,11 @@
 // that the two copies pick the same Accounts.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { queryAccounts, type AccountKind } from '../lib/account-kind.ts';
+import type { ArchivableAccount } from '../lib/account-archive.ts';
+import { queryAccounts } from '../lib/account-kind.ts';
 import { legsSchema } from '../lib/legs-schema.ts';
 
-export type FixtureAccount = { id: number; name: string; archived: boolean } & AccountKind;
+export type FixtureAccount = { id: number; name: string } & ArchivableAccount;
 
 /**
  * Makes a database with one Account for each kind and archive state, and a Credit Card that
@@ -35,7 +36,7 @@ export async function assertGuardMatchesSql(
 ): Promise<number[]> {
   const db = accountFixtureDb();
   const accounts = await queryAccounts<{ id: number; name: string; archived: number }>(
-    { getAllAsync: async (sql) => db.prepare(sql).all() as never },
+    { getAllAsync: async <Row>(sql: string) => db.prepare(sql).all() as Row[] },
     (kindColumns) => `SELECT a.id, a.name, a.archived, ${kindColumns('a')}
       FROM accounts a ORDER BY a.id`,
   );
@@ -43,11 +44,10 @@ export async function assertGuardMatchesSql(
     .map((account) => ({ ...account, archived: account.archived === 1 }))
     .filter(guard)
     .map(({ id }) => id);
-  const fromSql = (
-    db.prepare(`SELECT a.id FROM accounts a WHERE ${fragment('a')} ORDER BY a.id`).all() as {
-      id: number;
-    }[]
-  ).map(({ id }) => id);
+  const fromSql = db
+    .prepare(`SELECT a.id FROM accounts a WHERE ${fragment('a')} ORDER BY a.id`)
+    .all()
+    .map(({ id }) => Number(id));
   assert.deepEqual(fromGuard, fromSql);
   return fromSql;
 }

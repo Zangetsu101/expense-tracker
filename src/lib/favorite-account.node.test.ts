@@ -23,6 +23,8 @@ test('saveFavorite writes only an Account that can be the Favorite', async () =>
       .get()?.id;
   assert.equal(await saveFavorite(tx, 3), true);
   assert.equal(favorite(), 3);
-  for (const id of [2, 5, 99]) assert.equal(await saveFavorite(tx, id), false);
+  assert.equal(await saveFavorite(tx, 2), false, 'an archived Account');
+  assert.equal(await saveFavorite(tx, 5), false, 'an Investment');
+  assert.equal(await saveFavorite(tx, 99), false, 'a missing Account');
   assert.equal(favorite(), 3);
 });

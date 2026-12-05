@@ -478,8 +478,8 @@ test('the default source of a new card is only an active Liquid Account', async 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.press(screen.getByRole('radio', { name: 'Credit card' }));
   expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeOnTheScreen();
-  for (const name of ['Bank, USD', 'Visa, USD'])
-    expect(screen.queryByRole('button', { name })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Bank, USD' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Visa, USD' })).not.toBeOnTheScreen();
 });
 
 test('Cash & banks lists only active Liquid Accounts', async () => {

@@ -8,10 +8,15 @@ import {
   type AccountKindName,
   type LiquidAccount,
 } from './account-kind.ts';
-import { isActiveAccount, type ActiveAccount } from './account-archive.ts';
+import {
+  isActiveAccount,
+  type ActiveAccount,
+  type ArchivableAccount,
+  type ArchiveRow,
+} from './account-archive.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
-import { favoriteCandidateSql } from './favorite-account.ts';
+import { favoriteCandidateSql, saveFavoriteIfNone } from './favorite-account.ts';
 
 export type ManagedAccount = {
   id: number;
@@ -24,12 +29,10 @@ export type ManagedAccount = {
 } & AccountKind;
 
 /** A Liquid Account that can pay a Credit Card by default. It must be active. */
-export type CardPayer<A extends AccountKind & { archived: boolean }> = ActiveAccount<A> &
-  LiquidAccount;
+export type CardPayer<A extends ArchivableAccount> = ActiveAccount<A> & LiquidAccount;
 
-export const isCardPayer = <A extends AccountKind & { archived: boolean }>(
-  account: A,
-): account is CardPayer<A> => isActiveAccount(account) && isLiquidAccount(account);
+export const isCardPayer = <A extends ArchivableAccount>(account: A): account is CardPayer<A> =>
+  isActiveAccount(account) && isLiquidAccount(account);
 
 /** SQL that is true when the Account with the alias `account` can pay a Credit Card. */
 export const cardPayerSql = (account: string) =>
@@ -56,9 +59,7 @@ const isDeletableSql = (alias: string) =>
     AND NOT EXISTS (SELECT 1 FROM investment_dividends WHERE investmentAccountId = ${alias}.id))`;
 
 export async function listManagedAccounts(): Promise<ManagedAccount[]> {
-  const accounts = await queryAccounts<
-    Omit<ManagedAccount, 'kind' | 'archived'> & { archived: number }
-  >(
+  const accounts = await queryAccounts<ArchiveRow<Omit<ManagedAccount, 'kind'>>>(
     await database(),
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
       ${isFavoriteSql('a')} AS isFavorite, ${kindColumns('a')},
@@ -225,14 +226,7 @@ export async function restoreAccount(id: number): Promise<void> {
   await db.withExclusiveTransactionAsync(async (tx) => {
     const restored = await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
     if (restored.changes !== 1) throw new Error('Account not found.');
-    // The restored Account becomes the Favorite when no Account is the Favorite.
-    await tx.runAsync(
-      `INSERT INTO app_settings (key, value)
-      SELECT 'favoriteAccountId', json(a.id) FROM accounts a
-      WHERE a.id = ? AND ${favoriteCandidateSql('a')}
-        AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'favoriteAccountId')`,
-      [id],
-    );
+    await saveFavoriteIfNone(tx, id);
   });
   notifyDataChanged();
 }

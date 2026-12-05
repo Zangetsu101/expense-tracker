@@ -47,7 +47,7 @@ function cachedOverview(options?: {
   hasValuations?: boolean;
   dividends?: { currencyCode: string; amountMinor: number }[];
   withLiquid?: boolean;
-  /** Archives the liquid Account that `withLiquid` adds. */
+  /** Archives the Liquid Account that `withLiquid` adds. */
   liquidArchived?: boolean;
   isDeletable?: number;
 }) {
@@ -142,7 +142,7 @@ test('Investment detail shows disabled actions until the reads finish', async ()
   expect(screen.queryByRole('progressbar', { name: 'Loading investment' })).toBeNull();
 });
 
-test('an archived liquid Account does not count while the Investment loads or after', async () => {
+test('an archived Liquid Account does not count while the Investment loads or after', async () => {
   const { client } = cachedOverview({ withLiquid: true, liquidArchived: true });
   const history = Promise.withResolvers<Awaited<ReturnType<typeof investmentHistory>>>();
   jest.mocked(investmentHistory).mockReturnValueOnce(history.promise);

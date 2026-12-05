@@ -19,5 +19,5 @@ test('activeCurrencySummary leaves out the Currencies of archived Accounts', () 
     { currencyCode: 'USD', isFavorite: 0, archived: true },
   ]);
   assert.deepEqual(summary.currencies, ['BDT']);
-  assert.equal(summary.active.length, 1);
+  assert.deepEqual(summary.active, [{ currencyCode: 'BDT', isFavorite: 1, archived: false }]);
 });
