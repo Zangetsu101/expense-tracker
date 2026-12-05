@@ -12,8 +12,8 @@ export type NetWorthAccount = {
   currencyCode: string;
   openingBalanceMinor: number;
   investment?: InvestmentBalance;
-  /** 1 for an archived Account. Its history stays in net worth. */
-  archived?: number;
+  /** True for an archived Account. Its history stays in net worth. */
+  archived: boolean;
 } & AccountKind;
 /** The change of one Account in one calendar month. */
 export type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
@@ -225,7 +225,7 @@ export function worthGroups(result: NetWorth): WorthGroup[] {
     .filter((row) => !row.archived || row.balanceMinor !== 0)
     .sort(
       (a, b) =>
-        (a.archived ?? 0) - (b.archived ?? 0) ||
+        Number(a.archived) - Number(b.archived) ||
         zeroLast(a) - zeroLast(b) ||
         rules.currencyOrder(a) - rules.currencyOrder(b) ||
         rules.size(b) - rules.size(a) ||

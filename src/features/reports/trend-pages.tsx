@@ -724,8 +724,8 @@ function AccountLink({ account, display }: { account: BalanceRow; display: Displ
       <AccountRow
         account={account}
         figures={figures}
-        muted={!!account.archived || account.balanceMinor === 0}
-        badge={!!account.archived && <ArchivedChip />}
+        muted={account.archived || account.balanceMinor === 0}
+        badge={account.archived && <ArchivedChip />}
       />
       <Text style={{ color: c.muted }}>›</Text>
     </Pressable>

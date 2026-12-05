@@ -364,8 +364,17 @@ function mockBreakdown({ cardMinor = -300, growthMinor = 1000 } = {}) {
     name: string,
     currencyCode: string,
     openingBalanceMinor: number,
-    extra: Pick<NetWorthAccount, 'investment' | 'archived'> & AccountKind = { kind: 'LIQUID' },
-  ): NetWorthAccount => ({ id, name, currencyCode, openingBalanceMinor, ...extra });
+    extra: Partial<Pick<NetWorthAccount, 'investment' | 'archived'>> & AccountKind = {
+      kind: 'LIQUID',
+    },
+  ): NetWorthAccount => ({
+    id,
+    name,
+    currencyCode,
+    openingBalanceMinor,
+    archived: false,
+    ...extra,
+  });
   jest.mocked(netWorthData).mockImplementation(async (accountId, today) => ({
     accounts: [
       account(7, 'Cash', 'USD', 1500),
@@ -382,8 +391,8 @@ function mockBreakdown({ cardMinor = -300, growthMinor = 1000 } = {}) {
           dividends: [],
         },
       }),
-      account(11, 'Old empty', 'USD', 0, { kind: 'LIQUID', archived: 1 }),
-      account(12, 'Old savings', 'USD', 200, { kind: 'LIQUID', archived: 1 }),
+      account(11, 'Old empty', 'USD', 0, { kind: 'LIQUID', archived: true }),
+      account(12, 'Old savings', 'USD', 200, { kind: 'LIQUID', archived: true }),
     ].filter((a) => accountId === null || a.id === accountId),
     changes: [],
     lending: [],

@@ -1,3 +1,4 @@
+import type { ArchiveRow } from '@/lib/account-archive';
 import { isInvestmentAccount, queryAccounts } from '@/lib/account-kind';
 import { mainCurrencyOf } from '@/lib/currency';
 import { database, isFavoriteSql } from '@/lib/database';
@@ -43,7 +44,7 @@ export async function netWorthData(
 ): Promise<NetWorthInput> {
   const db = await database();
   const accountsRead = queryAccounts<
-    Omit<NetWorthAccount, 'kind' | 'investment'> & { isFavorite: number }
+    ArchiveRow<Omit<NetWorthAccount, 'kind' | 'investment'>> & { isFavorite: number }
   >(
     db,
     (kindColumns) => `SELECT a.id, a.name, a.currencyCode, a.openingBalanceMinor, a.archived,
@@ -79,6 +80,7 @@ export async function netWorthData(
   return {
     accounts: accounts.map(({ isFavorite: _, ...account }) => ({
       ...account,
+      archived: account.archived === 1,
       investment: investments.find(({ id }) => id === account.id),
     })),
     changes,

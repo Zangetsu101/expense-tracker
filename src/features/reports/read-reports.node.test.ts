@@ -138,8 +138,8 @@ test('netWorthData keeps an archived Account and marks it', async () => {
     assert.deepEqual(
       accounts.map((a) => [a.name, a.archived]),
       [
-        ['Cash', 0],
-        ['Wise', 1],
+        ['Cash', false],
+        ['Wise', true],
       ],
     );
   } finally {
