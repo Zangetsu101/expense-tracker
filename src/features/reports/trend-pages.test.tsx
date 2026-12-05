@@ -391,7 +391,7 @@ function mockBreakdown({ cardMinor = -300, growthMinor = 1000 } = {}) {
   }));
 }
 
-test('Net worth shows closed groups under one bar, and an open group lists its Accounts', async () => {
+test('Net worth shows closed groups under one bar, and an open group lists its Accounts with the largest first and an archived Account last', async () => {
   const user = userEvent.setup();
   mockBreakdown();
   await renderWithQueries(<NetWorthScreen />);
@@ -411,12 +411,11 @@ test('Net worth shows closed groups under one bar, and an open group lists its A
 
   await user.press(liquid);
   expect(liquid).toBeExpanded();
-  // The largest first, and the archived Account last. An empty archived Account does not show.
-  expect(screen.getAllByRole('link').map((row) => row.props.accessibilityLabel)).toEqual([
-    'Cash, $15.00',
-    'Wise, $1.20, ৳120.00',
-    'Old savings, $2.00, archived',
-  ]);
+  const rows = screen.getAllByRole('link');
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveAccessibleName('Cash, $15.00');
+  expect(rows[1]).toHaveAccessibleName('Wise, $1.20, ৳120.00');
+  expect(rows[2]).toHaveAccessibleName('Old savings, $2.00, archived');
   expect(screen.getByText('৳120.00')).toBeOnTheScreen();
   expect(screen.getByText('Archived')).toBeOnTheScreen();
   expect(screen.queryByText('Old empty')).not.toBeOnTheScreen();
@@ -438,7 +437,9 @@ test('an open Investments group shows the invested amount and the return', async
   await renderWithQueries(<NetWorthScreen />);
 
   await user.press(await screen.findByRole('button', { name: /^Investments/ }));
-  expect(screen.getByRole('link', { name: 'Fund, $50.00, invested $40.00, +$10.00 return' }));
+  expect(
+    screen.getByRole('link', { name: 'Fund, $50.00, invested $40.00, +$10.00 return' }),
+  ).toBeOnTheScreen();
   expect(screen.getByText('Invested $40.00')).toBeOnTheScreen();
   expect(screen.getByText('+$10.00 return')).toBeOnTheScreen();
 });
@@ -493,7 +494,7 @@ function mockNetWorthWith(
   }));
 }
 
-test('Net worth with two Currencies links to the Display Rate sheet, and a saved rate gives one total', async () => {
+test('Net worth with two Currencies gives each group a total for each Currency, links to the Display Rate sheet, and a saved rate gives one total', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   mockNetWorthWith(['BDT']);
   jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
@@ -501,11 +502,11 @@ test('Net worth with two Currencies links to the Display Rate sheet, and a saved
     notifyDataChanged();
   });
   await renderWithQueries(<NetWorthScreen />);
-  // Without a Display Rate, a group has a total for each Currency and no part of net worth.
   expect(
     await screen.findByRole('button', { name: 'Liquid, $10.00, ৳10.00, 2 Accounts' }),
   ).toBeOnTheScreen();
   expect(screen.queryByText('Composition')).not.toBeOnTheScreen();
+  expect(screen.getByText('$10.00 · ৳10.00')).toBeOnTheScreen();
   await user.press(
     await screen.findByRole('button', { name: 'Set a Display Rate to combine BDT ›' }),
   );

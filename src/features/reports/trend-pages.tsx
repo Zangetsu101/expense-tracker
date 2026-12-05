@@ -18,9 +18,10 @@ import { LineChart } from './charts.tsx';
 import { parseKind, transactionsHref, trendHref, type TrendParams } from '@/lib/report-links';
 import {
   breakdownOrder,
+  combinedCurrency,
   compositionBar,
   netWorth,
-  worthBreakdown,
+  worthGroups,
   type BalanceRow,
   type Composition,
   type NetWorth,
@@ -557,20 +558,20 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
 }
 
 const liquidLineColor = '#8cc8ef';
-const groupLooks: Record<WorthKind, { label: string; color: string }> = {
+const groupDisplay: Record<WorthKind, { label: string; color: string }> = {
   liquid: { label: 'Liquid', color: liquidLineColor },
   card: { label: 'Credit cards', color: c.warning },
   investment: { label: 'Investments', color: c.accent },
 };
+const minCardPartWidth = 5;
 const hairline = { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line };
 
-function formatCompositionAmount(minor: number, currency: string) {
+function formatGroupTotal(minor: number, currency: string) {
   const rounded = Math.round(minor);
   const amount = formatBalance(rounded, currency);
   return rounded === minor ? amount : `≈ ${amount}`;
 }
 
-/** "28% of net worth". A part smaller than 1% shows one decimal place. */
 function shareText(share: number) {
   const percent = Math.abs(share * 100);
   const digits = percent < 1 ? percent.toFixed(1) : String(Math.round(percent));
@@ -587,7 +588,13 @@ function CompositionBar({ parts }: { parts: Composition }) {
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={{ height: 8, flexDirection: 'row', borderRadius: 4, overflow: 'hidden' }}
+        style={{
+          height: 8,
+          flexDirection: 'row',
+          borderRadius: 4,
+          overflow: 'hidden',
+          backgroundColor: c.raised,
+        }}
       >
         {breakdownOrder.map(
           (kind) =>
@@ -596,9 +603,8 @@ function CompositionBar({ parts }: { parts: Composition }) {
                 key={kind}
                 style={{
                   flex: parts[kind],
-                  // A small card bill stays visible.
-                  minWidth: kind === 'card' ? 5 : 0,
-                  backgroundColor: groupLooks[kind].color,
+                  minWidth: kind === 'card' ? minCardPartWidth : 0,
+                  backgroundColor: groupDisplay[kind].color,
                 }}
               />
             ),
@@ -619,52 +625,59 @@ function returnText(investment: InvestmentBalance, rate: DisplayRate | null) {
   return { text: `${amounts} return`, color };
 }
 
+/** The Currency of the one combined total, if there is one, and the Display Rate. */
+type Display = { combinedIn: string | null; rate: DisplayRate | null };
+
 /**
- * One Account: its name on the left, and its balance on the right. In one total, a balance in
- * another Currency shows in the main Currency, with its own amount under it.
+ * The amounts that a row of an Account shows. When the screen shows one combined total, a
+ * balance in another Currency is `converted` to that total's Currency.
  */
+function accountFigures(account: BalanceRow, { combinedIn, rate }: Display) {
+  const currency = account.currencyCode;
+  return {
+    native: formatBalance(account.balanceMinor, currency),
+    converted:
+      combinedIn !== null && account.mainMinor !== null && currency !== combinedIn
+        ? formatBalance(account.mainMinor, combinedIn)
+        : null,
+    invested: account.investment
+      ? `Invested ${formatBalance(account.investment.investedMinor, currency)}`
+      : null,
+    returns: account.investment ? returnText(account.investment, rate) : null,
+  };
+}
+
+function ArchivedChip() {
+  return (
+    <View style={{ borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 6 }}>
+      <Text style={{ color: c.muted, fontSize: 11 }}>Archived</Text>
+    </View>
+  );
+}
+
+const rowStyle = { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm } as const;
+
 function AccountRow({
   account,
-  mainCurrency,
-  rate,
-  onPress,
+  figures: { native, converted, invested, returns },
+  muted,
+  badge,
 }: {
   account: BalanceRow;
-  mainCurrency: string | null;
-  rate: DisplayRate | null;
-  onPress?: () => void;
+  figures: ReturnType<typeof accountFigures>;
+  muted: boolean;
+  badge?: ReactNode;
 }) {
-  const currency = account.currencyCode;
-  const native = formatBalance(account.balanceMinor, currency);
-  const converted =
-    mainCurrency !== null && account.mainMinor !== null && currency !== mainCurrency
-      ? formatBalance(account.mainMinor, mainCurrency)
-      : null;
-  const invested = account.investment
-    ? `Invested ${formatBalance(account.investment.investedMinor, currency)}`
-    : null;
-  const returns = account.investment ? returnText(account.investment, rate) : null;
-  const muted = !!account.archived || account.balanceMinor === 0;
   let valueColor: string = c.text;
   if (account.balanceMinor < 0) valueColor = c.warning;
   else if (muted) valueColor = c.muted;
-  const content = (
+  const caption = { fontSize: theme.type.caption, fontVariant: ['tabular-nums'] } as const;
+  return (
     <>
       <View style={{ flex: 1, gap: 2 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+        <View style={rowStyle}>
           <Text style={{ color: muted ? c.muted : c.text, flexShrink: 1 }}>{account.name}</Text>
-          {!!account.archived && (
-            <View
-              style={{
-                borderWidth: 1,
-                borderColor: c.line,
-                borderRadius: 8,
-                paddingHorizontal: 6,
-              }}
-            >
-              <Text style={{ color: c.muted, fontSize: 11 }}>Archived</Text>
-            </View>
-          )}
+          {badge}
         </View>
         {invested && <Note>{invested}</Note>}
       </View>
@@ -672,29 +685,17 @@ function AccountRow({
         <Text style={{ color: valueColor, fontVariant: ['tabular-nums'] }}>
           {converted ?? native}
         </Text>
-        {converted && (
-          <Text
-            style={{ color: c.muted, fontSize: theme.type.caption, fontVariant: ['tabular-nums'] }}
-          >
-            {native}
-          </Text>
-        )}
-        {returns && (
-          <Text
-            style={{
-              color: returns.color,
-              fontSize: theme.type.caption,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {returns.text}
-          </Text>
-        )}
+        {converted && <Text style={{ color: c.muted, ...caption }}>{native}</Text>}
+        {returns && <Text style={{ color: returns.color, ...caption }}>{returns.text}</Text>}
       </View>
     </>
   );
-  const row = { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm } as const;
-  if (!onPress) return <View style={row}>{content}</View>;
+}
+
+/** A row that opens the balance history of its Account. */
+function AccountLink({ account, display }: { account: BalanceRow; display: Display }) {
+  const figures = accountFigures(account, display);
+  const { native, converted, invested, returns } = figures;
   return (
     <Pressable
       accessibilityRole="link"
@@ -709,37 +710,29 @@ function AccountRow({
         .filter(Boolean)
         .join(', ')}
       accessibilityHint="Shows its balance history"
-      onPress={onPress}
+      onPress={() => router.push(trendHref('net-worth', account.id, account.currencyCode))}
       style={({ pressed }) => ({
-        ...row,
+        ...rowStyle,
         paddingVertical: theme.spacing.md,
         paddingHorizontal: theme.spacing.lg,
         opacity: pressed ? 0.65 : 1,
       })}
     >
-      {content}
+      <AccountRow
+        account={account}
+        figures={figures}
+        muted={!!account.archived || account.balanceMinor === 0}
+        badge={!!account.archived && <ArchivedChip />}
+      />
       <Text style={{ color: c.muted }}>›</Text>
     </Pressable>
   );
 }
 
-function GroupSection({
-  group,
-  mainCurrency,
-  rate,
-  open,
-  onToggle,
-}: {
-  group: WorthGroup;
-  mainCurrency: string | null;
-  rate: DisplayRate | null;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { label, color } = groupLooks[group.kind];
-  const totals = group.totals.map((row) =>
-    formatCompositionAmount(row.amountMinor, row.currencyCode),
-  );
+function GroupSection({ group, display }: { group: WorthGroup; display: Display }) {
+  const [open, setOpen] = useState(false);
+  const { label, color } = groupDisplay[group.kind];
+  const totals = group.totals.map((row) => formatGroupTotal(row.amountMinor, row.currencyCode));
   const count = `${group.accounts.length} ${group.accounts.length === 1 ? 'Account' : 'Accounts'}`;
   const details = [count, group.share !== null && shareText(group.share)].filter(Boolean);
   return (
@@ -748,7 +741,7 @@ function GroupSection({
         accessibilityRole="button"
         accessibilityLabel={[label, ...totals, ...details].join(', ')}
         accessibilityState={{ expanded: open }}
-        onPress={onToggle}
+        onPress={() => setOpen((value) => !value)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -762,27 +755,24 @@ function GroupSection({
           <Text style={{ color: c.text, fontWeight: '600' }}>{label}</Text>
           <Note>{details.join(' · ')}</Note>
         </View>
-        <View style={{ alignItems: 'flex-end', gap: 2 }}>
-          {totals.map((total) => (
-            <Text key={total} style={{ color, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
-              {total}
-            </Text>
-          ))}
-        </View>
+        <Text
+          style={{
+            flexShrink: 1,
+            textAlign: 'right',
+            color,
+            fontWeight: '600',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {totals.join(' · ')}
+        </Text>
         <Text style={{ color: c.muted, transform: [{ rotate: open ? '90deg' : '0deg' }] }}>›</Text>
       </Pressable>
       {open && (
         <View style={{ backgroundColor: c.root }}>
           {group.accounts.map((account) => (
             <View key={account.id} style={hairline}>
-              <AccountRow
-                account={account}
-                mainCurrency={mainCurrency}
-                rate={rate}
-                onPress={() =>
-                  router.push(trendHref('net-worth', account.id, account.currencyCode))
-                }
-              />
+              <AccountLink account={account} display={display} />
             </View>
           ))}
         </View>
@@ -861,30 +851,23 @@ function WorthSeries({
   );
 }
 
-/** The bar and the groups of Accounts that close and open. One Account shows only its row. */
-function WorthBreakdown({
-  result,
-  rate,
-  singleAccount,
-}: {
-  result: NetWorth;
-  rate: DisplayRate | null;
-  singleAccount: boolean;
-}) {
-  const [open, setOpen] = useState<WorthKind[]>([]);
-  const mainCurrency = result.series.length === 1 ? result.series[0].currencyCode : null;
-  if (singleAccount)
-    return (
-      <Card>
-        {result.accounts.map((account) => (
-          <AccountRow key={account.id} account={account} mainCurrency={mainCurrency} rate={rate} />
-        ))}
-      </Card>
-    );
-  const groups = worthBreakdown(result);
+/** The current balance of the one Account on the Balance screen. */
+function AccountSummary({ result, display }: { result: NetWorth; display: Display }) {
+  return (
+    <Card>
+      {result.accounts.map((account) => (
+        <View key={account.id} style={rowStyle}>
+          <AccountRow account={account} figures={accountFigures(account, display)} muted={false} />
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function WorthBreakdown({ result, display }: { result: NetWorth; display: Display }) {
+  const groups = worthGroups(result);
   if (!groups.length) return null;
-  const parts = mainCurrency === null ? null : compositionBar(result.series[0].composition);
-  const showBar = !!parts && parts.liquid + parts.card + parts.investment > 0;
+  const showBar = display.combinedIn !== null;
   return (
     <View
       style={{
@@ -896,22 +879,10 @@ function WorthBreakdown({
         overflow: 'hidden',
       }}
     >
-      {showBar && <CompositionBar parts={parts} />}
+      {showBar && <CompositionBar parts={compositionBar(result.series[0].composition)} />}
       {groups.map((group, index) => (
         <View key={group.kind} style={showBar || index > 0 ? hairline : undefined}>
-          <GroupSection
-            group={group}
-            mainCurrency={mainCurrency}
-            rate={rate}
-            open={open.includes(group.kind)}
-            onToggle={() =>
-              setOpen((kinds) =>
-                kinds.includes(group.kind)
-                  ? kinds.filter((kind) => kind !== group.kind)
-                  : [...kinds, group.kind],
-              )
-            }
-          />
+          <GroupSection group={group} display={display} />
         </View>
       ))}
     </View>
@@ -929,7 +900,8 @@ function NetWorthContent() {
   // Lending entries also split the totals, so read the Currencies from the series.
   const currencies = result.series.map((series) => series.currencyCode);
   const singleAccount = scope.accountId !== undefined;
-  const combined = result.series.length === 1;
+  const display = { combinedIn: combinedCurrency(result), rate: data.rate };
+  const combined = display.combinedIn !== null;
   const chartWidth = width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;
   const first = result.points[0].day;
   const labels: [string, string] = [
@@ -982,7 +954,11 @@ function NetWorthContent() {
           onClose={() => setRateSheet(false)}
         />
       )}
-      <WorthBreakdown result={result} rate={data.rate} singleAccount={singleAccount} />
+      {singleAccount ? (
+        <AccountSummary result={result} display={display} />
+      ) : (
+        <WorthBreakdown result={result} display={display} />
+      )}
       {singleAccount ? (
         <Note>
           Lending does not show for one Account. A lending entry has no link to an Account.
