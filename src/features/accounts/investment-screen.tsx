@@ -16,6 +16,7 @@ import { FormButton, FormInput } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
+import { isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { parseRouteId } from '@/lib/account-selection';
 import {
   archiveAccount,
@@ -200,9 +201,7 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
             <FormButton label="Dividend" variant="secondary" style={styles.actionButton} disabled />
             <FormButton label="Withdraw" variant="secondary" style={styles.actionButton} disabled />
           </View>
-          {overview && !overview.accounts.some((account) => account.kind === 'LIQUID') && (
-            <NeedsLiquidAccount />
-          )}
+          {overview && !overview.accounts.some(isLiquidAccount) && <NeedsLiquidAccount />}
           <Text style={styles.historyHeading}>History</Text>
         </View>
         {[0, 1].map((row) => (
@@ -391,7 +390,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
       },
     ],
   });
-  const account = overview.accounts.find((item) => item.id === id && item.kind === 'INVESTMENT');
+  const account = overview.accounts.filter(isInvestmentAccount).find((item) => item.id === id);
   const metrics = overview.investments.find((item) => item.id === id);
   const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
   const [actionPending, startAction] = useTransition();

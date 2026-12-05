@@ -8,6 +8,7 @@ import {
   usePrefetchCategoryEvidence,
   type CategoryScope,
 } from '@/features/transaction-form/queries';
+import { isInvestmentAccount } from '@/lib/account-kind';
 import { accountsQuery } from '@/lib/account-queries';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
@@ -237,7 +238,7 @@ function QuickAddForm() {
       ? params.currency
       : undefined;
   const selectedAccount = accounts.find(
-    (item) => item.id === accountId && (mode === 'TRANSFER' || item.kind !== 'INVESTMENT'),
+    (item) => item.id === accountId && (mode === 'TRANSFER' || !isInvestmentAccount(item)),
   );
   const splitCurrency =
     mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
@@ -535,7 +536,7 @@ function QuickAddForm() {
                       accounts={
                         mode === 'TRANSFER'
                           ? readyAccounts
-                          : readyAccounts.filter((item) => item.kind !== 'INVESTMENT')
+                          : readyAccounts.filter((item) => !isInvestmentAccount(item))
                       }
                       selectedId={accountId}
                       label={accountLabel}
@@ -730,7 +731,7 @@ function QuickAddForm() {
             <AmountSuggestions
               scope={categoryScope}
               categories={categoryRead.data}
-              accounts={accounts.filter((item) => item.kind !== 'INVESTMENT')}
+              accounts={accounts.filter((item) => !isInvestmentAccount(item))}
               accountChosen={accountChosen}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}

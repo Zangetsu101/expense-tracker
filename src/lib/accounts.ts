@@ -1,6 +1,7 @@
 import {
   accountKindSql,
   cardSettings,
+  isInvestmentAccount,
   queryAccounts,
   type AccountKind,
   type AccountKindName,
@@ -85,7 +86,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
       );
       if (!old) throw new Error('Account not found.');
       if (old.currencyCode !== currencyCode) throw new Error('Currency cannot be changed.');
-      if (input.kind === 'INVESTMENT' && old.kind === 'CREDIT_CARD')
+      if (isInvestmentAccount(input) && old.kind === 'CREDIT_CARD')
         throw new Error('Change this Credit Card to a regular Account first.');
     }
     const existing = await tx.getFirstAsync(
@@ -122,7 +123,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         accountId,
       ]);
     }
-    if (input.kind !== 'INVESTMENT')
+    if (!isInvestmentAccount(input))
       await tx.runAsync('DELETE FROM investments WHERE accountId = ?', [accountId]);
     if (card)
       await tx.runAsync(
@@ -130,7 +131,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         [accountId, card.parentAccountId, card.statementDay, card.dueDay],
       );
     else await tx.runAsync('DELETE FROM credit_cards WHERE accountId = ?', [accountId]);
-    if (input.kind === 'INVESTMENT')
+    if (isInvestmentAccount(input))
       await tx.runAsync('INSERT OR IGNORE INTO investments (accountId) VALUES (?)', [accountId]);
   });
   notifyDataChanged();

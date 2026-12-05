@@ -1,5 +1,5 @@
 import { creditCardBills } from '@/lib/credit-cards';
-import { queryAccounts } from '@/lib/account-kind';
+import { isCreditCardAccount, queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
@@ -217,7 +217,7 @@ export async function homeDeckData(today: number): Promise<{
   return {
     // A card that stops being a card after the Account read has no Bill. It waits for the next read.
     accounts: accounts.flatMap((account): DeckAccount[] => {
-      if (account.kind !== 'CREDIT_CARD') return [account];
+      if (!isCreditCardAccount(account)) return [account];
       const bill = bills.find(({ accountId }) => accountId === account.id);
       return bill ? [{ ...account, bill }] : [];
     }),

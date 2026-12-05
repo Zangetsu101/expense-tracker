@@ -11,6 +11,8 @@ import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-
 import {
   cardSettings,
   emptyCardSettings,
+  isCreditCardAccount,
+  isInvestmentAccount,
   withKind,
   type CreditCardSettings,
 } from '@/lib/account-kind';
@@ -332,8 +334,8 @@ export function AccountsHero({
   if (active.length === 0) return null;
 
   const liquidAccounts = active.filter(isActiveLiquidAccount);
-  const cardAccounts = active.filter((account) => account.kind === 'CREDIT_CARD');
-  const investmentAccounts = active.filter((account) => account.kind === 'INVESTMENT');
+  const cardAccounts = active.filter(isCreditCardAccount);
+  const investmentAccounts = active.filter(isInvestmentAccount);
 
   const liquidRows = currencyTotals(
     liquidAccounts,

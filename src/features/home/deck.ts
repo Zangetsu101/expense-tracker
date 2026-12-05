@@ -15,10 +15,8 @@ export type DeckAccountFields = {
   lastUsedDay: number | null;
 };
 export type DeckAccount = DeckAccountFields & DeckKind;
-/** An Account that is a Credit Card. */
-export type CreditCardAccount = Extract<DeckAccount, { kind: 'CREDIT_CARD' }>;
-export const isCreditCard = (account: DeckAccount): account is CreditCardAccount =>
-  account.kind === 'CREDIT_CARD';
+/** A Credit Card on Home, with its Bill. */
+export type DeckCreditCard = Extract<DeckAccount, { kind: 'CREDIT_CARD' }>;
 
 /** A card sets the Account scope of Home. A null scope is All accounts. */
 export type DeckCard =

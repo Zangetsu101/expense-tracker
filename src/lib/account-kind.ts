@@ -19,8 +19,22 @@ export type AccountKind =
 
 export type AccountKindName = AccountKind['kind'];
 
+/** An Account that holds spendable money, such as cash or a bank account. */
+export type LiquidAccount = Extract<AccountKind, { kind: 'LIQUID' }>;
+export type CreditCardAccount = Extract<AccountKind, { kind: 'CREDIT_CARD' }>;
+export type InvestmentAccount = Extract<AccountKind, { kind: 'INVESTMENT' }>;
+
+export const isLiquidAccount = <A extends AccountKind>(account: A): account is A & LiquidAccount =>
+  account.kind === 'LIQUID';
+export const isCreditCardAccount = <A extends AccountKind>(
+  account: A,
+): account is A & CreditCardAccount => account.kind === 'CREDIT_CARD';
+export const isInvestmentAccount = <A extends AccountKind>(
+  account: A,
+): account is A & InvestmentAccount => account.kind === 'INVESTMENT';
+
 export const cardSettings = (account: AccountKind): CreditCardSettings | null =>
-  account.kind === 'CREDIT_CARD' ? account.card : null;
+  isCreditCardAccount(account) ? account.card : null;
 
 /** Adds the kind to `fields`. Only a Credit Card keeps `card`. */
 export function withKind<Fields extends object>(

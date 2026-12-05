@@ -4,7 +4,7 @@ import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { homeDeckData, homeListPage, homePace, homeTrend } from './read-home';
-import type { CreditCardAccount, DeckAccount } from './deck';
+import type { DeckCreditCard, DeckAccount } from './deck';
 import type { DisplayRate } from '@/lib/display-rate';
 import HomeScreen from './screen';
 
@@ -63,7 +63,7 @@ const bank: DeckAccount = {
   kind: 'LIQUID',
 };
 const cash: DeckAccount = { ...bank, id: 6, name: 'Cash', balanceMinor: 5000, isFavorite: 0 };
-const visa: CreditCardAccount = {
+const visa: DeckCreditCard = {
   id: 2,
   name: 'Visa',
   currencyCode: 'BDT',
@@ -89,7 +89,7 @@ const visa: CreditCardAccount = {
     overdue: true,
   },
 };
-const newCard: CreditCardAccount = {
+const newCard: DeckCreditCard = {
   ...visa,
   balanceMinor: -1200,
   bill: {
