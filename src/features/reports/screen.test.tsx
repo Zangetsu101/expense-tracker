@@ -347,7 +347,7 @@ test('with history, the cards compare with usual, the rows get markers, and a ca
     name: /^Pace, \$15\.00 above usual, \$25\.00 by day 15/,
   });
   expect(
-    screen.getByRole('button', { name: /^Movers, No change against usual, February 2026/ }),
+    screen.getByRole('button', { name: 'Movers, Food ▲ +$15.00, March so far' }),
   ).toBeOnTheScreen();
   expect(await screen.findByLabelText('above usual month')).toBeOnTheScreen();
   expect(screen.getByText('$15.00 above your usual month of $10.00')).toBeOnTheScreen();
@@ -374,9 +374,34 @@ test('an Expense that comes earlier than usual gets no marker', async () => {
     ]);
   await renderScreen();
 
-  await screen.findByRole('button', { name: /^Movers, / });
+  expect(
+    await screen.findByRole('button', {
+      name: 'Movers, Nothing above usual, March so far, against your usual month',
+    }),
+  ).toBeOnTheScreen();
   expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
   expect(screen.queryByText(/above your usual month/)).not.toBeOnTheScreen();
+});
+
+test('the Movers card lists the Categories above usual, the largest amount above first', async () => {
+  const health = { topId: 2, topName: 'Health', categoryId: 2, categoryName: 'Health' };
+  const travel = { topId: 3, topName: 'Travel', categoryId: 3, categoryName: 'Travel' };
+  jest.mocked(spendDays).mockResolvedValue([
+    ...history,
+    ...[day(2025, 12, 2), day(2026, 1, 2), day(2026, 2, 2)].map((date) => ({
+      ...spend(date, 10000),
+      ...travel,
+    })),
+    { ...spend(day(2026, 3, 3), 13000), ...travel },
+    { ...spend(day(2026, 3, 4), 2000), ...health },
+  ]);
+  await renderScreen();
+
+  expect(
+    await screen.findByRole('button', {
+      name: 'Movers, Travel ▲ +$30.00, Health ▲ +$20.00 · Food ▲ +$15.00',
+    }),
+  ).toBeOnTheScreen();
 });
 
 test('a parent Category gets the marker of its total, not of its own Expenses', async () => {

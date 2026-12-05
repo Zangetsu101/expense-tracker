@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { G, Line, Path, Text as SvgText } from 'react-native-svg';
 import { theme } from '@/theme';
 
 const c = theme.colors;
@@ -89,40 +89,6 @@ export function LineChart({
         )}
       </Svg>
     </View>
-  );
-}
-
-/** Horizontal bars that grow right for an increase and left for a decrease, from a center line. */
-export function ChangeBars({
-  changes,
-  width,
-  height,
-}: {
-  changes: number[];
-  width: number;
-  height: number;
-}) {
-  const largest = Math.max(1, ...changes.map(Math.abs));
-  const middle = width / 2;
-  const row = height / Math.max(1, changes.length);
-  return (
-    <Svg width={width} height={height}>
-      <Line x1={middle} x2={middle} y1={0} y2={height} stroke={c.muted} />
-      {changes.map((change, index) => {
-        const size = (Math.abs(change) / largest) * (middle - 4);
-        return (
-          <Rect
-            key={index}
-            x={change >= 0 ? middle : middle - size}
-            y={index * row + row * 0.2}
-            width={size}
-            height={row * 0.6}
-            rx={3}
-            fill={change >= 0 ? c.warning : c.accent}
-          />
-        );
-      })}
-    </Svg>
   );
 }
 

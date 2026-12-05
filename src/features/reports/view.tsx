@@ -9,7 +9,12 @@ import { FormButton } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import type { ManagedAccount } from '@/lib/accounts';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
-import { hasChildren, type CategoryShare, type CurrencyTotals } from '@/lib/report-presentation';
+import {
+  hasChildren,
+  isAboveUsual,
+  type CategoryShare,
+  type CurrencyTotals,
+} from '@/lib/report-presentation';
 import { formatBalance } from '@/lib/transaction-format';
 import type { AgainstUsual } from '@/lib/usual-spending';
 import { pressableOpacity, theme } from '@/theme';
@@ -535,11 +540,49 @@ const categoryName = (name: string | null) => name ?? 'Uncategorized';
 
 const markStyle = { color: c.warning, fontSize: theme.type.caption };
 
-function AboveUsualArrow() {
+export function AboveUsualArrow() {
   return (
     <Text accessibilityLabel="above usual month" style={markStyle}>
       {' ▲'}
     </Text>
+  );
+}
+
+/**
+ * Spending so far against the usual full period. The tick is the usual amount. The bar has the
+ * warning color when the spending is above usual.
+ */
+export function Meter({ nowMinor, usualMinor }: AgainstUsual) {
+  const scale = Math.max(nowMinor, usualMinor, 1);
+  const percent = (minor: number) => `${(Math.max(0, minor) / scale) * 100}%` as const;
+  return (
+    <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          bottom: 0,
+          borderRadius: 6,
+          width: percent(nowMinor),
+          backgroundColor: isAboveUsual({ nowMinor, usualMinor }) ? c.warning : c.accent,
+        }}
+      />
+      {usualMinor > 0 && (
+        <View
+          style={{
+            position: 'absolute',
+            left: percent(usualMinor),
+            top: -4,
+            bottom: -4,
+            width: 2,
+            marginLeft: -1,
+            borderRadius: 1,
+            backgroundColor: c.text,
+          }}
+        />
+      )}
+    </View>
   );
 }
 

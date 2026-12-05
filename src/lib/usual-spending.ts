@@ -7,9 +7,9 @@ export type PeriodKind = 'week' | 'month';
 export const usualPeriods = 6;
 /**
  * The number of periods before the current one that the reports read. Movers compares the
- * period before last with the usual periods before it.
+ * last period with the usual periods before it.
  */
-export const historyPeriods = 2 + usualPeriods;
+export const historyPeriods = 1 + usualPeriods;
 /** Usual needs this number of full periods with Expenses. */
 export const minimumPeriods = 3;
 
@@ -216,16 +216,16 @@ function againstUsual(
 }
 
 /**
- * Compares the full period `periodsAgo` periods before the current one with the usual full
- * periods before it. `periods` is the output of periodsBack with `historyPeriods`.
+ * Compares the last full period with the usual full periods before it. `periods` is the output
+ * of periodsBack with `historyPeriods`.
  */
 export function moverRows(
   allRows: SpendRow[],
   periods: DayRange[],
   currencyCode: string,
-  periodsAgo: 1 | 2,
 ): UsualComparison {
-  return againstUsual(allRows, currencyCode, periods[periodsAgo], periods.slice(periodsAgo + 1));
+  const [, last, ...past] = periods;
+  return againstUsual(allRows, currencyCode, last, past);
 }
 
 /** Compares the current period up to today with the usual full period. */

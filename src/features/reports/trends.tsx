@@ -6,14 +6,21 @@ import { QueryBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { ChangeBars, LineChart, ProgressMarks } from './charts.tsx';
+import { LineChart, ProgressMarks } from './charts.tsx';
 import { trendHref } from '@/lib/report-links';
 import { netWorth } from './net-worth.ts';
 import { netWorthQuery, trendQuery } from './queries.ts';
 import { rangeTitle } from './range.ts';
-import type { DayRange } from '@/lib/periods';
-import { minimumPeriods, moverRows, needsText, paceResult } from '@/lib/usual-spending';
-import { c, LoadError, Note } from './view.tsx';
+import { dayParts, monthNames, type DayRange } from '@/lib/periods';
+import { isAboveUsual } from '@/lib/report-presentation';
+import {
+  minimumPeriods,
+  needsText,
+  paceResult,
+  periodSoFar,
+  type AgainstUsual,
+} from '@/lib/usual-spending';
+import { c, LoadError, Meter, Note } from './view.tsx';
 
 const art = { width: 96, height: 44 };
 
@@ -26,6 +33,15 @@ export function signed(minor: number, currency: string) {
 /** The name of a month period, for example "March 2026". */
 export function monthPeriodName(period: DayRange, today: number, monthStart: number) {
   return rangeTitle(period, today, { monthStart, fiscalStart: 0 }).name;
+}
+
+/** The name of a month period without the year: "November", or "25 Oct – 24 Nov" for a month that starts on another day. */
+export function periodName({ start, end }: DayRange) {
+  const first = dayParts(start);
+  if (first.date === 1) return monthNames[first.month];
+  const last = dayParts(end - 1);
+  const short = (month: number) => monthNames[month].slice(0, 3);
+  return `${first.date} ${short(first.month)} – ${last.date} ${short(last.month)}`;
 }
 
 export function aboveText(nowMinor: number, usualMinor: number, currency: string) {
@@ -152,9 +168,19 @@ function PaceCard({ accountId, currency, monthStart, today }: Scope) {
   );
 }
 
+function Meters({ rows }: { rows: AgainstUsual[] }) {
+  return (
+    <View style={{ width: art.width, gap: theme.spacing.sm }}>
+      {rows.map((row, index) => (
+        <Meter key={index} {...row} />
+      ))}
+    </View>
+  );
+}
+
 function MoversCard({ accountId, currency, monthStart, today }: Scope) {
   const { data } = useSuspenseQuery(trendQuery(accountId ?? null, 'month', monthStart, today));
-  const movers = moverRows(data.rows, data.periods, currency, 1);
+  const movers = periodSoFar(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('movers', accountId, currency));
   if (movers.status === 'notEnough')
     return (
@@ -167,24 +193,31 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
         onPress={open}
       />
     );
-  const changed = movers.rows.filter((row) => row.nowMinor !== row.usualMinor);
-  const label = (row: (typeof changed)[number]) =>
-    `${row.name ?? 'Uncategorized'} ${signed(row.nowMinor - row.usualMinor, currency)}`;
+  const soFar = `${periodName(data.periods[0])} so far`;
+  // The rows come with the largest increase first.
+  const above = movers.rows.filter(isAboveUsual);
+  if (above.length === 0)
+    return (
+      <TrendCard
+        title="Movers"
+        head="Nothing above usual"
+        headColor={c.accent}
+        note={`${soFar}, against your usual month`}
+        picture={
+          <Meters rows={[{ nowMinor: movers.totalNowMinor, usualMinor: movers.totalUsualMinor }]} />
+        }
+        onPress={open}
+      />
+    );
+  const label = (row: (typeof above)[number]) =>
+    `${row.name ?? 'Uncategorized'} ▲ ${signed(row.nowMinor - row.usualMinor, currency)}`;
   return (
     <TrendCard
       title="Movers"
-      head={changed.length ? label(changed[0]) : 'No change against usual'}
-      headColor={changed[0] && changed[0].nowMinor < changed[0].usualMinor ? c.accent : c.warning}
-      note={
-        changed.slice(1, 3).map(label).join(' · ') ||
-        monthPeriodName(data.periods[1], today, monthStart)
-      }
-      picture={
-        <ChangeBars
-          {...art}
-          changes={changed.slice(0, 3).map((row) => row.nowMinor - row.usualMinor)}
-        />
-      }
+      head={label(above[0])}
+      headColor={c.warning}
+      note={above.slice(1, 3).map(label).join(' · ') || soFar}
+      picture={<Meters rows={above.slice(0, 3)} />}
       onPress={open}
     />
   );

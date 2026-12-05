@@ -90,3 +90,18 @@ export function isAboveUsual({ nowMinor, usualMinor }: AgainstUsual): boolean {
   if (usualMinor <= 0) return nowMinor > 0;
   return (nowMinor - usualMinor) / usualMinor >= markerChange;
 }
+
+/**
+ * The order of the period so far: first the rows above usual, the largest amount above first.
+ * Then the other rows, the largest amount spent first.
+ */
+export function aboveUsualFirst(
+  a: AgainstUsual & { name: string | null },
+  b: AgainstUsual & { name: string | null },
+): number {
+  const above = Number(isAboveUsual(b)) - Number(isAboveUsual(a));
+  if (above) return above;
+  const key = (row: AgainstUsual) =>
+    isAboveUsual(row) ? row.nowMinor - row.usualMinor : row.nowMinor;
+  return key(b) - key(a) || (a.name ?? '').localeCompare(b.name ?? '');
+}
