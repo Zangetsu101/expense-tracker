@@ -91,7 +91,7 @@ export async function setFavoriteAccount(accountId: number) {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     if (!(await saveFavorite(tx, accountId)))
-      throw new Error('Choose an active regular Account or Credit Card as Favorite.');
+      throw new Error('Choose an active Liquid Account or Credit Card as Favorite.');
   });
   notifyDataChanged();
 }

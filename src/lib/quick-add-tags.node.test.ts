@@ -178,3 +178,12 @@ test('the Dividend destination guard and SQL accept the same Accounts', async ()
     [1, 2],
   );
 });
+
+test('an Expense on an Investment names the Accounts that it can use', async () => {
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (40, 'Fund', 'BDT');
+    INSERT INTO investments (accountId) VALUES (40);`);
+  await assert.rejects(
+    addQuickTransaction({ ...input, accountId: 40 }, ''),
+    /Choose a Liquid Account or Credit Card\./,
+  );
+});

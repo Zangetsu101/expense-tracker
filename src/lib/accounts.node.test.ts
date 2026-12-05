@@ -187,6 +187,15 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     }),
     /Change the cards/,
   );
+  await assert.rejects(
+    updateAccount(card.id, {
+      name: card.name,
+      currencyCode: 'USD',
+      openingBalance: '-25',
+      kind: 'INVESTMENT',
+    }),
+    /Change this Credit Card to a Liquid Account first\./,
+  );
   await createAccount({
     name: 'Different Currency',
     currencyCode: 'BDT',

@@ -102,7 +102,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
       if (!old) throw new Error('Account not found.');
       if (old.currencyCode !== currencyCode) throw new Error('Currency cannot be changed.');
       if (isInvestmentAccount(input) && old.kind === 'CREDIT_CARD')
-        throw new Error('Change this Credit Card to a regular Account first.');
+        throw new Error('Change this Credit Card to a Liquid Account first.');
     }
     const existing = await tx.getFirstAsync(
       'SELECT 1 FROM accounts WHERE name = ? COLLATE NOCASE AND id != ?',

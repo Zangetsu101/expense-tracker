@@ -1024,7 +1024,10 @@ test('new Investments clear Favorite and linked Transactions limit conversion', 
     (await accounts.listManagedAccounts()).find(({ id }) => id === fund.id).isFavorite,
     0,
   );
-  await assert.rejects(accounts.setFavoriteAccount(fund.id), /Favorite/);
+  await assert.rejects(
+    accounts.setFavoriteAccount(fund.id),
+    /Choose an active Liquid Account or Credit Card as Favorite\./,
+  );
   await investment.recordValuation(fund.id, 12000, day);
   await assert.rejects(accounts.updateAccount(fund.id, input), /Valuations/);
   await assert.rejects(addDividend(2), /liquid destination/);
