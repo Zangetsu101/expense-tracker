@@ -1,13 +1,14 @@
 import { screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { listManagedAccounts, type ManagedAccount } from '@/lib/accounts';
+import { emptyCardSettings, type AccountKind } from '@/lib/account-kind';
 import { spendDays } from '@/lib/reports';
 import { notifyDataChanged } from '@/lib/data-changes';
 import type { DisplayRate } from '@/lib/display-rate';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { MoversScreen, NetWorthScreen, PaceScreen } from './index';
-import type { LendingMove } from './net-worth.ts';
+import type { LendingMove, NetWorthAccount } from './net-worth.ts';
 import { netWorthData, reportSettings } from './read-reports.ts';
 
 const mockParams: Record<string, string | undefined> = {};
@@ -327,7 +328,9 @@ test('Net worth shows the Accounts, the lending block and the history span', asy
   const user = userEvent.setup();
   await renderWithQueries(<NetWorthScreen />);
 
-  expect(await screen.findByText('$12.00')).toBeOnTheScreen();
+  expect(
+    await screen.findByRole('button', { name: 'Liquid, $15.00, 1 Account, 125% of net worth' }),
+  ).toBeOnTheScreen();
   expect(screen.getByText('People owe you')).toBeOnTheScreen();
   expect(screen.getByText('+$4.00')).toBeOnTheScreen();
   expect(screen.getByText('$16.00')).toBeOnTheScreen();
@@ -350,6 +353,122 @@ test('the balance of one Account has no lending block', async () => {
     ),
   ).toBeOnTheScreen();
   await waitFor(() => expect(netWorthData).toHaveBeenLastCalledWith(9, day(2026, 3, 15)));
+});
+
+/** Net worth data with Accounts of each kind, a Currency that the Display Rate converts, and archived Accounts. */
+function mockBreakdown({ cardMinor = -300, growthMinor = 1000 } = {}) {
+  const account = (
+    id: number,
+    name: string,
+    currencyCode: string,
+    openingBalanceMinor: number,
+    extra: Pick<NetWorthAccount, 'investment' | 'archived'> & AccountKind = { kind: 'LIQUID' },
+  ): NetWorthAccount => ({ id, name, currencyCode, openingBalanceMinor, ...extra });
+  jest.mocked(netWorthData).mockImplementation(async (accountId, today) => ({
+    accounts: [
+      account(7, 'Cash', 'USD', 1500),
+      account(8, 'Wise', 'BDT', 12000),
+      account(9, 'Visa', 'USD', cardMinor, { kind: 'CREDIT_CARD', card: emptyCardSettings }),
+      account(10, 'Fund', 'USD', 5000, {
+        kind: 'INVESTMENT',
+        investment: {
+          id: 10,
+          currencyCode: 'USD',
+          investedMinor: 4000,
+          growthMinor,
+          hasValuations: true,
+          dividends: [],
+        },
+      }),
+      account(11, 'Old empty', 'USD', 0, { kind: 'LIQUID', archived: 1 }),
+      account(12, 'Old savings', 'USD', 200, { kind: 'LIQUID', archived: 1 }),
+    ].filter((a) => accountId === null || a.id === accountId),
+    changes: [],
+    lending: [],
+    rate: { base: 'USD', quote: 'BDT', rate: 100 },
+    mainCurrency: 'USD',
+    today,
+  }));
+}
+
+test('Net worth shows closed groups under one bar, and an open group lists its Accounts', async () => {
+  const user = userEvent.setup();
+  mockBreakdown();
+  await renderWithQueries(<NetWorthScreen />);
+
+  const liquid = await screen.findByRole('button', {
+    name: 'Liquid, $18.20, 3 Accounts, 28% of net worth',
+  });
+  expect(screen.getByText('Composition')).toBeOnTheScreen();
+  expect(liquid).not.toBeExpanded();
+  expect(
+    screen.getByRole('button', { name: 'Credit cards, −$3.00, 1 Account, −5% of net worth' }),
+  ).not.toBeExpanded();
+  expect(
+    screen.getByRole('button', { name: 'Investments, $50.00, 1 Account, 77% of net worth' }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText('Cash')).not.toBeOnTheScreen();
+
+  await user.press(liquid);
+  expect(liquid).toBeExpanded();
+  // The largest first, and the archived Account last. An empty archived Account does not show.
+  expect(screen.getAllByRole('link').map((row) => row.props.accessibilityLabel)).toEqual([
+    'Cash, $15.00',
+    'Wise, $1.20, ৳120.00',
+    'Old savings, $2.00, archived',
+  ]);
+  expect(screen.getByText('৳120.00')).toBeOnTheScreen();
+  expect(screen.getByText('Archived')).toBeOnTheScreen();
+  expect(screen.queryByText('Old empty')).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('link', { name: 'Wise, $1.20, ৳120.00' }));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/net-worth',
+    params: { currency: 'BDT', accountId: '8' },
+  });
+
+  await user.press(liquid);
+  expect(liquid).not.toBeExpanded();
+  expect(screen.queryByText('Cash')).not.toBeOnTheScreen();
+});
+
+test('an open Investments group shows the invested amount and the return', async () => {
+  const user = userEvent.setup();
+  mockBreakdown();
+  await renderWithQueries(<NetWorthScreen />);
+
+  await user.press(await screen.findByRole('button', { name: /^Investments/ }));
+  expect(screen.getByRole('link', { name: 'Fund, $50.00, invested $40.00, +$10.00 return' }));
+  expect(screen.getByText('Invested $40.00')).toBeOnTheScreen();
+  expect(screen.getByText('+$10.00 return')).toBeOnTheScreen();
+});
+
+test('a small part of net worth has one decimal place, and an Investment can have no return', async () => {
+  const user = userEvent.setup();
+  mockBreakdown({ cardMinor: -20, growthMinor: 0 });
+  await renderWithQueries(<NetWorthScreen />);
+
+  expect(
+    await screen.findByRole('button', {
+      name: 'Credit cards, −$0.20, 1 Account, −0.3% of net worth',
+    }),
+  ).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: /^Investments/ }));
+  expect(screen.getByText('No return yet')).toBeOnTheScreen();
+});
+
+test('the balance of one Account shows its row without groups', async () => {
+  mockBreakdown();
+  jest
+    .mocked(listManagedAccounts)
+    .mockResolvedValue([cash, { ...cash, id: 10, name: 'Fund', isFavorite: 0 }]);
+  mockParams.accountId = '10';
+  await renderWithQueries(<NetWorthScreen />);
+
+  expect(await screen.findByText('Invested $40.00')).toBeOnTheScreen();
+  expect(screen.getByText('+$10.00 return')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^Investments/ })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('link', { name: /^Fund/ })).not.toBeOnTheScreen();
 });
 
 /** Net worth data with one more Account in each of the given Currencies. */
@@ -382,6 +501,11 @@ test('Net worth with two Currencies links to the Display Rate sheet, and a saved
     notifyDataChanged();
   });
   await renderWithQueries(<NetWorthScreen />);
+  // Without a Display Rate, a group has a total for each Currency and no part of net worth.
+  expect(
+    await screen.findByRole('button', { name: 'Liquid, $10.00, ৳10.00, 2 Accounts' }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText('Composition')).not.toBeOnTheScreen();
   await user.press(
     await screen.findByRole('button', { name: 'Set a Display Rate to combine BDT ›' }),
   );

@@ -1,7 +1,7 @@
 import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { DisplayRateLink } from '@/components/display-rate-link';
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
@@ -11,17 +11,23 @@ import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import type { DisplayRate } from '@/lib/display-rate';
-import { investmentReturnTotals } from '@/lib/investments';
+import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investments';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
-import { parseKind, transactionsHref, type TrendParams } from '@/lib/report-links';
+import { parseKind, transactionsHref, trendHref, type TrendParams } from '@/lib/report-links';
 import {
-  compositionPart,
+  breakdownOrder,
+  compositionBar,
   netWorth,
+  worthBreakdown,
+  type BalanceRow,
+  type Composition,
   type NetWorth,
   type NetWorthSeries,
   type NetWorthSpan,
+  type WorthGroup,
+  type WorthKind,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
@@ -550,12 +556,13 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
   );
 }
 
-const worthGroups = [
-  { kind: 'LIQUID', label: 'Liquid', color: c.muted },
-  { kind: 'INVESTMENT', label: 'Investments', color: c.accent },
-  { kind: 'CREDIT_CARD', label: 'Credit cards', color: c.warning },
-] as const;
 const liquidLineColor = '#8cc8ef';
+const groupLooks: Record<WorthKind, { label: string; color: string }> = {
+  liquid: { label: 'Liquid', color: liquidLineColor },
+  card: { label: 'Credit cards', color: c.warning },
+  investment: { label: 'Investments', color: c.accent },
+};
+const hairline = { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line };
 
 function formatCompositionAmount(minor: number, currency: string) {
   const rounded = Math.round(minor);
@@ -563,23 +570,224 @@ function formatCompositionAmount(minor: number, currency: string) {
   return rounded === minor ? amount : `≈ ${amount}`;
 }
 
-function WorthComposition({ series }: { series: NetWorthSeries }) {
-  const { liquid, investment, card } = series.composition;
-  const cash = Math.max(0, liquid);
-  const invested = Math.max(0, investment);
-  const format = (value: number) => formatCompositionAmount(value, series.currencyCode);
+/** "28% of net worth". A part smaller than 1% shows one decimal place. */
+function shareText(share: number) {
+  const percent = Math.abs(share * 100);
+  const digits = percent < 1 ? percent.toFixed(1) : String(Math.round(percent));
+  return `${share < 0 ? '−' : ''}${digits}% of net worth`;
+}
+
+function CompositionBar({ parts }: { parts: Composition }) {
   return (
-    <Card>
-      {cash + invested > 0 && (
-        <View style={{ height: 8, flexDirection: 'row', borderRadius: 4, overflow: 'hidden' }}>
-          {cash > 0 && <View style={{ flex: cash, backgroundColor: liquidLineColor }} />}
-          {invested > 0 && <View style={{ flex: invested, backgroundColor: c.accent }} />}
+    <View style={{ gap: theme.spacing.sm, padding: theme.spacing.lg }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Note>Composition</Note>
+        <Note>Tap a group for Accounts</Note>
+      </View>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ height: 8, flexDirection: 'row', borderRadius: 4, overflow: 'hidden' }}
+      >
+        {breakdownOrder.map(
+          (kind) =>
+            parts[kind] > 0 && (
+              <View
+                key={kind}
+                style={{
+                  flex: parts[kind],
+                  // A small card bill stays visible.
+                  minWidth: kind === 'card' ? 5 : 0,
+                  backgroundColor: groupLooks[kind].color,
+                }}
+              />
+            ),
+        )}
+      </View>
+    </View>
+  );
+}
+
+function returnText(investment: InvestmentBalance, rate: DisplayRate | null) {
+  const totals = investmentReturnTotals(investment, rate);
+  if (totals.every((row) => row.amountMinor === 0))
+    return { text: 'No return yet', color: c.muted };
+  let color: string = c.text;
+  if (totals.every((row) => row.amountMinor >= 0)) color = c.accent;
+  else if (totals.every((row) => row.amountMinor <= 0)) color = c.warning;
+  const amounts = totals.map((row) => signed(row.amountMinor, row.currencyCode)).join(' · ');
+  return { text: `${amounts} return`, color };
+}
+
+/**
+ * One Account: its name on the left, and its balance on the right. In one total, a balance in
+ * another Currency shows in the main Currency, with its own amount under it.
+ */
+function AccountRow({
+  account,
+  mainCurrency,
+  rate,
+  onPress,
+}: {
+  account: BalanceRow;
+  mainCurrency: string | null;
+  rate: DisplayRate | null;
+  onPress?: () => void;
+}) {
+  const currency = account.currencyCode;
+  const native = formatBalance(account.balanceMinor, currency);
+  const converted =
+    mainCurrency !== null && account.mainMinor !== null && currency !== mainCurrency
+      ? formatBalance(account.mainMinor, mainCurrency)
+      : null;
+  const invested = account.investment
+    ? `Invested ${formatBalance(account.investment.investedMinor, currency)}`
+    : null;
+  const returns = account.investment ? returnText(account.investment, rate) : null;
+  const muted = !!account.archived || account.balanceMinor === 0;
+  let valueColor: string = c.text;
+  if (account.balanceMinor < 0) valueColor = c.warning;
+  else if (muted) valueColor = c.muted;
+  const content = (
+    <>
+      <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+          <Text style={{ color: muted ? c.muted : c.text, flexShrink: 1 }}>{account.name}</Text>
+          {!!account.archived && (
+            <View
+              style={{
+                borderWidth: 1,
+                borderColor: c.line,
+                borderRadius: 8,
+                paddingHorizontal: 6,
+              }}
+            >
+              <Text style={{ color: c.muted, fontSize: 11 }}>Archived</Text>
+            </View>
+          )}
+        </View>
+        {invested && <Note>{invested}</Note>}
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text style={{ color: valueColor, fontVariant: ['tabular-nums'] }}>
+          {converted ?? native}
+        </Text>
+        {converted && (
+          <Text
+            style={{ color: c.muted, fontSize: theme.type.caption, fontVariant: ['tabular-nums'] }}
+          >
+            {native}
+          </Text>
+        )}
+        {returns && (
+          <Text
+            style={{
+              color: returns.color,
+              fontSize: theme.type.caption,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {returns.text}
+          </Text>
+        )}
+      </View>
+    </>
+  );
+  const row = { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm } as const;
+  if (!onPress) return <View style={row}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={[
+        account.name,
+        converted ?? native,
+        converted && native,
+        invested?.toLowerCase(),
+        returns?.text,
+        account.archived && 'archived',
+      ]
+        .filter(Boolean)
+        .join(', ')}
+      accessibilityHint="Shows its balance history"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...row,
+        paddingVertical: theme.spacing.md,
+        paddingHorizontal: theme.spacing.lg,
+        opacity: pressed ? 0.65 : 1,
+      })}
+    >
+      {content}
+      <Text style={{ color: c.muted }}>›</Text>
+    </Pressable>
+  );
+}
+
+function GroupSection({
+  group,
+  mainCurrency,
+  rate,
+  open,
+  onToggle,
+}: {
+  group: WorthGroup;
+  mainCurrency: string | null;
+  rate: DisplayRate | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { label, color } = groupLooks[group.kind];
+  const totals = group.totals.map((row) =>
+    formatCompositionAmount(row.amountMinor, row.currencyCode),
+  );
+  const count = `${group.accounts.length} ${group.accounts.length === 1 ? 'Account' : 'Accounts'}`;
+  const details = [count, group.share !== null && shareText(group.share)].filter(Boolean);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[label, ...totals, ...details].join(', ')}
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.spacing.md,
+          padding: theme.spacing.lg,
+          opacity: pressed ? 0.65 : 1,
+        })}
+      >
+        <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: color }} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: c.text, fontWeight: '600' }}>{label}</Text>
+          <Note>{details.join(' · ')}</Note>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 2 }}>
+          {totals.map((total) => (
+            <Text key={total} style={{ color, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+              {total}
+            </Text>
+          ))}
+        </View>
+        <Text style={{ color: c.muted, transform: [{ rotate: open ? '90deg' : '0deg' }] }}>›</Text>
+      </Pressable>
+      {open && (
+        <View style={{ backgroundColor: c.root }}>
+          {group.accounts.map((account) => (
+            <View key={account.id} style={hairline}>
+              <AccountRow
+                account={account}
+                mainCurrency={mainCurrency}
+                rate={rate}
+                onPress={() =>
+                  router.push(trendHref('net-worth', account.id, account.currencyCode))
+                }
+              />
+            </View>
+          ))}
         </View>
       )}
-      <Text style={{ color: liquidLineColor }}>Liquid · {format(liquid)}</Text>
-      <Text style={{ color: c.accent }}>Invested · {format(investment)}</Text>
-      <Text style={{ color: c.warning }}>Credit cards · {format(card)}</Text>
-    </Card>
+    </View>
   );
 }
 
@@ -611,7 +819,6 @@ function WorthSeries({
         color={c.accent}
         note={`${signed(series.totalMinor - series.accounts[0], series.currencyCode)} since ${labels[0]}`}
       />
-      {!singleAccount && <WorthComposition series={series} />}
       <Card>
         <LineChart
           width={chartWidth}
@@ -654,6 +861,7 @@ function WorthSeries({
   );
 }
 
+/** The bar and the groups of Accounts that close and open. One Account shows only its row. */
 function WorthBreakdown({
   result,
   rate,
@@ -663,62 +871,50 @@ function WorthBreakdown({
   rate: DisplayRate | null;
   singleAccount: boolean;
 }) {
+  const [open, setOpen] = useState<WorthKind[]>([]);
+  const mainCurrency = result.series.length === 1 ? result.series[0].currencyCode : null;
+  if (singleAccount)
+    return (
+      <Card>
+        {result.accounts.map((account) => (
+          <AccountRow key={account.id} account={account} mainCurrency={mainCurrency} rate={rate} />
+        ))}
+      </Card>
+    );
+  const groups = worthBreakdown(result);
+  if (!groups.length) return null;
+  const parts = mainCurrency === null ? null : compositionBar(result.series[0].composition);
+  const showBar = !!parts && parts.liquid + parts.card + parts.investment > 0;
   return (
-    <Card gap={theme.spacing.lg}>
-      {worthGroups.map(({ kind, label, color }) => {
-        const accounts = result.accounts.filter((account) => account.kind === kind);
-        if (!accounts.length) return null;
-        return (
-          <View key={kind} style={{ gap: theme.spacing.sm }}>
-            {!singleAccount && (
-              <Text style={{ color, fontWeight: '600' }}>
-                {label} ·{' '}
-                {result.series
-                  .map(({ composition, currencyCode }) =>
-                    formatCompositionAmount(composition[compositionPart[kind]], currencyCode),
-                  )
-                  .join(' · ')}
-              </Text>
-            )}
-            {accounts.map((account) => {
-              const currency = account.currencyCode;
-              const showConverted =
-                result.series.length === 1 &&
-                account.mainMinor !== null &&
-                currency !== result.series[0].currencyCode;
-              const metrics = account.investment;
-              const returns = metrics
-                ? investmentReturnTotals(metrics, rate)
-                    .map((row) => signed(row.amountMinor, row.currencyCode))
-                    .join(' · ')
-                : '';
-              return (
-                <View key={account.id} style={{ gap: 4 }}>
-                  <Line
-                    label={
-                      showConverted
-                        ? `${account.name} · ${formatBalance(account.balanceMinor, currency)}`
-                        : account.name
-                    }
-                    value={
-                      showConverted
-                        ? formatBalance(account.mainMinor!, result.series[0].currencyCode)
-                        : formatBalance(account.balanceMinor, currency)
-                    }
-                    color={account.balanceMinor < 0 ? c.warning : c.text}
-                  />
-                  {metrics && (
-                    <Note>
-                      {`Invested ${formatBalance(metrics.investedMinor, currency)} · Return ${returns}`}
-                    </Note>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        );
-      })}
-    </Card>
+    <View
+      style={{
+        backgroundColor: c.surface,
+        borderWidth: 1,
+        borderColor: c.line,
+        borderRadius: 14,
+        borderCurve: 'continuous',
+        overflow: 'hidden',
+      }}
+    >
+      {showBar && <CompositionBar parts={parts} />}
+      {groups.map((group, index) => (
+        <View key={group.kind} style={showBar || index > 0 ? hairline : undefined}>
+          <GroupSection
+            group={group}
+            mainCurrency={mainCurrency}
+            rate={rate}
+            open={open.includes(group.kind)}
+            onToggle={() =>
+              setOpen((kinds) =>
+                kinds.includes(group.kind)
+                  ? kinds.filter((kind) => kind !== group.kind)
+                  : [...kinds, group.kind],
+              )
+            }
+          />
+        </View>
+      ))}
+    </View>
   );
 }
 

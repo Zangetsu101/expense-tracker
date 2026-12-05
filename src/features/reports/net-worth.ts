@@ -12,7 +12,10 @@ export type NetWorthAccount = {
   currencyCode: string;
   openingBalanceMinor: number;
   investment?: InvestmentBalance;
+  /** 1 for an archived Account. Its history stays in net worth. */
+  archived?: number;
 } & AccountKind;
+export type WorthKind = 'liquid' | 'investment' | 'card';
 /** The change of one Account in one calendar month. */
 export type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
 export type LendingMove = Pick<
@@ -33,7 +36,7 @@ export type NetWorthSeries = {
   /** The total of the Accounts at each point. */
   accounts: number[];
   liquidNet: number[];
-  composition: { liquid: number; investment: number; card: number };
+  composition: Composition;
   /** The total of the Accounts, plus what people owe you, less what you owe, at each point. */
   withLending: number[];
   totalMinor: number;
@@ -47,6 +50,16 @@ export type NetWorth = {
   accounts: (NetWorthAccount & { balanceMinor: number; mainMinor: number | null })[];
 };
 export type NetWorthSpan = 6 | 12 | 'all';
+export type Composition = Record<WorthKind, number>;
+export type BalanceRow = NetWorth['accounts'][number];
+export type WorthGroup = {
+  kind: WorthKind;
+  /** The total in each Currency that has an Account in the group. */
+  totals: { currencyCode: string; amountMinor: number }[];
+  /** The part of net worth, or null without one total or when net worth is zero or less. */
+  share: number | null;
+  accounts: BalanceRow[];
+};
 
 /** The part of the net worth composition that each Account kind adds to. */
 export const compositionPart = {
@@ -173,5 +186,63 @@ export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
         ),
       };
     }),
+  };
+}
+
+/** The order of the groups in the breakdown. It is also the order of the parts of the bar. */
+export const breakdownOrder: WorthKind[] = ['liquid', 'card', 'investment'];
+
+/**
+ * The Accounts of each kind, with the largest balance first. An archived Account shows only when
+ * its balance is not zero, so the rows always add up to the group total. It shows last.
+ */
+export function worthBreakdown(result: NetWorth): WorthGroup[] {
+  const combined = result.series.length === 1;
+  const [main] = result.series;
+  const currencyOrder = (row: BalanceRow) =>
+    combined ? 0 : result.series.findIndex((series) => series.currencyCode === row.currencyCode);
+  const size = (row: BalanceRow) =>
+    Math.abs(combined ? (row.mainMinor ?? row.balanceMinor) : row.balanceMinor);
+  const shown = result.accounts
+    .filter((row) => !row.archived || row.balanceMinor !== 0)
+    .sort(
+      (a, b) =>
+        (a.archived ?? 0) - (b.archived ?? 0) ||
+        currencyOrder(a) - currencyOrder(b) ||
+        size(b) - size(a) ||
+        a.name.localeCompare(b.name),
+    );
+  return breakdownOrder.flatMap((kind) => {
+    const accounts = shown.filter((row) => compositionPart[row.kind] === kind);
+    if (!accounts.length) return [];
+    return [
+      {
+        kind,
+        accounts,
+        totals: result.series
+          .filter(
+            ({ currencyCode }) =>
+              combined || accounts.some((row) => row.currencyCode === currencyCode),
+          )
+          .map(({ currencyCode, composition }) => ({
+            currencyCode,
+            amountMinor: composition[kind],
+          })),
+        share: combined && main.totalMinor > 0 ? main.composition[kind] / main.totalMinor : null,
+      },
+    ];
+  });
+}
+
+/**
+ * The sizes of the parts of the composition bar. A card bill takes its part out of the Liquid
+ * part, so Liquid and the bill together show the money in Liquid Accounts.
+ */
+export function compositionBar({ liquid, card, investment }: Composition): Composition {
+  const bill = Math.max(0, -card);
+  return {
+    liquid: Math.max(0, liquid - bill),
+    card: bill,
+    investment: Math.max(0, investment),
   };
 }
