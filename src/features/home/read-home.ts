@@ -1,5 +1,5 @@
 import { creditCardBills } from '@/lib/credit-cards';
-import { isCreditCardAccount, queryAccounts } from '@/lib/account-kind';
+import { accountKindSql, isCreditCardAccount, queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions } from '@/lib/ledger-store';
 import type { DisplayRate } from '@/lib/display-rate';
@@ -48,11 +48,14 @@ function activityRow({
     : row;
 }
 const listOrder = 'ORDER BY t.date DESC, t.id DESC';
+/** SQL that is true when Home shows the Transactions of the Account with the id `accountId`. */
+const showsOnHomeSql = (accountId: string) =>
+  `EXISTS (SELECT 1 FROM accounts a WHERE a.id = ${accountId}
+    AND ${accountKindSql('a')} <> 'INVESTMENT')`;
 const scopeFilter = (accountId: number | null) =>
   accountId === null
     ? {
-        sql: `(t.accountId NOT IN (SELECT accountId FROM investments)
-          OR t.transferAccountId NOT IN (SELECT accountId FROM investments))`,
+        sql: `(${showsOnHomeSql('t.accountId')} OR ${showsOnHomeSql('t.transferAccountId')})`,
         params: [],
       }
     : { sql: '(t.accountId = ? OR t.transferAccountId = ?)', params: [accountId, accountId] };
@@ -201,7 +204,7 @@ export async function homeDeckData(today: number): Promise<{
       FROM accounts a
       LEFT JOIN legs l ON l.accountId = a.id
       LEFT JOIN transactions t ON t.id = l.transactionId
-      WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
+      WHERE a.archived = 0 AND ${accountKindSql('a')} <> 'INVESTMENT'
       GROUP BY a.id ORDER BY a.name, a.id`,
       [today, today],
     ),
@@ -217,7 +220,7 @@ export async function homeDeckData(today: number): Promise<{
   return {
     // A card that stops being a card after the Account read has no Bill. It waits for the next read.
     accounts: accounts.flatMap((row): DeckAccount[] => {
-      const account = { ...row, archived: false as const };
+      const account = { ...row, archived: false } satisfies { archived: false };
       if (!isCreditCardAccount(account)) return [account];
       const bill = bills.find(({ accountId }) => accountId === account.id);
       return bill ? [{ ...account, bill }] : [];
