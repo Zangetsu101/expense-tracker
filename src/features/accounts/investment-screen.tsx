@@ -31,7 +31,7 @@ import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances } from '@/lib/reports';
 import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { accountsOverviewQuery } from './queries';
+import { accountsOverviewQuery, type AccountsOverview } from './queries';
 import { useAccountSheet } from './account-editor';
 import { ArchiveConfirmSheet, DeleteConfirmSheet, WriteError } from './view';
 
@@ -160,6 +160,13 @@ function UpdateValueButton({ disabled, onPress }: { disabled?: boolean; onPress?
   );
 }
 
+/**
+ * The Liquid Accounts that can send money to the Investment or receive it. The screen and its
+ * loading view both use this list, so that they agree.
+ */
+const cashAccounts = (accounts: AccountsOverview['accounts']) =>
+  accounts.filter(isActiveAccount).filter(isLiquidAccount);
+
 function NeedsLiquidAccount() {
   return <Text style={{ color: c.muted }}>Add a liquid Account to receive dividends.</Text>;
 }
@@ -196,7 +203,7 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
             <FormButton label="Dividend" variant="secondary" style={styles.actionButton} disabled />
             <FormButton label="Withdraw" variant="secondary" style={styles.actionButton} disabled />
           </View>
-          {overview && !overview.accounts.some(isLiquidAccount) && <NeedsLiquidAccount />}
+          {overview && cashAccounts(overview.accounts).length === 0 && <NeedsLiquidAccount />}
           <Text style={styles.historyHeading}>History</Text>
         </View>
         {[0, 1].map((row) => (
@@ -409,7 +416,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const totalReturn = investmentReturnTotals(metrics, overview.rate)
     .map((row) => formatBalance(row.amountMinor, row.currencyCode))
     .join(' · ');
-  const liquid = overview.accounts.filter(isActiveAccount).filter(isLiquidAccount);
+  const liquid = cashAccounts(overview.accounts);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
