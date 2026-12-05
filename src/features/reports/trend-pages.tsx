@@ -572,6 +572,9 @@ function formatGroupTotal(minor: number, currency: string) {
   return rounded === minor ? amount : `≈ ${amount}`;
 }
 
+/** A word joiner after the minus sign stops a line break inside the amount. */
+const keepSignWithAmount = (amount: string) => amount.replace('−', '−\u2060');
+
 function shareText(share: number) {
   const percent = Math.abs(share * 100);
   const digits = percent < 1 ? percent.toFixed(1) : String(Math.round(percent));
@@ -757,14 +760,14 @@ function GroupSection({ group, display }: { group: WorthGroup; display: Display 
         </View>
         <Text
           style={{
-            flexShrink: 1,
+            maxWidth: '60%',
             textAlign: 'right',
             color,
             fontWeight: '600',
             fontVariant: ['tabular-nums'],
           }}
         >
-          {totals.join(' · ')}
+          {totals.map(keepSignWithAmount).join(' · ')}
         </Text>
         <Text style={{ color: c.muted, transform: [{ rotate: open ? '90deg' : '0deg' }] }}>›</Text>
       </Pressable>
