@@ -88,7 +88,7 @@ function AccountsSheetHost({
   overview?: AccountsOverview;
   pending: boolean;
   error?: string;
-  onRunAction: (work: () => Promise<void>) => void;
+  onRunAction: (action: () => Promise<void>) => void;
   onEdit: (account: ManagedAccount) => void;
   onChangeSheet: (sheet: ActiveSheet) => void;
 }) {
@@ -205,12 +205,12 @@ export default function AccountsScreen() {
     setActiveSheet(next);
   }
 
-  function runAction(work: () => Promise<void>) {
+  function runAction(action: () => Promise<void>) {
     if (pending) return;
     setActionError(undefined);
     startAction(async () => {
       try {
-        await work();
+        await action();
         setActiveSheet(null);
       } catch (error) {
         setActionError(String(error));

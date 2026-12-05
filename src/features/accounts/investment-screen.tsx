@@ -393,13 +393,13 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   });
   const account = overview.accounts.find((item) => item.id === id && item.isInvestment);
   const metrics = overview.investments.find((item) => item.id === id);
-  const [archiving, setArchiving] = useState(false);
+  const [archiveSheetOpen, setArchiveSheetOpen] = useState(false);
   const [archivePending, startArchive] = useTransition();
   const [archiveError, setArchiveError] = useState<string>();
   const accountSheet = useAccountSheet(overview.accounts, {
     onArchive: () => {
       setArchiveError(undefined);
-      setArchiving(true);
+      setArchiveSheetOpen(true);
     },
   });
   const [updating, setUpdating] = useState(false);
@@ -416,12 +416,12 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
-  const runArchiveAction = (work: () => Promise<void>) => {
+  const runArchiveAction = (action: () => Promise<void>) => {
     if (archivePending) return;
     setArchiveError(undefined);
     startArchive(async () => {
       try {
-        await work();
+        await action();
       } catch (error) {
         setArchiveError(String(error));
       }
@@ -430,7 +430,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const confirmArchive = () =>
     runArchiveAction(async () => {
       await archiveAccount(id);
-      setArchiving(false);
+      setArchiveSheetOpen(false);
       router.back();
     });
   const restore = () => runArchiveAction(() => restoreAccount(id));
@@ -554,7 +554,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         renderItem={({ item }) => <HistoryRow row={item} />}
       />
       {accountSheet.sheet}
-      {archiving && (
+      {archiveSheetOpen && (
         <ArchiveConfirmSheet
           account={account}
           balance={balance}
@@ -562,7 +562,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
           pending={archivePending}
           error={archiveError}
           onConfirm={confirmArchive}
-          onClose={() => setArchiving(false)}
+          onClose={() => setArchiveSheetOpen(false)}
         />
       )}
       {updating && (
