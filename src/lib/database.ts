@@ -1,4 +1,5 @@
 import { queryAccounts, type AccountKind } from './account-kind.ts';
+import { accountRoleSql } from './account-roles.ts';
 import { defaultCurrencyCode } from './currency.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { openLedger } from './legs-schema.ts';
@@ -75,7 +76,7 @@ export async function setFavoriteAccount(accountId: number) {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     const account = await tx.getFirstAsync<{ id: number }>(
-      'SELECT id FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)',
+      `SELECT id FROM accounts WHERE id = ? AND ${accountRoleSql('favorite', 'id')}`,
       [accountId],
     );
     if (!account) throw new Error('Choose an active regular Account or Credit Card as Favorite.');

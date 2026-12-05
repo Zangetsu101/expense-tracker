@@ -27,8 +27,12 @@ A Transaction that reduces what is owed in one Direction without moving money. I
 A place money sits, such as cash, a bank account, a Credit Card, or an Investment. MoneyLover calls this a “wallet.” An Account has one Currency.
 _Avoid_: Wallet
 
+**Liquid Account**:
+An Account that holds spendable money, such as cash or a bank account. It is not a Credit Card and not an Investment.
+_Avoid_: Regular Account, cash account
+
 **Credit Card**:
-An Account that tracks money owed to a card issuer. It may name a liquid Account as the default source for settlement.
+An Account that tracks money owed to a card issuer. It may name a Liquid Account as the default source for settlement.
 
 **Investment**:
 An Account that holds invested assets. Its value includes the capital in that Account and the gain or loss from Valuations.
@@ -37,7 +41,7 @@ An Account that holds invested assets. Its value includes the capital in that Ac
 A Transaction with one signed Leg that records a gain or loss on an Investment.
 
 **Dividend**:
-An Income Transaction that a liquid Account receives from an Investment. The Dividend contributes to the return of that Investment.
+An Income Transaction that a Liquid Account receives from an Investment. The Dividend contributes to the return of that Investment.
 
 **Bill**:
 The amount owed at the most recent statement date, reduced by subsequent payments and refunds. Without a statement day, the Bill is all currently owed. Purchases after the statement are not billed yet.

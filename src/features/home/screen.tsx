@@ -13,6 +13,7 @@ import {
 } from '@tanstack/react-query';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { accountParams } from '@/lib/account-selection';
+import { canFillRole } from '@/lib/account-roles';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
@@ -101,7 +102,7 @@ function Home({ reset }: { reset: () => void }) {
     const bill = isCreditCard(account) ? account.bill : undefined;
     const source =
       bill?.parentAccountId ??
-      deck.accounts.find((a) => !isCreditCard(a) && a.id !== account.id)?.id;
+      deck.accounts.find((a) => canFillRole('cardPayer', a) && a.id !== account.id)?.id;
     router.push({
       pathname: '/quick-add',
       params: {

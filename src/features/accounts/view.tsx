@@ -14,12 +14,8 @@ import {
   withKind,
   type CreditCardSettings,
 } from '@/lib/account-kind';
-import {
-  isActiveLiquidAccount,
-  reverseAmountSign,
-  type AccountInput,
-  type ManagedAccount,
-} from '@/lib/accounts';
+import { canFillRole } from '@/lib/account-roles';
+import { reverseAmountSign, type AccountInput, type ManagedAccount } from '@/lib/accounts';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
@@ -331,7 +327,7 @@ export function AccountsHero({
   const { active, mainCurrency, currencies } = activeCurrencySummary(overview.accounts);
   if (active.length === 0) return null;
 
-  const liquidAccounts = active.filter(isActiveLiquidAccount);
+  const liquidAccounts = active.filter((account) => account.kind === 'LIQUID');
   const cardAccounts = active.filter((account) => account.kind === 'CREDIT_CARD');
   const investmentAccounts = active.filter((account) => account.kind === 'INVESTMENT');
 
@@ -558,7 +554,9 @@ export function CashAndBanksSection({
   disabled: boolean;
   onSelect: (account: ManagedAccount) => void;
 }) {
-  const accounts = overview.accounts.filter(isActiveLiquidAccount);
+  const accounts = overview.accounts.filter(
+    (account) => !account.archived && account.kind === 'LIQUID',
+  );
   if (accounts.length === 0) return null;
   return (
     <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
@@ -1027,7 +1025,7 @@ export function AccountActionsSheet({
             onPress={onSettleBill}
           />
         )}
-        {!account.isFavorite && account.kind !== 'INVESTMENT' && (
+        {!account.isFavorite && canFillRole('favorite', account) && (
           <SheetActionRow
             label="Set as Quick add favorite"
             trailing="☆"
@@ -1230,7 +1228,7 @@ export function AddAccountSheet({
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
   const submitLabel = form.id ? 'Save account' : copy.createLabel;
-  const payers = accounts.filter((a) => isActiveLiquidAccount(a) && a.id !== form.id);
+  const payers = accounts.filter((a) => canFillRole('cardPayer', a) && a.id !== form.id);
   return (
     <AppSheet
       pending={pending}

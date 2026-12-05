@@ -1,4 +1,5 @@
 import { accountKindSql, type AccountKindName } from './account-kind.ts';
+import { canFillRole } from './account-roles.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { database, epochDay } from './database';
@@ -96,7 +97,7 @@ export async function addTransfer(input: TransferInput & { date?: Date; tagText?
       ...sides(input, received),
     });
     const visible = new Set(
-      [first, second].filter((account) => account.kind !== 'INVESTMENT').map(({ id }) => id),
+      [first, second].filter((account) => canFillRole('homeActivity', account)).map(({ id }) => id),
     );
     accountIds = [input.fromAccountId, input.toAccountId].filter((id) => visible.has(id));
     await addTransactionTags(tx, id, tags);

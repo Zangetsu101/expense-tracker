@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { FormButton } from '@/components/form-controls';
+import { canFillRole } from '@/lib/account-roles';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
 import type { Person } from '@/lib/lending';
@@ -370,10 +371,11 @@ export function EditForm({
                         accounts={
                           transfer
                             ? readyAccounts
-                            : readyAccounts.filter(
-                                (item) =>
-                                  item.kind !== 'INVESTMENT' &&
-                                  (!isDividend || item.kind !== 'CREDIT_CARD'),
+                            : readyAccounts.filter((item) =>
+                                canFillRole(
+                                  isDividend ? 'dividendDestination' : 'entryAccount',
+                                  item,
+                                ),
                               )
                         }
                         selectedId={source?.id}

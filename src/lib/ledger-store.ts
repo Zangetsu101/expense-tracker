@@ -1,6 +1,7 @@
 // Reads and writes of Transactions in the legs schema. Every write goes through
 // toTransactionRow() and toLegs(), so the rows always have the shape of their kind.
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { accountRoleSql } from './account-roles.ts';
 import {
   parseTransaction,
   toLegs,
@@ -116,10 +117,11 @@ async function assertAllowedAccount(tx: Reader, transaction: NewTransaction) {
     transaction.kind === 'WRITE_OFF'
   )
     return;
-  const investment = await tx.getFirstAsync('SELECT 1 FROM investments WHERE accountId = ?', [
-    transaction.accountId,
-  ]);
-  if (investment) throw new Error('Choose a regular Account or Credit Card.');
+  const notAllowed = await tx.getFirstAsync(
+    `SELECT 1 FROM accounts WHERE id = ? AND NOT ${accountRoleSql('entryAccount', 'id')}`,
+    [transaction.accountId],
+  );
+  if (notAllowed) throw new Error('Choose a regular Account or Credit Card.');
 }
 
 /** Saves a new Transaction with its legs, and returns its id. */

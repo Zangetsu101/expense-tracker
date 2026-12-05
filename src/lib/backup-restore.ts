@@ -1,5 +1,6 @@
 // Restore inserts the rows of v2 and v3 backups directly into the legs schema.
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { accountRoleSql } from './account-roles.ts';
 import { backupV3Tables, type BackupV2, type BackupV3 } from './backup-v2.ts';
 
 export type Connection = Pick<SQLiteDatabase, 'execAsync' | 'getAllAsync' | 'getFirstAsync'>;
@@ -121,7 +122,7 @@ export async function restoreLegsRows(tx: Writer, data: BackupV2 | BackupV3) {
   await tx.execAsync("DELETE FROM app_settings WHERE key IN ('favoriteAccountId', 'displayRate')");
   if (favoriteAccountId !== null) {
     const favorite = await tx.runAsync(
-      "INSERT INTO app_settings (key, value) SELECT 'favoriteAccountId', json(id) FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)",
+      `INSERT INTO app_settings (key, value) SELECT 'favoriteAccountId', json(id) FROM accounts WHERE id = ? AND ${accountRoleSql('favorite', 'id')}`,
       [favoriteAccountId],
     );
     if (favorite.changes !== 1)

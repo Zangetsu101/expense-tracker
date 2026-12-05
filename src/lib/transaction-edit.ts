@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { accountRoleSql } from './account-roles.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { lendingEditWarnings, type LendingResult } from './lending.ts';
 import { database, epochDay } from './database';
@@ -174,8 +175,8 @@ async function editTransaction(
   }
   if (original.dividendInvestmentName && common.accountId !== original.accountId) {
     const nonLiquid = await db.getFirstAsync(
-      'SELECT 1 FROM investments WHERE accountId = ? UNION SELECT 1 FROM credit_cards WHERE accountId = ?',
-      [common.accountId, common.accountId],
+      `SELECT 1 FROM accounts WHERE id = ? AND NOT ${accountRoleSql('dividendDestination', 'id')}`,
+      [common.accountId],
     );
     if (nonLiquid) throw new Error('A Dividend needs Income on a liquid destination Account.');
   }

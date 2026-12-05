@@ -9,6 +9,7 @@ import {
   type CategoryScope,
 } from '@/features/transaction-form/queries';
 import { accountsQuery } from '@/lib/account-queries';
+import { canFillRole } from '@/lib/account-roles';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
   removeSplitPerson,
@@ -237,7 +238,7 @@ function QuickAddForm() {
       ? params.currency
       : undefined;
   const selectedAccount = accounts.find(
-    (item) => item.id === accountId && (mode === 'TRANSFER' || item.kind !== 'INVESTMENT'),
+    (item) => item.id === accountId && (mode === 'TRANSFER' || canFillRole('entryAccount', item)),
   );
   const splitCurrency =
     mode === 'EXPENSE' && split.people.length ? selectedAccount?.currencyCode : undefined;
@@ -261,7 +262,10 @@ function QuickAddForm() {
   const accountLabel = `${incoming ? 'Into' : 'From'} ${account?.name ?? 'an account'}`;
   const destination = destinations.find((item) => item.id === toId);
   const canPayDividend =
-    mode === 'TRANSFER' && account?.kind === 'INVESTMENT' && destination?.kind === 'LIQUID';
+    mode === 'TRANSFER' &&
+    account?.kind === 'INVESTMENT' &&
+    !!destination &&
+    canFillRole('dividendDestination', destination);
   const dividend = canPayDividend && dividendSelected;
   const dividendCategories = useQuery({ ...categoriesQuery('INCOME'), enabled: false });
   const lastCategory = useQuery({
@@ -535,7 +539,7 @@ function QuickAddForm() {
                       accounts={
                         mode === 'TRANSFER'
                           ? readyAccounts
-                          : readyAccounts.filter((item) => item.kind !== 'INVESTMENT')
+                          : readyAccounts.filter((item) => canFillRole('entryAccount', item))
                       }
                       selectedId={accountId}
                       label={accountLabel}
@@ -558,9 +562,10 @@ function QuickAddForm() {
                         selectedId={toId}
                         label={destinationLabel}
                         disabled={saving}
-                        onSelect={({ id, kind }) => {
-                          setToId(id);
-                          if (kind !== 'LIQUID') setDividendSelected(false);
+                        onSelect={(selected) => {
+                          setToId(selected.id);
+                          if (!canFillRole('dividendDestination', selected))
+                            setDividendSelected(false);
                         }}
                         onPreset={
                           'applyReceivedPreset' in amountActions
@@ -730,7 +735,7 @@ function QuickAddForm() {
             <AmountSuggestions
               scope={categoryScope}
               categories={categoryRead.data}
-              accounts={accounts.filter((item) => item.kind !== 'INVESTMENT')}
+              accounts={accounts.filter((item) => canFillRole('entryAccount', item))}
               accountChosen={accountChosen}
               keypadText={amountDraft.entry.amount}
               open={editing && !deferKeypad && !saving}

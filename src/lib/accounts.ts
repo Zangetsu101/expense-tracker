@@ -5,6 +5,7 @@ import {
   type AccountKind,
   type AccountKindName,
 } from './account-kind.ts';
+import { accountRoleSql, canFillRole } from './account-roles.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
 
@@ -16,10 +17,6 @@ export type ManagedAccount = {
   isFavorite: number;
   archived?: number;
 } & AccountKind;
-
-export function isActiveLiquidAccount(account: ManagedAccount): boolean {
-  return !account.archived && account.kind === 'LIQUID';
-}
 
 export function reverseAmountSign(value: string): string {
   const amount = value.trim();
@@ -87,7 +84,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
       [name, id ?? -1],
     );
     if (existing) throw new Error('An Account with this name already exists.');
-    if (input.kind !== 'LIQUID') {
+    if (!canFillRole('cardPayer', input)) {
       const child = await tx.getFirstAsync('SELECT 1 FROM credit_cards WHERE parentAccountId = ?', [
         id ?? -1,
       ]);
@@ -95,7 +92,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
         throw new Error('Change the cards that pay from this Account before converting it.');
       if (card?.parentAccountId != null) {
         const parent = await tx.getFirstAsync<{ currencyCode: string }>(
-          'SELECT currencyCode FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM credit_cards) AND id NOT IN (SELECT accountId FROM investments)',
+          `SELECT currencyCode FROM accounts WHERE id = ? AND ${accountRoleSql('cardPayer', 'id')}`,
           [card.parentAccountId],
         );
         if (!parent || card.parentAccountId === id)
@@ -145,7 +142,7 @@ export async function archiveAccount(id: number): Promise<void> {
     if (account.isFavorite) {
       const replacement = await tx.getFirstAsync<{ id: number }>(
         `SELECT a.id FROM accounts a
-        WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
+        WHERE ${accountRoleSql('favorite', 'a.id')}
         ORDER BY a.name COLLATE NOCASE, a.id LIMIT 1`,
         [],
       );
@@ -171,7 +168,7 @@ export async function restoreAccount(id: number): Promise<void> {
     );
     if (!account) throw new Error('Account not found.');
     await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
-    if (account.kind !== 'INVESTMENT') {
+    if (canFillRole('favorite', { kind: account.kind })) {
       const hasFavorite = await tx.getFirstAsync<{ value: string }>(
         "SELECT value FROM app_settings WHERE key = 'favoriteAccountId'",
         [],

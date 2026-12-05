@@ -651,3 +651,30 @@ test('changing a lending action warns about credit for both the old and new peop
     );
   }
 });
+
+test('a Dividend can move only to another liquid Account', async () => {
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
+    (30, 'Dividend Card', 'BDT'), (31, 'Dividend Stocks', 'BDT'), (32, 'Old Bank', 'BDT');
+  INSERT INTO credit_cards (accountId) VALUES (30);
+  INSERT INTO investments (accountId) VALUES (31);
+  UPDATE accounts SET archived = 1 WHERE id = 32;
+  INSERT OR IGNORE INTO categories (id, name, type) VALUES (20, 'Salary', 'INCOME');`);
+  addTransaction(sqlite, {
+    id: 30,
+    type: 'INCOME',
+    amountMinor: 100,
+    date: 20001,
+    accountId: 1,
+    categoryId: 20,
+  });
+  sqlite.exec(
+    'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (30, 31)',
+  );
+  const edit = { note: '', excludeFromReport: false, tagText: '' };
+  await assert.rejects(
+    saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 30 }),
+    /liquid destination Account/,
+  );
+  await saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 32 });
+  assert.equal((await loadEditableTransaction(30)).accountId, 32);
+});
