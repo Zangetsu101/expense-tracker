@@ -169,16 +169,18 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
           selected={accountId === undefined}
           onPress={() => selectAccount(undefined)}
         />
-        {accounts.map((item) => (
-          <AccountSheet.Option
-            key={item.id}
-            name={item.name}
-            detail={item.currencyCode}
-            favorite={!!item.isFavorite}
-            selected={accountId === item.id}
-            onPress={() => selectAccount(item.id)}
-          />
-        ))}
+        {accounts
+          .filter((item) => !item.archived)
+          .map((item) => (
+            <AccountSheet.Option
+              key={item.id}
+              name={item.name}
+              detail={item.currencyCode}
+              favorite={!!item.isFavorite}
+              selected={accountId === item.id}
+              onPress={() => selectAccount(item.id)}
+            />
+          ))}
       </AccountSheet>
     );
   return (

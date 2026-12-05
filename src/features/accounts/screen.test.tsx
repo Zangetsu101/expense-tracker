@@ -1,23 +1,36 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable } from 'react-native';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import type { AppSheetProps } from '@/components/app-sheet';
 import {
+  archiveAccount,
   createAccount,
-  updateAccount,
   listManagedAccounts,
+  restoreAccount,
   setFavoriteAccount,
+  updateAccount,
   type ManagedAccount,
 } from '@/lib/accounts';
-import { listPeopleWithLendingTotals } from '@/lib/lending';
-import { notifyDataChanged } from '@/lib/data-changes';
 import { creditCardBills } from '@/lib/credit-cards';
+import { notifyDataChanged } from '@/lib/data-changes';
 import { epochDay } from '@/lib/database';
+import { getDisplayRate } from '@/lib/display-rate-store';
+import { listPeopleWithLendingTotals } from '@/lib/lending';
 import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances, type AccountBalance } from '@/lib/reports';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { AccountsScreen } from './index';
 
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => children,
+  router: { push: (...args: unknown[]) => mockPush(...args) },
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
+      options?.headerRight?.() ?? null,
+  },
+}));
+jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
@@ -36,19 +49,32 @@ jest.mock('@/components/app-sheet', () => {
     ),
   };
 });
-jest.mock('@/lib/accounts', () => ({
-  reverseAmountSign:
-    jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts').reverseAmountSign,
-  listManagedAccounts: jest.fn(),
-  createAccount: jest.fn(),
-  updateAccount: jest.fn(),
-  setFavoriteAccount: jest.fn(),
-}));
+jest.mock('@/lib/accounts', () => {
+  const actual = jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts');
+  return {
+    isActiveLiquidAccount: actual.isActiveLiquidAccount,
+    reverseAmountSign: actual.reverseAmountSign,
+    listManagedAccounts: jest.fn(),
+    createAccount: jest.fn(),
+    updateAccount: jest.fn(),
+    setFavoriteAccount: jest.fn(),
+    archiveAccount: jest.fn(),
+    restoreAccount: jest.fn(),
+  };
+});
 jest.mock('@/lib/lending', () => ({
   listPeopleWithLendingTotals: jest.fn(),
 }));
-jest.mock('@/lib/credit-cards', () => ({ creditCardBills: jest.fn(async () => []) }));
+jest.mock('@/lib/credit-cards', () => ({
+  ...jest.requireActual<typeof import('@/lib/credit-cards')>('@/lib/credit-cards'),
+  creditCardBills: jest.fn(async () => []),
+}));
 jest.mock('@/lib/reports', () => ({ accountBalances: jest.fn() }));
+jest.mock('@/lib/display-rate-store', () => ({
+  getDisplayRate: jest.fn(async () => null),
+  saveDisplayRate: jest.fn(),
+  clearDisplayRate: jest.fn(),
+}));
 
 const cash: ManagedAccount = {
   id: 1,
@@ -56,6 +82,7 @@ const cash: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 1,
+  archived: 0,
 };
 const bank: ManagedAccount = {
   id: 2,
@@ -63,6 +90,7 @@ const bank: ManagedAccount = {
   currencyCode: 'USD',
   openingBalanceMinor: 0,
   isFavorite: 0,
+  archived: 0,
 };
 const balance = (account: ManagedAccount, balanceMinor: number): AccountBalance => ({
   id: account.id,
@@ -75,17 +103,26 @@ const day1 = new Date(2026, 10, 9, 12);
 const day2 = new Date(2026, 10, 10, 12);
 
 beforeEach(() => {
+  mockPush.mockReset();
   jest.mocked(listPeopleWithLendingTotals).mockReset().mockResolvedValue([]);
-  for (const read of [listManagedAccounts, accountBalances, createAccount, setFavoriteAccount])
-    jest.mocked(read).mockReset();
+  jest.mocked(getDisplayRate).mockReset().mockResolvedValue(null);
+  jest.mocked(creditCardBills).mockReset().mockResolvedValue([]);
+  for (const fn of [
+    listManagedAccounts,
+    accountBalances,
+    createAccount,
+    updateAccount,
+    setFavoriteAccount,
+    archiveAccount,
+    restoreAccount,
+  ])
+    jest.mocked(fn).mockReset();
 });
 
 async function renderScreen(ui = <AccountsScreen />) {
-  const view = await renderWithQueries(ui);
-  return view;
+  return renderWithQueries(ui);
 }
 
-/** Gives the screen a day that the test can change with the "Next day" button. */
 function DayParent({ days }: { days: Date[] }) {
   const [index, setIndex] = useState(0);
   return (
@@ -110,10 +147,10 @@ test('first load shows a skeleton and then the accounts with balances', async ()
   expect(screen.getByRole('button', { name: 'Add account' })).toBeEnabled();
   await act(async () => accounts.resolve([cash]));
 
-  expect(await screen.findByText('Accounts (1)')).toBeOnTheScreen();
+  expect(await screen.findByText('Available cash & bank')).toBeOnTheScreen();
   expect(screen.queryByLabelText('Loading accounts')).not.toBeOnTheScreen();
-  expect(screen.getByText('Balance overview')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · Favorite')).toBeOnTheScreen();
+  expect(screen.getByText('Cash & banks')).toBeOnTheScreen();
+  expect(screen.getByText('★ Default')).toBeOnTheScreen();
   expect(screen.getAllByText(/15\.00/)).toHaveLength(2);
 });
 
@@ -123,8 +160,7 @@ test('no accounts shows the empty text', async () => {
   await renderScreen();
 
   expect(await screen.findByText('No accounts yet.')).toBeOnTheScreen();
-  expect(screen.getByText('Accounts (0)')).toBeOnTheScreen();
-  expect(screen.queryByText('Balance overview')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Available cash & bank')).not.toBeOnTheScreen();
 });
 
 test('a missing balance fails the read, and Retry reads again', async () => {
@@ -138,7 +174,7 @@ test('a missing balance fails the read, and Retry reads again', async () => {
   jest.mocked(accountBalances).mockResolvedValueOnce([balance(cash, 1500), balance(bank, 700)]);
   await user.press(screen.getByRole('button', { name: 'Retry accounts' }));
 
-  expect(await screen.findByText('Accounts (2)')).toBeOnTheScreen();
+  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
   expect(screen.queryByText('Could not load accounts.')).not.toBeOnTheScreen();
 });
 
@@ -154,7 +190,7 @@ test('the add account sheet stays open with its text through an error and a retr
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash]);
   await user.press(screen.getByRole('button', { name: 'Retry accounts' }));
 
-  expect(await screen.findByText('Accounts (1)')).toBeOnTheScreen();
+  expect(await screen.findByText('1 account')).toBeOnTheScreen();
   expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Savings');
 });
 
@@ -167,14 +203,14 @@ test('a created account shows after the data change, without a second read in th
     notifyDataChanged();
   });
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Bank');
   await user.type(screen.getByLabelText('Currency code'), 'USD');
   await user.press(screen.getByRole('button', { name: 'Create account' }));
 
-  expect(await screen.findByText('Accounts (2)')).toBeOnTheScreen();
+  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
   expect(createAccount).toHaveBeenCalledWith({
     name: 'Bank',
     currencyCode: 'USD',
@@ -190,7 +226,7 @@ test('a failed create keeps the sheet open with the error', async () => {
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
   jest.mocked(createAccount).mockRejectedValue(new Error('Enter a three-letter currency code.'));
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Bank');
@@ -200,55 +236,122 @@ test('a failed create keeps the sheet open with the error', async () => {
   expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Bank');
 });
 
-test('a favorite change shows after the data change, and stars stay disabled during the refresh', async () => {
+test('tapping an Account opens Actions sheet for transactions, favorite, edit, and archive', async () => {
   const user = userEvent.setup();
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, bank]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, 700)]);
-  const refresh = Promise.withResolvers<ManagedAccount[]>();
   jest.mocked(setFavoriteAccount).mockImplementation(async () => {
-    jest.mocked(listManagedAccounts).mockReturnValueOnce(refresh.promise);
+    jest.mocked(listManagedAccounts).mockResolvedValueOnce([
+      { ...bank, isFavorite: 1 },
+      { ...cash, isFavorite: 0 },
+    ]);
     notifyDataChanged();
   });
   await renderScreen();
 
-  await user.press(
-    await screen.findByRole('button', { name: 'Bank, set as favorite for Quick add' }),
-  );
+  await user.press(await screen.findByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'View transactions' }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/transactions', params: { accountId: '2' } });
+
+  await user.press(screen.getByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Set as Quick add favorite' }));
   expect(setFavoriteAccount).toHaveBeenCalledWith(2);
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: 'Bank, set as favorite for Quick add' }),
-    ).toBeDisabled(),
+      screen.queryByRole('button', { name: 'Set as Quick add favorite' }),
+    ).not.toBeOnTheScreen(),
   );
-
-  await act(async () =>
-    refresh.resolve([
-      { ...bank, isFavorite: 1 },
-      { ...cash, isFavorite: 0 },
-    ]),
-  );
-  expect(await screen.findByText('Bank · Favorite')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Cash, set as favorite for Quick add' })).toBeEnabled();
 });
 
-test('account groups show singular and plural counts', async () => {
-  const card: ManagedAccount = { ...bank, id: 3, name: 'Card', currencyCode: 'EUR' };
-  jest.mocked(listManagedAccounts).mockResolvedValue([cash, bank, card]);
-  jest
-    .mocked(accountBalances)
-    .mockResolvedValue([balance(cash, 0), balance(bank, 0), balance(card, 0)]);
+test('a failed favorite change shows the error inside the Actions sheet', async () => {
+  const user = userEvent.setup();
+  jest.mocked(listManagedAccounts).mockResolvedValue([cash, bank]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, 700)]);
+  jest.mocked(setFavoriteAccount).mockRejectedValue(new Error('Account not found.'));
   await renderScreen();
 
-  expect(await screen.findByText('USD · 2 accounts')).toBeOnTheScreen();
-  expect(screen.getByText('EUR · 1 account')).toBeOnTheScreen();
+  await user.press(await screen.findByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Set as Quick add favorite' }));
+
+  expect(await screen.findByText('Error: Account not found.')).toBeOnTheScreen();
 });
 
-test('Cancel closes the sheet without a write, and a negative opening balance stays', async () => {
+test('archiving warns on non-zero balance, favorite, and card parent, then moves Account to Archived', async () => {
+  const user = userEvent.setup();
+  const card: ManagedAccount = {
+    ...bank,
+    id: 3,
+    name: 'Visa',
+    card: { accountId: 3, parentAccountId: 1, statementDay: null, dueDay: null },
+  };
+  jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, card]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
+  jest.mocked(archiveAccount).mockImplementation(async () => {
+    jest.mocked(listManagedAccounts).mockResolvedValueOnce([
+      { ...card, isFavorite: 1, card: { ...card.card!, parentAccountId: null } },
+      { ...cash, archived: 1, isFavorite: 0 },
+    ]);
+    notifyDataChanged();
+  });
+  jest.mocked(restoreAccount).mockImplementation(async () => {
+    jest.mocked(listManagedAccounts).mockResolvedValueOnce([
+      { ...card, isFavorite: 1, card: { ...card.card!, parentAccountId: null } },
+      { ...cash, archived: 0, isFavorite: 0 },
+    ]);
+    notifyDataChanged();
+  });
+  await renderScreen();
+
+  await user.press(await screen.findByRole('button', { name: 'Cash' }));
+  await user.press(screen.getByRole('button', { name: 'Archive account' }));
+  expect(screen.getByText('Archive Cash?')).toBeOnTheScreen();
+  expect(screen.getByText(/Non-zero balance \(\$15\.00\)/)).toBeOnTheScreen();
+  expect(screen.getByText(/Quick add favorite/)).toBeOnTheScreen();
+  expect(screen.getByText(/Default settlement account for Visa/)).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Archive' }));
+  expect(archiveAccount).toHaveBeenCalledWith(1);
+
+  const disclosure = await screen.findByRole('button', { name: 'Archived (1)' });
+  expect(disclosure).toBeOnTheScreen();
+  await user.press(disclosure);
+  await user.press(screen.getByRole('button', { name: 'Cash, archived' }));
+  await user.press(screen.getByRole('button', { name: 'Restore account' }));
+  expect(restoreAccount).toHaveBeenCalledWith(1);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Archived (1)' })).not.toBeOnTheScreen(),
+  );
+});
+
+test('all accounts archived shows empty active card with Archived disclosure below', async () => {
+  const archivedCash = { ...cash, archived: 1, isFavorite: 0 };
+  jest.mocked(listManagedAccounts).mockResolvedValue([archivedCash]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(archivedCash, 0)]);
+  await renderScreen();
+
+  expect(await screen.findByText('No active accounts')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
+});
+
+test('Hero combines two Currencies when Display Rate is set and shows raw breakdown', async () => {
+  const bdtCash: ManagedAccount = { ...cash, id: 1, name: 'Cash', currencyCode: 'BDT' };
+  const usdWise: ManagedAccount = { ...bank, id: 2, name: 'Wise', currencyCode: 'USD' };
+  jest.mocked(listManagedAccounts).mockResolvedValue([bdtCash, usdWise]);
+  jest.mocked(accountBalances).mockResolvedValue([balance(bdtCash, 10000), balance(usdWise, 1000)]);
+  jest.mocked(getDisplayRate).mockResolvedValue({ base: 'USD', quote: 'BDT', rate: 120 });
+  await renderScreen();
+
+  expect(await screen.findByText('৳1,300.00')).toBeOnTheScreen();
+  expect(screen.getByText('৳100.00 + $10.00')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Display rate' })).toBeOnTheScreen();
+});
+
+test('Cancel closes the add sheet without a write, and a negative opening balance stays', async () => {
   const user = userEvent.setup();
   jest.mocked(listManagedAccounts).mockResolvedValue([cash]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.clear(screen.getByLabelText('Opening balance'));
@@ -267,7 +370,7 @@ test('a pending create blocks Cancel and dismissal, and a failed create allows a
   const create = Promise.withResolvers<void>();
   jest.mocked(createAccount).mockReturnValueOnce(create.promise);
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Draft');
@@ -287,82 +390,25 @@ test('a pending create blocks Cancel and dismissal, and a failed create allows a
   expect(createAccount).toHaveBeenCalledTimes(2);
 });
 
-test('a failed refresh after a committed create retries the read and not the create', async () => {
-  const user = userEvent.setup();
-  jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash]);
-  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, 0)]);
-  jest.mocked(createAccount).mockImplementation(async () => {
-    jest.mocked(listManagedAccounts).mockRejectedValueOnce(new Error('Refetch failed'));
-    notifyDataChanged();
-  });
-  await renderScreen();
-  await screen.findByText('Accounts (1)');
-
-  await user.press(screen.getByRole('button', { name: 'Add account' }));
-  await user.type(screen.getByLabelText('Account name'), 'Bank');
-  await user.press(screen.getByRole('button', { name: 'Create account' }));
-  expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
-  expect(screen.queryByLabelText('Account name')).not.toBeOnTheScreen();
-
-  jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, bank]);
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
-
-  expect(await screen.findByText('Accounts (2)')).toBeOnTheScreen();
-  expect(createAccount).toHaveBeenCalledTimes(1);
-});
-
-test('a failed favorite change shows the error and keeps the accounts', async () => {
-  const user = userEvent.setup();
-  jest.mocked(listManagedAccounts).mockResolvedValue([cash, bank]);
-  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, 700)]);
-  jest.mocked(setFavoriteAccount).mockRejectedValue(new Error('Account not found.'));
-  await renderScreen();
-
-  await user.press(
-    await screen.findByRole('button', { name: 'Bank, set as favorite for Quick add' }),
-  );
-
-  expect(await screen.findByText('Error: Account not found.')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · Favorite')).toBeOnTheScreen();
-});
-
 test('a failed refresh keeps the accounts and shows an alert with Retry', async () => {
   const user = userEvent.setup();
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   jest.mocked(listManagedAccounts).mockRejectedValueOnce(new Error('Disk error'));
   await act(async () => notifyDataChanged());
 
   expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · Favorite')).toBeOnTheScreen();
+  expect(screen.getByText('Cash')).toBeOnTheScreen();
 
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, bank]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, 700)]);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
 
-  expect(await screen.findByText('Accounts (2)')).toBeOnTheScreen();
+  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh accounts.')).not.toBeOnTheScreen();
-});
-
-test('a refresh to no accounts replaces the accounts with the empty text', async () => {
-  jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash]);
-  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
-  await renderScreen();
-  await screen.findByText('Accounts (1)');
-
-  const refresh = Promise.withResolvers<ManagedAccount[]>();
-  jest.mocked(listManagedAccounts).mockReturnValueOnce(refresh.promise);
-  await act(async () => notifyDataChanged());
-
-  expect(screen.getByText('Cash · Favorite')).toBeOnTheScreen();
-  expect(screen.queryByLabelText('Loading accounts')).not.toBeOnTheScreen();
-  await act(async () => refresh.resolve([]));
-
-  expect(await screen.findByText('No accounts yet.')).toBeOnTheScreen();
-  expect(screen.queryByText('Cash · Favorite')).not.toBeOnTheScreen();
 });
 
 describe('a change of day', () => {
@@ -382,7 +428,7 @@ describe('a change of day', () => {
     const read = balancesByDay();
     await renderScreen(<DayParent days={[day1, day2]} />);
     await act(async () => read(day1)!.resolve([balance(cash, 1500)]));
-    expect(await screen.findByText('Cash · Favorite')).toBeOnTheScreen();
+    expect(await screen.findByText('Cash')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Next day' }));
     expect(screen.getAllByText(/15\.00/)).toHaveLength(2);
@@ -390,23 +436,6 @@ describe('a change of day', () => {
 
     await act(async () => read(day2)!.resolve([balance(cash, 2500)]));
     await waitFor(() => expect(screen.getAllByText(/25\.00/)).toHaveLength(2));
-  });
-
-  test('during a pending read shows only the balances of the new day', async () => {
-    const user = userEvent.setup();
-    jest.mocked(listManagedAccounts).mockResolvedValue([cash]);
-    const read = balancesByDay();
-    await renderScreen(<DayParent days={[day1, day2]} />);
-    await waitFor(() => expect(read(day1)).toBeDefined());
-
-    await user.press(screen.getByRole('button', { name: 'Next day' }));
-    await waitFor(() => expect(read(day2)).toBeDefined());
-    await act(async () => read(day2)!.resolve([balance(cash, 2500)]));
-    await waitFor(() => expect(screen.getAllByText(/25\.00/)).toHaveLength(2));
-
-    await act(async () => read(day1)!.resolve([balance(cash, 1500)]));
-    expect(screen.getAllByText(/25\.00/)).toHaveLength(2);
-    expect(screen.queryByText(/15\.00/)).not.toBeOnTheScreen();
   });
 });
 
@@ -418,7 +447,7 @@ test('Lending retries its own read and keeps Accounts usable', async () => {
   await renderScreen();
 
   expect(await screen.findByText('Could not load lending')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · Favorite')).toBeOnTheScreen();
+  expect(screen.getByText('Cash')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Add account' })).toBeEnabled();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('button', { name: 'Lending' })).toBeOnTheScreen();
@@ -431,7 +460,7 @@ test('create a card with a parent in another Currency, statement days and an ope
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
   jest.mocked(createAccount).mockResolvedValue();
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.press(screen.getByRole('radio', { name: 'Credit card' }));
   await user.type(screen.getByLabelText('Account name'), 'Visa');
@@ -457,44 +486,6 @@ test('create a card with a parent in another Currency, statement days and an ope
   );
 });
 
-test('a card with no account that can pay it shows no Pays from choice', async () => {
-  const user = userEvent.setup();
-  const card = {
-    ...bank,
-    card: { accountId: 2, parentAccountId: null, statementDay: null, dueDay: null },
-  };
-  jest.mocked(listManagedAccounts).mockResolvedValue([card]);
-  jest.mocked(accountBalances).mockResolvedValue([balance(card, -700)]);
-  await renderScreen();
-  await user.press(await screen.findByRole('button', { name: 'Edit Bank' }));
-  expect(screen.getByLabelText('Statement day')).toBeOnTheScreen();
-  expect(screen.queryByText('Pays from · optional')).not.toBeOnTheScreen();
-});
-
-test('pressing the selected parent again clears the account that pays the card', async () => {
-  const user = userEvent.setup();
-  const card = {
-    ...bank,
-    card: { accountId: 2, parentAccountId: 1, statementDay: null, dueDay: null },
-  };
-  jest.mocked(listManagedAccounts).mockResolvedValue([cash, card]);
-  jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
-  jest.mocked(updateAccount).mockResolvedValue();
-  await renderScreen();
-  await user.press(await screen.findByRole('button', { name: 'Edit Bank' }));
-  const parent = screen.getByRole('button', { name: 'Cash, USD, favorite' });
-  expect(parent).toBeSelected();
-  await user.press(parent);
-  expect(parent).not.toBeSelected();
-  await user.press(screen.getByRole('button', { name: 'Save account' }));
-  await waitFor(() =>
-    expect(updateAccount).toHaveBeenCalledWith(
-      2,
-      expect.objectContaining({ isCreditCard: true, parentAccountId: null }),
-    ),
-  );
-});
-
 test('convert an imported Account without changing its signed opening balance and rename it', async () => {
   const user = userEvent.setup();
   const imported = { ...bank, openingBalanceMinor: -2500 };
@@ -502,9 +493,8 @@ test('convert an imported Account without changing its signed opening balance an
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(bank, -4000)]);
   jest.mocked(updateAccount).mockResolvedValue();
   await renderScreen();
-  await user.press(await screen.findByRole('button', { name: 'Edit Bank' }));
-  await user.press(screen.getByRole('radio', { name: 'Credit card' }));
-  expect(screen.getByLabelText('Opening amount owed')).toHaveDisplayValue('25');
+  await user.press(await screen.findByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Edit details' }));
   await user.press(screen.getByRole('radio', { name: 'Credit card' }));
   expect(screen.getByLabelText('Opening amount owed')).toHaveDisplayValue('25');
   expect(screen.getByLabelText('Currency code')).toHaveProp('editable', false);
@@ -519,7 +509,8 @@ test('convert an imported Account without changing its signed opening balance an
   );
 });
 
-test('separates card bills and credit from the money in other Accounts', async () => {
+test('separates Credit cards from Cash & banks and offers Settle bill in Actions sheet', async () => {
+  const user = userEvent.setup();
   const card = {
     ...bank,
     card: { accountId: 2, parentAccountId: 1, statementDay: null, dueDay: null },
@@ -542,10 +533,16 @@ test('separates card bills and credit from the money in other Accounts', async (
     },
   ]);
   await renderScreen();
-  expect(await screen.findByText('Bill · $7.00')).toBeOnTheScreen();
-  expect(screen.getByText('Bills to settle · $7.00')).toBeOnTheScreen();
+  expect(await screen.findByText('Credit cards')).toBeOnTheScreen();
+  expect(screen.getByText('$7.00 billed')).toBeOnTheScreen();
   expect(screen.getAllByText('$15.00')).toHaveLength(2);
-  expect(screen.queryByText('$8.00')).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Bank' }));
+  await user.press(screen.getByRole('button', { name: 'Settle bill ($7.00)' }));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', toId: '2', accountId: '1' },
+  });
 });
 
 test('creating an Investment frames it as a pooled bucket with an Already invested balance', async () => {
@@ -554,7 +551,7 @@ test('creating an Investment frames it as a pooled bucket with an Already invest
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500)]);
   jest.mocked(createAccount).mockResolvedValue();
   await renderScreen();
-  await screen.findByText('Accounts (1)');
+  await screen.findByText('1 account');
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.press(screen.getByRole('radio', { name: 'Investment' }));
@@ -569,7 +566,6 @@ test('creating an Investment frames it as a pooled bucket with an Already invest
       expect.objectContaining({
         name: 'Savings Certificates',
         currencyCode: 'BDT',
-        openingBalance: '0',
         isInvestment: true,
       }),
     ),

@@ -8,6 +8,7 @@ export type Account = {
   name: string;
   currencyCode: string;
   isFavorite: number;
+  archived?: number;
   isInvestment?: number;
   isCreditCard?: number;
 };
@@ -57,23 +58,25 @@ export function resetDatabase() {
   connection = undefined;
 }
 
-export async function listAccounts() {
+export async function listAccounts(options?: { includeArchived?: boolean }) {
+  const where = options?.includeArchived ? '' : 'WHERE a.archived = 0';
   return (await database()).getAllAsync<Account>(
-    `SELECT a.id, a.name, a.currencyCode, ${isFavoriteSql('a')} AS isFavorite,
+    `SELECT a.id, a.name, a.currencyCode, a.archived, ${isFavoriteSql('a')} AS isFavorite,
       EXISTS (SELECT 1 FROM investments WHERE accountId = a.id) AS isInvestment,
       EXISTS (SELECT 1 FROM credit_cards WHERE accountId = a.id) AS isCreditCard
     FROM accounts a
-    ORDER BY isFavorite DESC, a.name, a.id`,
+    ${where}
+    ORDER BY a.archived ASC, isFavorite DESC, a.name, a.id`,
   );
 }
 export async function setFavoriteAccount(accountId: number) {
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     const account = await tx.getFirstAsync<{ id: number }>(
-      'SELECT id FROM accounts WHERE id = ? AND id NOT IN (SELECT accountId FROM investments)',
+      'SELECT id FROM accounts WHERE id = ? AND archived = 0 AND id NOT IN (SELECT accountId FROM investments)',
       [accountId],
     );
-    if (!account) throw new Error('Choose a regular Account or Credit Card as Favorite.');
+    if (!account) throw new Error('Choose an active regular Account or Credit Card as Favorite.');
     await tx.runAsync(
       "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('favoriteAccountId', json(?))",
       [accountId],

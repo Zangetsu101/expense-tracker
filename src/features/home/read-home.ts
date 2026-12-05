@@ -198,12 +198,12 @@ export async function homeDeckData(today: number): Promise<{
       FROM accounts a
       LEFT JOIN legs l ON l.accountId = a.id
       LEFT JOIN transactions t ON t.id = l.transactionId
-      WHERE a.id NOT IN (SELECT accountId FROM investments)
+      WHERE a.archived = 0 AND a.id NOT IN (SELECT accountId FROM investments)
       GROUP BY a.id ORDER BY a.name, a.id`,
       [today, today],
     ),
     db.getAllAsync<{ currencyCode: string }>(
-      'SELECT DISTINCT currencyCode FROM accounts ORDER BY currencyCode',
+      'SELECT DISTINCT currencyCode FROM accounts WHERE archived = 0 ORDER BY currencyCode',
     ),
     getDisplayRate(),
     db.getFirstAsync<{ value: string }>('SELECT value FROM app_settings WHERE key = ?', [

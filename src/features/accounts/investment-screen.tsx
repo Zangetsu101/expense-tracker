@@ -17,7 +17,12 @@ import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
 import { parseRouteId } from '@/lib/account-selection';
-import { parseOpeningBalance } from '@/lib/accounts';
+import {
+  archiveAccount,
+  isActiveLiquidAccount,
+  parseOpeningBalance,
+  restoreAccount,
+} from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import {
   investmentHistory,
@@ -31,7 +36,7 @@ import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transact
 import { theme } from '@/theme';
 import { accountsOverviewQuery } from './queries';
 import { useAccountSheet } from './account-editor';
-import { WriteError } from './view';
+import { ArchiveConfirmSheet, WriteError } from './view';
 
 const c = theme.colors;
 const currentValueLineHeight = 40;
@@ -388,7 +393,15 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   });
   const account = overview.accounts.find((item) => item.id === id && item.isInvestment);
   const metrics = overview.investments.find((item) => item.id === id);
-  const accountSheet = useAccountSheet(overview.accounts);
+  const [archiveSheetOpen, setArchiveSheetOpen] = useState(false);
+  const [archivePending, startArchive] = useTransition();
+  const [archiveError, setArchiveError] = useState<string>();
+  const accountSheet = useAccountSheet(overview.accounts, {
+    onArchive: () => {
+      setArchiveError(undefined);
+      setArchiveSheetOpen(true);
+    },
+  });
   const [updating, setUpdating] = useState(false);
   const insets = useSafeAreaInsets();
   if (!account || !metrics)
@@ -398,11 +411,29 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const totalReturn = investmentReturnTotals(metrics, overview.rate)
     .map((row) => formatBalance(row.amountMinor, row.currencyCode))
     .join(' · ');
-  const liquid = overview.accounts.filter((item) => !item.card && !item.isInvestment);
+  const liquid = overview.accounts.filter(isActiveLiquidAccount);
   const defaultCash = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
+  const runArchiveAction = (action: () => Promise<void>) => {
+    if (archivePending) return;
+    setArchiveError(undefined);
+    startArchive(async () => {
+      try {
+        await action();
+      } catch (error) {
+        setArchiveError(String(error));
+      }
+    });
+  };
+  const confirmArchive = () =>
+    runArchiveAction(async () => {
+      await archiveAccount(id);
+      setArchiveSheetOpen(false);
+      router.back();
+    });
+  const restore = () => runArchiveAction(() => restoreAccount(id));
 
   return (
     <View style={styles.screen}>
@@ -429,7 +460,13 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
           <View style={styles.sections}>
             <InvestmentSummary
               value={formatBalance(balance, currency)}
-              headerAction={<UpdateValueButton onPress={() => setUpdating(true)} />}
+              headerAction={
+                account.archived ? (
+                  <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>Archived</Text>
+                ) : (
+                  <UpdateValueButton onPress={() => setUpdating(true)} />
+                )
+              }
             >
               <Metric label="Invested" value={formatBalance(metrics.investedMinor, currency)} />
               {metrics.hasValuations && (
@@ -452,43 +489,52 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
                 }
               />
             </InvestmentSummary>
-            <FormButton
-              label={investLabel}
-              onPress={() =>
-                openTransfer({
-                  toId: String(id),
-                  ...(defaultCash && { accountId: String(defaultCash.id) }),
-                })
-              }
-            />
-            <View style={styles.actionRow}>
-              <FormButton
-                label="Dividend"
-                disabled={!defaultCash}
-                variant="secondary"
-                style={styles.actionButton}
-                onPress={() =>
-                  openTransfer({
-                    accountId: String(id),
-                    dividend: '1',
-                    ...(defaultCash && { toId: String(defaultCash.id) }),
-                  })
-                }
-              />
-              <FormButton
-                label="Withdraw"
-                disabled={balance <= 0}
-                variant="secondary"
-                style={styles.actionButton}
-                onPress={() =>
-                  openTransfer({
-                    accountId: String(id),
-                    ...(defaultCash && { toId: String(defaultCash.id) }),
-                  })
-                }
-              />
-            </View>
-            {!defaultCash && <NeedsLiquidAccount />}
+            {account.archived ? (
+              <>
+                {archiveError && <WriteError message={archiveError} />}
+                <FormButton label="Restore investment" loading={archivePending} onPress={restore} />
+              </>
+            ) : (
+              <>
+                <FormButton
+                  label={investLabel}
+                  onPress={() =>
+                    openTransfer({
+                      toId: String(id),
+                      ...(defaultCash && { accountId: String(defaultCash.id) }),
+                    })
+                  }
+                />
+                <View style={styles.actionRow}>
+                  <FormButton
+                    label="Dividend"
+                    disabled={!defaultCash}
+                    variant="secondary"
+                    style={styles.actionButton}
+                    onPress={() =>
+                      openTransfer({
+                        accountId: String(id),
+                        dividend: '1',
+                        ...(defaultCash && { toId: String(defaultCash.id) }),
+                      })
+                    }
+                  />
+                  <FormButton
+                    label="Withdraw"
+                    disabled={balance <= 0}
+                    variant="secondary"
+                    style={styles.actionButton}
+                    onPress={() =>
+                      openTransfer({
+                        accountId: String(id),
+                        ...(defaultCash && { toId: String(defaultCash.id) }),
+                      })
+                    }
+                  />
+                </View>
+                {!defaultCash && <NeedsLiquidAccount />}
+              </>
+            )}
             <Text style={styles.historyHeading}>History</Text>
             {history.isError && !history.isFetching && (
               <FormButton
@@ -508,6 +554,17 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         renderItem={({ item }) => <HistoryRow row={item} />}
       />
       {accountSheet.sheet}
+      {archiveSheetOpen && (
+        <ArchiveConfirmSheet
+          account={account}
+          balance={balance}
+          dependentCards={[]}
+          pending={archivePending}
+          error={archiveError}
+          onConfirm={confirmArchive}
+          onClose={() => setArchiveSheetOpen(false)}
+        />
+      )}
       {updating && (
         <ValuationSheet
           accountId={id}

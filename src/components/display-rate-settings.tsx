@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { listManagedAccounts } from '@/lib/accounts';
-import { byMainCurrency, mainCurrencyOf } from '@/lib/currency';
+import { activeCurrencySummary } from '@/lib/currency';
 import { displayRateSetting, formatDisplayRate } from '@/lib/display-rate';
 import { getDisplayRate } from '@/lib/display-rate-store';
 import { DisplayRateSheet } from './display-rate-sheet';
@@ -14,11 +14,8 @@ function displayRateSettingQuery() {
   return queryOptions({
     queryKey: ['settings', 'displayRate'],
     queryFn: async () => {
-      const [accounts, rate] = await Promise.all([listManagedAccounts(), getDisplayRate()]);
-      const mainCurrency = mainCurrencyOf(accounts);
-      const currencies = [...new Set(accounts.map((account) => account.currencyCode))].sort(
-        byMainCurrency(mainCurrency),
-      );
+      const [allAccounts, rate] = await Promise.all([listManagedAccounts(), getDisplayRate()]);
+      const { currencies, mainCurrency } = activeCurrencySummary(allAccounts);
       return { currencies, mainCurrency, rate };
     },
   });

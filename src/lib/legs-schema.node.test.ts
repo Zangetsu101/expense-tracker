@@ -216,3 +216,27 @@ test('the Investment migration keeps Transactions and their children', async () 
   assert.equal(sql.prepare('PRAGMA user_version').get()!.user_version, LEGS_SCHEMA_VERSION);
   sql.exec(valuation);
 });
+
+test('the archive migration adds archived = 0 to v2 databases and clears favorite when archived', async () => {
+  const v2Schema = legsSchema
+    .replace(/,\s*archived INTEGER NOT NULL DEFAULT 0 CHECK\(archived IN \(0, 1\)\)/, '')
+    .replace(/CREATE TRIGGER IF NOT EXISTS clear_archived_favorite[\s\S]*?END;/, '');
+  const sql = fixture(true, v2Schema);
+  sql.exec("INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', '1')");
+  sql.exec('PRAGMA user_version = 2');
+  const db = {
+    execAsync: async (query: string) => sql.exec(query),
+    getAllAsync: async (query: string) => sql.prepare(query).all(),
+    getFirstAsync: async (query: string) => sql.prepare(query).get(),
+    isInTransactionSync: () => sql.isTransaction,
+  } as never;
+
+  await openLedger(db);
+  assert.equal(sql.prepare('PRAGMA user_version').get()!.user_version, 3);
+  assert.equal(sql.prepare('SELECT archived FROM accounts WHERE id = 1').get()!.archived, 0);
+  sql.exec('UPDATE accounts SET archived = 1 WHERE id = 1');
+  assert.equal(
+    sql.prepare("SELECT value FROM app_settings WHERE key = 'favoriteAccountId'").get(),
+    undefined,
+  );
+});

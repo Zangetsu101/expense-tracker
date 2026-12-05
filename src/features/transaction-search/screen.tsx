@@ -102,7 +102,7 @@ function FilterOptionsSection(props: {
   onCategoryQuery: (query: string) => void;
 }) {
   const [accounts, categories] = useSuspenseQueries({
-    queries: [accountsQuery(), managedCategoriesQuery()],
+    queries: [accountsQuery({ includeArchived: true }), managedCategoriesQuery()],
   });
   return (
     <>
@@ -129,7 +129,7 @@ function TransactionSearch({ reset }: { reset: () => void }) {
   const [open, setOpen] = useState(false);
   const [categoryQuery, setCategoryQuery] = useState('');
   // The chips show "Selected" until the options are ready. They need no fallback.
-  const { data: accounts } = useQuery(accountsQuery());
+  const { data: accounts } = useQuery(accountsQuery({ includeArchived: true }));
   const { data: categories } = useQuery(managedCategoriesQuery());
   const deferred = useDeferredValue(filters);
   const filterKey = JSON.stringify(filters);

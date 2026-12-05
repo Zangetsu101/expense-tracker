@@ -1063,3 +1063,24 @@ test('a v3 backup restores Valuations and Dividend links and rejects a card as t
   await assert.rejects(restoreText(JSON.stringify(cardRecipient)), /liquid destination/);
   assert.deepEqual(await backupStore.snapshot(), backup);
 });
+
+test('a v3 backup preserves archived Accounts and rejects an archived favorite Account', async () => {
+  await restoreText(v2File());
+  const accounts = await import('./accounts.ts');
+  await accounts.createAccount({ name: 'Old Bank', currencyCode: 'BDT', openingBalance: '0' });
+  const oldBank = (await accounts.listManagedAccounts()).find((a) => a.name === 'Old Bank');
+  await accounts.archiveAccount(oldBank.id);
+
+  const backup = await backupStore.snapshot();
+  assert.equal(backup.schemaVersion, 3);
+  assert.equal(backup.accounts.find((a) => a.id === oldBank.id).archived, true);
+
+  await restoreText(v2File());
+  await restoreText(encodeBackup(backup));
+  assert.deepEqual(await backupStore.snapshot(), backup);
+  assert.equal((await accounts.listManagedAccounts()).find((a) => a.id === oldBank.id).archived, 1);
+
+  const archivedFavorite = structuredClone(backup);
+  archivedFavorite.settings.favoriteAccountId = oldBank.id;
+  await assert.rejects(restoreText(JSON.stringify(archivedFavorite)), /favorite Account/);
+});

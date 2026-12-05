@@ -1,4 +1,5 @@
 import { act, screen, userEvent } from '@testing-library/react-native';
+import { archiveAccount, restoreAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { investmentHistory } from '@/lib/investments';
 import { createQueryClient } from '@/lib/query-client';
@@ -8,10 +9,17 @@ import { InvestmentScreen } from './investment-screen';
 import { accountsOverviewQuery, type AccountsOverview } from './queries';
 
 const mockPush = jest.fn();
+const mockBack = jest.fn();
 jest.mock('expo-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => children,
-  router: { push: (...args: unknown[]) => mockPush(...args) },
-  Stack: { Screen: () => null },
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    back: (...args: unknown[]) => mockBack(...args),
+  },
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) =>
+      options?.headerRight?.() ?? null,
+  },
   useLocalSearchParams: () => ({ accountId: '1' }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -23,6 +31,11 @@ jest.mock('@/components/app-sheet', () => ({
 jest.mock('@/lib/investments', () => ({
   ...jest.requireActual<typeof import('@/lib/investments')>('@/lib/investments'),
   investmentHistory: jest.fn(async () => []),
+}));
+jest.mock('@/lib/accounts', () => ({
+  ...jest.requireActual<typeof import('@/lib/accounts')>('@/lib/accounts'),
+  archiveAccount: jest.fn(),
+  restoreAccount: jest.fn(),
 }));
 jest.mock('@/lib/reports', () => ({ accountBalances: jest.fn() }));
 
@@ -263,4 +276,40 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   await user.press(screen.getByRole('button', { name: 'Retry balance' }));
   expect(await screen.findByText('+$10.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
+});
+
+test('an Investment can be archived from its Edit sheet with non-zero warning', async () => {
+  mockBack.mockReset();
+  jest.mocked(archiveAccount).mockReset().mockResolvedValue();
+  const { client } = cachedOverview({ balanceMinor: 10000 });
+  const user = userEvent.setup();
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  await user.press(await screen.findByRole('button', { name: 'Edit' }));
+  await user.press(screen.getByRole('button', { name: 'Archive investment' }));
+  expect(screen.getByText('Archive Fund?')).toBeOnTheScreen();
+  expect(screen.getByText(/Non-zero balance \(\$100\.00\)/)).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Archive' }));
+  expect(archiveAccount).toHaveBeenCalledWith(1);
+  expect(mockBack).toHaveBeenCalled();
+});
+
+test('an archived Investment shows Restore instead of active transfer actions', async () => {
+  jest.mocked(restoreAccount).mockReset().mockResolvedValue();
+  const { client, today } = cachedOverview({ balanceMinor: 0 });
+  client.setQueryData(accountsOverviewQuery(today).queryKey, (prev) =>
+    prev
+      ? {
+          ...prev,
+          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: 1 } : a)),
+        }
+      : prev,
+  );
+  const user = userEvent.setup();
+  await renderWithQueries(<InvestmentScreen />, client);
+
+  expect(await screen.findByText('Archived')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Update value' })).toBeNull();
+  await user.press(screen.getByRole('button', { name: 'Restore investment' }));
+  expect(restoreAccount).toHaveBeenCalledWith(1);
 });
