@@ -10,13 +10,13 @@ import {
   type LiquidAccount,
 } from './account-kind.ts';
 
-type Account = AccountKind & { archived: boolean };
+type AccountState = AccountKind & { archived: boolean };
 
 /** An Account that can be the Favorite: an active Liquid Account or Credit Card. */
-export type FavoriteCandidate<A extends Account> = ActiveAccount<A> &
+export type FavoriteCandidate<A extends AccountState> = ActiveAccount<A> &
   (LiquidAccount | CreditCardAccount);
 
-export const isFavoriteCandidate = <A extends Account>(
+export const isFavoriteCandidate = <A extends AccountState>(
   account: A,
 ): account is FavoriteCandidate<A> => isActiveAccount(account) && !isInvestmentAccount(account);
 
