@@ -1,3 +1,6 @@
+import { canFillRole } from './account-roles.ts';
+import type { AccountKindName } from './account-kind.ts';
+
 /** The Currency of the Cash Account that a new install creates. */
 export const defaultCurrencyCode = 'BDT';
 
@@ -19,11 +22,14 @@ export function byMainCurrency(main: string) {
   return (a: string, b: string) => Number(b === main) - Number(a === main) || a.localeCompare(b);
 }
 
-/** Active Accounts, their main Currency, and their unique Currencies sorted with main first. */
+/**
+ * The Accounts that the Display Rate covers, their main Currency, and their unique Currencies
+ * sorted with main first.
+ */
 export function activeCurrencySummary<
-  T extends { currencyCode: string; isFavorite: number; archived?: number },
+  T extends { currencyCode: string; isFavorite: number; kind: AccountKindName; archived?: number },
 >(accounts: T[]) {
-  const active = accounts.filter((account) => !account.archived);
+  const active = accounts.filter((account) => canFillRole('displayRate', account));
   const mainCurrency = mainCurrencyOf(active);
   const currencies = [...new Set(active.map((account) => account.currencyCode))].sort(
     byMainCurrency(mainCurrency),

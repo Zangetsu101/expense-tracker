@@ -9,6 +9,7 @@ import {
 import { router } from 'expo-router';
 import { AccountSheet, AccountTitle } from '@/components/account-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { canFillRole } from '@/lib/account-roles';
 import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
@@ -170,7 +171,7 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
           onPress={() => selectAccount(undefined)}
         />
         {accounts
-          .filter((item) => !item.archived)
+          .filter((item) => canFillRole('reportsAccount', item))
           .map((item) => (
             <AccountSheet.Option
               key={item.id}

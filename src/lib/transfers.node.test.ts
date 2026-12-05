@@ -110,6 +110,10 @@ test('a new Transfer tells listeners its id, date and both Accounts', async (t) 
 test('a Transfer into an Investment tells listeners only the other Account', async (t) => {
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (40, 'Stocks', 'BDT');
     INSERT INTO investments (accountId) VALUES (40);`);
+  t.after(() =>
+    sqlite.exec(`DELETE FROM transactions WHERE id IN (SELECT transactionId FROM legs WHERE accountId = 40);
+      DELETE FROM investments WHERE accountId = 40; DELETE FROM accounts WHERE id = 40;`),
+  );
   const { subscribeDataChanges } = await import('./data-changes.ts');
   const saved = [];
   t.after(subscribeDataChanges((change) => saved.push(change)));
@@ -123,8 +127,6 @@ test('a Transfer into an Investment tells listeners only the other Account', asy
   assert.deepEqual(saved, [
     { id, date: Math.floor(Date.UTC(2026, 0, 2) / 86400000), accountIds: [1] },
   ]);
-  sqlite.exec(`DELETE FROM transactions WHERE id = ${id};
-    DELETE FROM investments WHERE accountId = 40; DELETE FROM accounts WHERE id = 40;`);
 });
 
 test('invalid accounts, currency and amount leave the database unchanged', async () => {

@@ -168,7 +168,7 @@ export async function restoreAccount(id: number): Promise<void> {
     );
     if (!account) throw new Error('Account not found.');
     await tx.runAsync('UPDATE accounts SET archived = 0 WHERE id = ?', [id]);
-    if (canFillRole('favorite', { kind: account.kind })) {
+    if (canFillRole('favorite', { kind: account.kind, archived: 0 })) {
       const hasFavorite = await tx.getFirstAsync<{ value: string }>(
         "SELECT value FROM app_settings WHERE key = 'favoriteAccountId'",
         [],

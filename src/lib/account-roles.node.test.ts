@@ -21,8 +21,7 @@ const accounts = [
   { id: 6, kind: 'INVESTMENT', archived: 1 },
 ] as const;
 
-// The ids of the Accounts above that can fill each role.
-const expected = {
+const idsByRole = {
   favorite: [1, 2],
   homeDeck: [1, 2],
   cardPayer: [1],
@@ -30,10 +29,12 @@ const expected = {
   entryAccount: [1, 2, 4, 5],
   dividendDestination: [1, 4],
   homeActivity: [1, 2, 4, 5],
+  displayRate: [1, 2, 3],
+  reportsAccount: [1, 2, 3],
 } as const;
 
-for (const [role, ids] of Object.entries(expected) as [
-  keyof typeof expected,
+for (const [role, ids] of Object.entries(idsByRole) as [
+  keyof typeof idsByRole,
   readonly number[],
 ][]) {
   test(`the ${role} role accepts Accounts ${ids.join(', ')} in code and in SQL`, () => {

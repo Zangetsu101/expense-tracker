@@ -2,34 +2,38 @@ import { accountKindSql, type AccountKindName } from './account-kind.ts';
 
 /**
  * A role that an Account can fill. The kind of the Account and its archive state decide
- * if the Account can fill the role. The SQLite triggers stay the last guard (ADR 0015).
+ * if the Account can fill the role. The SQLite triggers also reject an Account of the
+ * wrong kind (ADR 0015).
  */
 export type AccountRole = keyof typeof roles;
 
 type RoleRule = {
   kinds: readonly AccountKindName[];
-  /** True when an archived Account can also fill the role. */
-  keepsArchived: boolean;
+  includesArchived: boolean;
 };
 
 const roles = {
   /** The Favorite Account that Quick add opens with. */
-  favorite: { kinds: ['LIQUID', 'CREDIT_CARD'], keepsArchived: false },
+  favorite: { kinds: ['LIQUID', 'CREDIT_CARD'], includesArchived: false },
   /** An Account that the Home deck shows. */
-  homeDeck: { kinds: ['LIQUID', 'CREDIT_CARD'], keepsArchived: false },
+  homeDeck: { kinds: ['LIQUID', 'CREDIT_CARD'], includesArchived: false },
   /** The Liquid Account that pays a Credit Card by default. */
-  cardPayer: { kinds: ['LIQUID'], keepsArchived: false },
+  cardPayer: { kinds: ['LIQUID'], includesArchived: false },
   /** The Liquid Account that the Investment screen suggests for money in and out. */
-  investmentCash: { kinds: ['LIQUID'], keepsArchived: false },
+  investmentCash: { kinds: ['LIQUID'], includesArchived: false },
   /**
    * The Account of an Expense or an Income. A saved Transaction can stay on an archived
    * Account. The Account list of a new entry hides archived Accounts.
    */
-  entryAccount: { kinds: ['LIQUID', 'CREDIT_CARD'], keepsArchived: true },
+  entryAccount: { kinds: ['LIQUID', 'CREDIT_CARD'], includesArchived: true },
   /** The Liquid Account that receives a Dividend. */
-  dividendDestination: { kinds: ['LIQUID'], keepsArchived: true },
+  dividendDestination: { kinds: ['LIQUID'], includesArchived: true },
   /** An Account whose Transactions the Home list shows. */
-  homeActivity: { kinds: ['LIQUID', 'CREDIT_CARD'], keepsArchived: true },
+  homeActivity: { kinds: ['LIQUID', 'CREDIT_CARD'], includesArchived: true },
+  /** An Account whose Currency the Display Rate covers. */
+  displayRate: { kinds: ['LIQUID', 'CREDIT_CARD', 'INVESTMENT'], includesArchived: false },
+  /** An Account that the Account picker of Reports shows. */
+  reportsAccount: { kinds: ['LIQUID', 'CREDIT_CARD', 'INVESTMENT'], includesArchived: false },
 } satisfies Record<string, RoleRule>;
 
 /** Returns true when the Account can fill the role. An Account without `archived` is active. */
@@ -38,14 +42,14 @@ export function canFillRole(
   account: { kind: AccountKindName; archived?: number | boolean },
 ): boolean {
   const rule: RoleRule = roles[role];
-  return (rule.keepsArchived || !account.archived) && rule.kinds.includes(account.kind);
+  return (rule.includesArchived || !account.archived) && rule.kinds.includes(account.kind);
 }
 
-/** SQL that is true when the Account with the id `accountId` can fill the role. */
-export function accountRoleSql(role: AccountRole, accountId: string): string {
+/** SQL that is true when the Account with the id that `accountIdSql` gives can fill the role. */
+export function accountRoleSql(role: AccountRole, accountIdSql: string): string {
   const rule: RoleRule = roles[role];
   const kinds = rule.kinds.map((kind) => `'${kind}'`).join(', ');
-  const active = rule.keepsArchived ? '' : 'role_account.archived = 0 AND ';
-  return `${accountId} IN (SELECT role_account.id FROM accounts role_account
+  const active = rule.includesArchived ? '' : 'role_account.archived = 0 AND ';
+  return `${accountIdSql} IN (SELECT role_account.id FROM accounts role_account
     WHERE ${active}${accountKindSql('role_account')} IN (${kinds}))`;
 }

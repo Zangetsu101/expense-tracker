@@ -207,7 +207,7 @@ export async function homeDeckData(today: number): Promise<{
       [today, today],
     ),
     db.getAllAsync<{ currencyCode: string }>(
-      'SELECT DISTINCT currencyCode FROM accounts WHERE archived = 0 ORDER BY currencyCode',
+      `SELECT DISTINCT currencyCode FROM accounts WHERE ${accountRoleSql('displayRate', 'id')} ORDER BY currencyCode`,
     ),
     getDisplayRate(),
     db.getFirstAsync<{ value: string }>('SELECT value FROM app_settings WHERE key = ?', [

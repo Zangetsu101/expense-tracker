@@ -652,7 +652,7 @@ test('changing a lending action warns about credit for both the old and new peop
   }
 });
 
-test('a Dividend can move only to another liquid Account', async () => {
+test('a Dividend can move only to another Liquid Account', async () => {
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
     (30, 'Dividend Card', 'BDT'), (31, 'Dividend Stocks', 'BDT'), (32, 'Old Bank', 'BDT');
   INSERT INTO credit_cards (accountId) VALUES (30);
@@ -671,10 +671,16 @@ test('a Dividend can move only to another liquid Account', async () => {
     'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (30, 31)',
   );
   const edit = { note: '', excludeFromReport: false, tagText: '' };
-  await assert.rejects(
-    saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 30 }),
-    /liquid destination Account/,
-  );
-  await saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 32 });
-  assert.equal((await loadEditableTransaction(30)).accountId, 32);
+  try {
+    await assert.rejects(
+      saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 30 }),
+      /liquid destination Account/,
+    );
+    await saveTransactionEdit(await loadEditableTransaction(30), { ...edit, accountId: 32 });
+    assert.equal((await loadEditableTransaction(30)).accountId, 32);
+  } finally {
+    sqlite.exec(`DELETE FROM transactions WHERE id = 30;
+      DELETE FROM investments WHERE accountId = 31; DELETE FROM credit_cards WHERE accountId = 30;
+      DELETE FROM accounts WHERE id IN (30, 31, 32);`);
+  }
 });

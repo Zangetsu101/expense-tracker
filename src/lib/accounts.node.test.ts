@@ -294,9 +294,12 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
   await assert.rejects(restoreAccount(999999), /Account not found/);
 });
 
-test('restoring an Investment does not make it the Favorite', async () => {
-  for (const account of (await listManagedAccounts()).filter((a) => !a.archived))
-    await archiveAccount(account.id);
+test('restoring an Investment does not make it the Favorite', async (t) => {
+  const active = (await listManagedAccounts()).filter((a) => !a.archived);
+  for (const account of active) await archiveAccount(account.id);
+  t.after(async () => {
+    for (const account of active) await restoreAccount(account.id);
+  });
   await createAccount({
     name: 'Restored Stocks',
     currencyCode: 'BDT',
