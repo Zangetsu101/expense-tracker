@@ -9,7 +9,7 @@ import { isInvestmentAccount } from '@/lib/account-kind';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
 import type { Person } from '@/lib/lending';
-import { isDividendDestination } from '@/lib/quick-add-tags';
+import { isDividendDestination } from '@/lib/dividends';
 import { parseQuickAddTags } from '@/lib/tag-store';
 import {
   AccountField,
