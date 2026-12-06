@@ -6,14 +6,9 @@ import {
   queryAccounts,
   type AccountKind,
   type AccountKindName,
-  type LiquidAccount,
 } from './account-kind.ts';
-import {
-  isActiveAccount,
-  type ActiveAccount,
-  type ArchivableAccount,
-  type ArchiveRow,
-} from './account-archive.ts';
+import type { ArchiveRow } from './account-archive.ts';
+import { cardPayerSql, isCardPayer, type CardPayer } from './card-payer.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
 import { favoriteCandidateSql, saveFavoriteIfNone } from './favorite-account.ts';
@@ -28,13 +23,7 @@ export type ManagedAccount = {
   isDeletable?: number;
 } & AccountKind;
 
-export type CardPayer<A extends ArchivableAccount> = ActiveAccount<A> & LiquidAccount;
-
-export const isCardPayer = <A extends ArchivableAccount>(account: A): account is CardPayer<A> =>
-  isActiveAccount(account) && isLiquidAccount(account);
-
-export const cardPayerSql = (account: string) =>
-  `(${account}.archived = 0 AND ${accountKindSql(account)} = 'LIQUID')`;
+export { cardPayerSql, isCardPayer, type CardPayer };
 
 export function reverseAmountSign(value: string): string {
   const amount = value.trim();

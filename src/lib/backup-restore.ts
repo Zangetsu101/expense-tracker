@@ -1,6 +1,7 @@
 // Restore inserts the rows of v2 and v3 backups directly into the legs schema.
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { backupV3Tables, type BackupV2, type BackupV3 } from './backup-v2.ts';
+import { cardPayerSql } from './card-payer.ts';
 import { saveFavorite } from './favorite-account.ts';
 
 export type Connection = Pick<SQLiteDatabase, 'execAsync' | 'getAllAsync' | 'getFirstAsync'>;
@@ -93,6 +94,37 @@ export async function insertRows(
  */
 export const deferForeignKeys = (tx: Writer) => tx.execAsync('PRAGMA defer_foreign_keys = ON');
 
+async function clearInvalidCardParents(tx: Writer) {
+  await tx.execAsync(
+    `UPDATE credit_cards SET parentAccountId = NULL
+      WHERE parentAccountId IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM accounts a WHERE a.id = credit_cards.parentAccountId AND ${cardPayerSql('a')}
+        )`,
+  );
+}
+
+async function insertCreditCards(tx: Writer, rows: BackupV2['creditCards']) {
+  const insertRaw =
+    'INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)';
+  const insertCheckedParent = `INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay)
+    VALUES (
+      ?,
+      (SELECT a.id FROM accounts a WHERE a.id = ? AND ${cardPayerSql('a')}),
+      ?, ?
+    )`;
+  for (const row of rows) {
+    const isSelfParent = row.parentAccountId === row.accountId;
+    await tx.runAsync(isSelfParent ? insertRaw : insertCheckedParent, [
+      row.accountId,
+      row.parentAccountId,
+      row.statementDay,
+      row.dueDay,
+    ]);
+  }
+  await clearInvalidCardParents(tx);
+}
+
 /**
  * Replaces all data with the rows of a backup that stores Legs (ADR 0014 and ADR 0015).
  * Call it inside a transaction and roll back if it throws. Device-local settings stay.
@@ -107,6 +139,10 @@ export async function restoreLegsRows(tx: Writer, data: BackupV2 | BackupV3) {
   const rows =
     data.schemaVersion === 3 ? data : { ...data, investments: [], investmentDividends: [] };
   for (const name of Object.keys(backupV3Tables) as (keyof typeof backupV3Tables)[]) {
+    if (name === 'creditCards') {
+      await insertCreditCards(tx, rows.creditCards);
+      continue;
+    }
     const tableDef = backupV3Tables[name];
     const optionalFields = 'optional' in tableDef ? Object.keys(tableDef.optional) : [];
     const columns = [...Object.keys(tableDef.fields), ...optionalFields];
