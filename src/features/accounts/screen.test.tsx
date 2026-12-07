@@ -13,10 +13,11 @@ import {
   type ManagedAccount,
 } from '@/lib/accounts';
 import { emptyCardSettings } from '@/lib/account-kind';
-import { creditCardBills } from '@/lib/credit-cards';
+import { creditCardBills, type CardBill } from '@/lib/credit-cards';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { epochDay } from '@/lib/database';
 import { getDisplayRate } from '@/lib/display-rate-store';
+import { investmentBalances, type InvestmentBalance } from '@/lib/investments';
 import { listPeopleWithLendingTotals } from '@/lib/lending';
 import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances, type AccountBalance } from '@/lib/reports';
@@ -107,6 +108,31 @@ const balance = (account: ManagedAccount, balanceMinor: number): AccountBalance 
   currencyCode: account.currencyCode,
   balanceMinor,
 });
+const cardBill = (
+  account: Extract<ManagedAccount, { kind: 'CREDIT_CARD' }>,
+  owedMinor = 0,
+): CardBill => ({
+  accountId: account.id,
+  ...account.card,
+  billMinor: owedMinor,
+  owedMinor,
+  unbilledMinor: 0,
+  creditMinor: 0,
+  statementMinor: 0,
+  beforeFirstStatement: false,
+  statementDate: null,
+  nextStatementDate: null,
+  dueDate: null,
+  overdue: false,
+});
+const investmentMetric = (account: ManagedAccount, investedMinor = 0): InvestmentBalance => ({
+  id: account.id,
+  currencyCode: account.currencyCode,
+  investedMinor,
+  growthMinor: 0,
+  hasValuations: false,
+  dividends: [],
+});
 
 const day1 = new Date(2026, 10, 9, 12);
 const day2 = new Date(2026, 10, 10, 12);
@@ -116,6 +142,7 @@ beforeEach(() => {
   jest.mocked(listPeopleWithLendingTotals).mockReset().mockResolvedValue([]);
   jest.mocked(getDisplayRate).mockReset().mockResolvedValue(null);
   jest.mocked(creditCardBills).mockReset().mockResolvedValue([]);
+  jest.mocked(investmentBalances).mockReset().mockResolvedValue([]);
   for (const fn of [
     listManagedAccounts,
     accountBalances,
@@ -298,6 +325,7 @@ test('archiving warns on non-zero balance, favorite, and card parent, then moves
   } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValueOnce([cash, card]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
+  jest.mocked(creditCardBills).mockResolvedValue([cardBill(card, 700)]);
   jest.mocked(archiveAccount).mockImplementation(async () => {
     jest.mocked(listManagedAccounts).mockResolvedValueOnce([
       { ...card, isFavorite: 1, card: { ...card.card, parentAccountId: null } },
@@ -477,6 +505,7 @@ test('the default source of a new card is only an active Liquid Account', async 
   } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...bank, archived: true }, visa]);
   jest.mocked(accountBalances).mockResolvedValue([cash, bank, visa].map((a) => balance(a, 0)));
+  jest.mocked(creditCardBills).mockResolvedValue([cardBill(visa)]);
   await renderScreen();
   await screen.findByRole('button', { name: 'Cash' });
   await user.press(screen.getByRole('button', { name: 'Add account' }));
@@ -499,6 +528,7 @@ test('Investments lists only active Investments', async () => {
   const fund = { ...bank, id: 4, name: 'Fund', kind: 'INVESTMENT' } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValue([cash, { ...fund, archived: true }]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 0), balance(fund, 0)]);
+  jest.mocked(investmentBalances).mockResolvedValue([investmentMetric(fund)]);
   await renderScreen();
   expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
   expect(screen.queryByText('Investments')).not.toBeOnTheScreen();
@@ -517,6 +547,7 @@ test('archiving warns only about active cards that pay from the Account', async 
   const oldCard = { ...card, id: 4, name: 'Old card', archived: true } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValue([cash, card, oldCard]);
   jest.mocked(accountBalances).mockResolvedValue([cash, card, oldCard].map((a) => balance(a, 0)));
+  jest.mocked(creditCardBills).mockResolvedValue([cardBill(card), cardBill(oldCard)]);
   await renderScreen();
   await user.press(await screen.findByRole('button', { name: 'Cash' }));
   await user.press(screen.getByRole('button', { name: 'Archive account' }));
@@ -588,6 +619,7 @@ test('editing a Credit Card shows its settings, keeps its days across kind chang
   } satisfies ManagedAccount;
   jest.mocked(listManagedAccounts).mockResolvedValue([cash, card]);
   jest.mocked(accountBalances).mockResolvedValue([balance(cash, 1500), balance(card, -700)]);
+  jest.mocked(creditCardBills).mockResolvedValue([cardBill(card, 700)]);
   jest.mocked(updateAccount).mockResolvedValue();
   await renderScreen();
   await user.press(await screen.findByRole('button', { name: 'Visa' }));
@@ -707,6 +739,7 @@ test('Actions sheet hides Delete account for used Accounts and deletes empty Acc
   jest
     .mocked(accountBalances)
     .mockResolvedValue([balance(usedCash, 1500), balance(emptyBank, 25000), balance(card, 0)]);
+  jest.mocked(creditCardBills).mockResolvedValue([cardBill(card)]);
   jest.mocked(deleteAccount).mockImplementation(async () => {
     await pendingDelete.promise;
     jest

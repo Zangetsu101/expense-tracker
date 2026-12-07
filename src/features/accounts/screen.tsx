@@ -10,14 +10,19 @@ import {
   setFavoriteAccount,
   type ManagedAccount,
 } from '@/lib/accounts';
-import { isActiveAccount, type ActiveAccount } from '@/lib/account-archive';
-import { isCreditCardAccount } from '@/lib/account-kind';
+import { isCreditCardAccount, isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { activeCurrencySummary } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { LendingCard } from '@/features/lending/overview-screen';
 import { useAccountSheet } from './account-editor';
-import { accountsOverviewQuery, type AccountsOverview } from './queries.ts';
+import {
+  accountsOverviewQuery,
+  type AccountsOverview,
+  type CardItem,
+  type LiquidItem,
+  type OverviewAccount,
+} from './queries.ts';
 import {
   AccountActionsSheet,
   AccountsError,
@@ -37,10 +42,10 @@ import {
 } from './view.tsx';
 
 type ActiveSheet =
-  | { kind: 'actions'; account: ActiveAccount<ManagedAccount> }
-  | { kind: 'confirmArchive'; account: ManagedAccount }
-  | { kind: 'confirmDelete'; account: ManagedAccount }
-  | { kind: 'archived'; account: ManagedAccount }
+  | { kind: 'actions'; account: LiquidItem | CardItem }
+  | { kind: 'confirmArchive'; account: OverviewAccount }
+  | { kind: 'confirmDelete'; account: OverviewAccount }
+  | { kind: 'archived'; account: OverviewAccount }
   | { kind: 'displayRate' }
   | null;
 
@@ -54,24 +59,41 @@ function AccountsActiveContent({
   today: number;
   pending: boolean;
   onAdd: () => void;
-  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
+  onSelect: (account: LiquidItem | CardItem) => void;
   onOpenDisplayRate: () => void;
 }) {
   const { data, error, isFetching, refetch } = useSuspenseQuery(accountsOverviewQuery(today));
-  const activeAccounts = data.accounts.filter(isActiveAccount);
-  const hasArchived = data.accounts.some((account) => account.archived);
+  const liquid = data.active.filter(isLiquidAccount);
+  const cards = data.active.filter(isCreditCardAccount);
+  const investments = data.active.filter(isInvestmentAccount);
   const disabled = pending || isFetching;
   return (
     <>
       {!!error && !isFetching && <RefreshAlert retry={() => void refetch()} />}
-      {activeAccounts.length === 0 ? (
-        <EmptyActiveAccounts hasArchived={hasArchived} disabled={disabled} onAdd={onAdd} />
+      {data.active.length === 0 ? (
+        <EmptyActiveAccounts
+          hasArchived={data.archived.length > 0}
+          disabled={disabled}
+          onAdd={onAdd}
+        />
       ) : (
         <>
-          <AccountsHero overview={data} onOpenDisplayRate={onOpenDisplayRate} />
-          <CashAndBanksSection overview={data} disabled={disabled} onSelect={onSelect} />
-          <CreditCardsSection overview={data} disabled={disabled} onSelect={onSelect} />
-          <InvestmentGroup overview={data} />
+          <AccountsHero
+            active={data.active}
+            liquid={liquid}
+            cards={cards}
+            investments={investments}
+            rate={data.rate}
+            onOpenDisplayRate={onOpenDisplayRate}
+          />
+          <CashAndBanksSection accounts={liquid} disabled={disabled} onSelect={onSelect} />
+          <CreditCardsSection
+            cards={cards}
+            rate={data.rate}
+            disabled={disabled}
+            onSelect={onSelect}
+          />
+          <InvestmentGroup investments={investments} rate={data.rate} />
         </>
       )}
     </>
@@ -99,9 +121,8 @@ function AccountsSheetHost({
 }) {
   if (editorSheet) return editorSheet;
   if (!activeSheet) return null;
-  const accounts = overview?.accounts ?? [];
   if (activeSheet.kind === 'displayRate') {
-    const { currencies, mainCurrency } = activeCurrencySummary(accounts);
+    const { currencies, mainCurrency } = activeCurrencySummary(overview?.active ?? []);
     return (
       <DisplayRateSheet
         currencies={currencies}
@@ -113,46 +134,52 @@ function AccountsSheetHost({
   }
 
   const { account } = activeSheet;
-  const balance = overview?.balances.get(account.id) ?? 0;
-  const bill = overview?.bills.find((item) => item.accountId === account.id);
 
   if (activeSheet.kind === 'actions') {
+    const actionAccount = activeSheet.account;
+    const settleCard =
+      actionAccount.kind === 'CREDIT_CARD' && actionAccount.bill.billMinor > 0
+        ? actionAccount
+        : null;
     return (
       <AccountActionsSheet
-        account={activeSheet.account}
-        balance={balance}
-        bill={bill}
+        account={actionAccount}
         pending={pending}
         error={error}
         onViewTransactions={() => {
           onChangeSheet(null);
-          router.push({ pathname: '/transactions', params: { accountId: String(account.id) } });
+          router.push({
+            pathname: '/transactions',
+            params: { accountId: String(actionAccount.id) },
+          });
         }}
         onSettleBill={
-          account.kind === 'CREDIT_CARD' && (bill?.billMinor ?? 0) > 0
+          settleCard
             ? () => {
                 onChangeSheet(null);
                 router.push({
                   pathname: '/quick-add',
                   params: {
                     mode: 'TRANSFER',
-                    toId: String(account.id),
-                    ...(account.card.parentAccountId != null && {
-                      accountId: String(account.card.parentAccountId),
+                    toId: String(settleCard.id),
+                    ...(settleCard.card.parentAccountId != null && {
+                      accountId: String(settleCard.card.parentAccountId),
                     }),
                   },
                 });
               }
             : undefined
         }
-        onFavorite={() => onRunAction(() => setFavoriteAccount(account.id))}
+        onFavorite={() => onRunAction(() => setFavoriteAccount(actionAccount.id))}
         onEdit={() => {
           onChangeSheet(null);
-          onEdit(account);
+          onEdit(actionAccount);
         }}
-        onArchive={() => onChangeSheet({ kind: 'confirmArchive', account })}
+        onArchive={() => onChangeSheet({ kind: 'confirmArchive', account: actionAccount })}
         onDelete={
-          account.isDeletable ? () => onChangeSheet({ kind: 'confirmDelete', account }) : undefined
+          actionAccount.isDeletable
+            ? () => onChangeSheet({ kind: 'confirmDelete', account: actionAccount })
+            : undefined
         }
         onClose={() => onChangeSheet(null)}
       />
@@ -160,8 +187,7 @@ function AccountsSheetHost({
   }
 
   if (activeSheet.kind === 'confirmArchive' || activeSheet.kind === 'confirmDelete') {
-    const dependentCards = accounts
-      .filter(isActiveAccount)
+    const dependentCards = (overview?.active ?? [])
       .filter(isCreditCardAccount)
       .filter((item) => item.card.parentAccountId === account.id)
       .map((item) => item.name);
@@ -180,7 +206,6 @@ function AccountsSheetHost({
     return (
       <ArchiveConfirmSheet
         account={account}
-        balance={balance}
         dependentCards={dependentCards}
         pending={pending}
         error={error}
@@ -193,7 +218,6 @@ function AccountsSheetHost({
   return (
     <ArchivedAccountSheet
       account={account}
-      balance={balance}
       pending={pending}
       error={error}
       onRestore={() => onRunAction(() => restoreAccount(account.id))}
@@ -219,7 +243,9 @@ function AccountsSheetHost({
 export default function AccountsScreen() {
   const today = useDeferredValue(epochDay(use(QueryTimeContext)));
   const overview = useQuery({ ...accountsOverviewQuery(today), enabled: false });
-  const accountSheet = useAccountSheet(overview.data?.accounts ?? []);
+  const accountSheet = useAccountSheet(
+    overview.data ? [...overview.data.active, ...overview.data.archived] : [],
+  );
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
   const [actionPending, startAction] = useTransition();
   const [actionError, setActionError] = useState<string>();
@@ -282,7 +308,7 @@ export default function AccountsScreen() {
         <LendingCard />
         {overview.data && (
           <ArchivedAccountsSection
-            overview={overview.data}
+            archived={overview.data.archived}
             disabled={pending || overview.isFetching}
             onSelect={(account) => changeSheet({ kind: 'archived', account })}
           />

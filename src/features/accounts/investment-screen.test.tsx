@@ -57,51 +57,43 @@ function cachedOverview(options?: {
   const investedMinor = options?.investedMinor ?? balanceMinor;
   const growthMinor = options?.growthMinor ?? 0;
   const hasValuations = options?.hasValuations ?? growthMinor !== 0;
-  const accounts: AccountsOverview['accounts'] = [
-    {
-      id: 1,
-      name: 'Fund',
-      currencyCode: 'USD',
-      openingBalanceMinor: investedMinor,
-      isFavorite: 0,
-      archived: false,
-      isDeletable: options?.isDeletable ?? 0,
-      kind: 'INVESTMENT',
+  const investment = {
+    id: 1,
+    name: 'Fund',
+    currencyCode: 'USD',
+    openingBalanceMinor: investedMinor,
+    isFavorite: 0,
+    archived: false as const,
+    isDeletable: options?.isDeletable ?? 0,
+    kind: 'INVESTMENT' as const,
+    balanceMinor,
+    metrics: {
+      investedMinor,
+      growthMinor,
+      hasValuations,
+      dividends: options?.dividends ?? [],
     },
-    ...(options?.withLiquid
-      ? [
-          {
-            id: 2,
-            name: 'Bank',
-            currencyCode: 'USD',
-            openingBalanceMinor: 50000,
-            isFavorite: 1,
-            archived: !!options?.liquidArchived,
-            kind: 'LIQUID' as const,
-          },
-        ]
-      : []),
-  ];
-  const balances = new Map<number, number>([
-    [1, balanceMinor],
-    ...(options?.withLiquid ? ([[2, 50000]] as [number, number][]) : []),
-  ]);
-  const overview = {
-    accounts,
-    balances,
-    bills: [],
-    investments: [
-      {
-        id: 1,
+  };
+  const liquid = options?.withLiquid
+    ? {
+        id: 2,
+        name: 'Bank',
         currencyCode: 'USD',
-        investedMinor,
-        growthMinor,
-        hasValuations,
-        dividends: options?.dividends ?? [],
-      },
+        openingBalanceMinor: 50000,
+        isFavorite: 1,
+        archived: !!options?.liquidArchived,
+        kind: 'LIQUID' as const,
+        balanceMinor: 50000,
+      }
+    : null;
+  const overview: AccountsOverview = {
+    active: [
+      investment,
+      ...(liquid && !liquid.archived ? [{ ...liquid, archived: false as const }] : []),
     ],
+    archived: liquid && liquid.archived ? [liquid] : [],
     rate: null,
-  } satisfies AccountsOverview;
+  };
   client.setQueryDefaults(['accounts', 'overview'], { staleTime: Infinity });
   client.setQueryData(accountsOverviewQuery(today).queryKey, overview);
   return { client, today };
@@ -322,14 +314,17 @@ test('an Investment can be archived from its Edit sheet with non-zero warning', 
 test('an archived Investment shows Restore instead of active transfer actions', async () => {
   jest.mocked(restoreAccount).mockReset().mockResolvedValue();
   const { client, today } = cachedOverview({ balanceMinor: 0 });
-  client.setQueryData(accountsOverviewQuery(today).queryKey, (prev) =>
-    prev
+  client.setQueryData(accountsOverviewQuery(today).queryKey, (prev) => {
+    if (!prev) return prev;
+    const item = prev.active.find((a) => a.id === 1);
+    return item
       ? {
           ...prev,
-          accounts: prev.accounts.map((a) => (a.id === 1 ? { ...a, archived: true } : a)),
+          active: prev.active.filter((a) => a.id !== 1),
+          archived: [...prev.archived, { ...item, archived: true }],
         }
-      : prev,
-  );
+      : prev;
+  });
   const user = userEvent.setup();
   await renderWithQueries(<InvestmentScreen />, client);
 

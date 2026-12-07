@@ -7,14 +7,10 @@ import { AccountChoices } from '@/components/entry-choices';
 import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
-import { isActiveAccount, type ActiveAccount } from '@/lib/account-archive';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
 import {
   cardSettings,
   emptyCardSettings,
-  isCreditCardAccount,
-  isInvestmentAccount,
-  isLiquidAccount,
   withKind,
   type CreditCardSettings,
 } from '@/lib/account-kind';
@@ -34,10 +30,10 @@ import {
   usableRate,
   type DisplayRate,
 } from '@/lib/display-rate';
-import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investments';
+import { investmentReturnTotals } from '@/lib/investments';
 import { countLabel, formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
-import { activeLiquidAccounts, type AccountsOverview } from './queries.ts';
+import type { CardItem, InvestmentItem, LiquidItem, OverviewAccount } from './queries.ts';
 
 const colors = {
   ...theme.colors,
@@ -295,8 +291,8 @@ export function AccountsLayout({ sheet, children }: { sheet: ReactNode; children
   );
 }
 
-function groupByCurrency(accounts: ManagedAccount[], mainCurrency: string) {
-  const groups = new Map<string, ManagedAccount[]>();
+function groupByCurrency<A extends { currencyCode: string }>(accounts: A[], mainCurrency: string) {
+  const groups = new Map<string, A[]>();
   for (const account of accounts) {
     const group = groups.get(account.currencyCode) ?? [];
     group.push(account);
@@ -305,10 +301,10 @@ function groupByCurrency(accounts: ManagedAccount[], mainCurrency: string) {
   return [...groups.entries()].sort(([a], [b]) => byMainCurrency(mainCurrency)(a, b));
 }
 
-function currencyTotals(
-  accounts: ManagedAccount[],
+function currencyTotals<A extends { currencyCode: string }>(
+  accounts: A[],
   mainCurrency: string,
-  amountFor: (account: ManagedAccount) => number,
+  amountFor: (account: A) => number,
 ) {
   return groupByCurrency(accounts, mainCurrency).map(([currencyCode, group]) => ({
     currencyCode,
@@ -327,43 +323,35 @@ function formatTotalLine(
 }
 
 export function AccountsHero({
-  overview,
+  active,
+  liquid,
+  cards,
+  investments,
+  rate: displayRate,
   onOpenDisplayRate,
 }: {
-  overview: AccountsOverview;
+  active: OverviewAccount[];
+  liquid: LiquidItem[];
+  cards: CardItem[];
+  investments: InvestmentItem[];
+  rate: DisplayRate | null;
   onOpenDisplayRate: () => void;
 }) {
-  const { active, mainCurrency, currencies } = activeCurrencySummary(overview.accounts);
   if (active.length === 0) return null;
+  const { mainCurrency, currencies } = activeCurrencySummary(active);
 
-  const liquidAccounts = active.filter(isLiquidAccount);
-  const cardAccounts = active.filter(isCreditCardAccount);
-  const investmentAccounts = active.filter(isInvestmentAccount);
+  const liquidRows = currencyTotals(liquid, mainCurrency, (account) => account.balanceMinor);
+  const billRows = currencyTotals(cards, mainCurrency, (account) => account.bill.billMinor);
+  const investedRows = currencyTotals(investments, mainCurrency, (account) => account.balanceMinor);
 
-  const liquidRows = currencyTotals(
-    liquidAccounts,
-    mainCurrency,
-    (account) => overview.balances.get(account.id) ?? 0,
-  );
-  const billRows = currencyTotals(
-    cardAccounts,
-    mainCurrency,
-    (account) => overview.bills.find((bill) => bill.accountId === account.id)?.billMinor ?? 0,
-  );
-  const investedRows = currencyTotals(
-    investmentAccounts,
-    mainCurrency,
-    (account) => overview.balances.get(account.id) ?? 0,
-  );
-
-  const rate = usableRate(overview.rate);
+  const rate = usableRate(displayRate);
   const combinedLiquid = liquidRows.length > 1 ? convertTo(liquidRows, rate, mainCurrency) : null;
-  const rateSetting = displayRateSetting(currencies, mainCurrency, overview.rate);
+  const rateSetting = displayRateSetting(currencies, mainCurrency, displayRate);
   const showRateAction = rateSetting.kind === 'active' && currencies.length === 2;
   const hasSavedRate = !needsDisplayRate(currencies, rate);
 
-  const hasBills = cardAccounts.length > 0;
-  const hasInvestments = investmentAccounts.length > 0;
+  const hasBills = cards.length > 0;
+  const hasInvestments = investments.length > 0;
   const totalBillsPositive = billRows.some((row) => row.amountMinor > 0);
 
   let heroBalances: ReactNode;
@@ -493,9 +481,8 @@ function FavoriteBadge() {
   );
 }
 
-function cardSubtitle(bill: CardBill | undefined, balance: number, currency: string) {
+function cardSubtitle(bill: CardBill, balance: number, currency: string) {
   if (balance > 0) return `Credit · ${formatBalance(balance, currency)}`;
-  if (!bill) return currency;
   const parts: string[] = [];
   const phase = billPhase(bill);
   if (bill.billMinor > 0 && bill.dueDate !== null) {
@@ -555,71 +542,67 @@ function AccountListRow<A extends ManagedAccount>({
 }
 
 export function CashAndBanksSection({
-  overview,
+  accounts,
   disabled,
   onSelect,
 }: {
-  overview: AccountsOverview;
+  accounts: LiquidItem[];
   disabled: boolean;
-  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
+  onSelect: (account: LiquidItem) => void;
 }) {
-  const accounts = activeLiquidAccounts(overview.accounts);
   if (accounts.length === 0) return null;
   return (
     <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
-      {accounts.map((account, index) => {
-        const balance = overview.balances.get(account.id) ?? 0;
-        return (
-          <AccountListRow
-            key={account.id}
-            account={account}
-            subtitle={account.currencyCode}
-            first={index === 0}
-            disabled={disabled}
-            onSelect={onSelect}
-            trailing={
-              <Text
-                selectable
-                style={[styles.rowAmount, { color: balance < 0 ? colors.negative : colors.ink }]}
-              >
-                {formatBalance(balance, account.currencyCode)}
-              </Text>
-            }
-          />
-        );
-      })}
+      {accounts.map((account, index) => (
+        <AccountListRow
+          key={account.id}
+          account={account}
+          subtitle={account.currencyCode}
+          first={index === 0}
+          disabled={disabled}
+          onSelect={onSelect}
+          trailing={
+            <Text
+              selectable
+              style={[
+                styles.rowAmount,
+                { color: account.balanceMinor < 0 ? colors.negative : colors.ink },
+              ]}
+            >
+              {formatBalance(account.balanceMinor, account.currencyCode)}
+            </Text>
+          }
+        />
+      ))}
     </SectionFrame>
   );
 }
 
 export function CreditCardsSection({
-  overview,
+  cards,
+  rate,
   disabled,
   onSelect,
 }: {
-  overview: AccountsOverview;
+  cards: CardItem[];
+  rate: DisplayRate | null;
   disabled: boolean;
-  onSelect: (account: ActiveAccount<ManagedAccount>) => void;
+  onSelect: (account: CardItem) => void;
 }) {
-  const cards = overview.accounts.filter(isActiveAccount).filter(isCreditCardAccount);
   if (cards.length === 0) return null;
   const mainCurrency = mainCurrencyOf(cards);
-  const billRows = currencyTotals(
-    cards,
-    mainCurrency,
-    (account) => overview.bills.find((bill) => bill.accountId === account.id)?.billMinor ?? 0,
-  ).filter((row) => row.amountMinor > 0);
+  const billRows = currencyTotals(cards, mainCurrency, (account) => account.bill.billMinor).filter(
+    (row) => row.amountMinor > 0,
+  );
   const meta = billRows.length
-    ? `${formatTotalLine(billRows, overview.rate, mainCurrency)} billed`
+    ? `${formatTotalLine(billRows, rate, mainCurrency)} billed`
     : countLabel(cards.length, 'card', 'cards');
 
   return (
     <SectionFrame title="Credit cards" meta={meta} metaTone={billRows.length ? 'warning' : 'muted'}>
       {cards.map((account, index) => {
-        const balance = overview.balances.get(account.id) ?? 0;
-        const bill = overview.bills.find((item) => item.accountId === account.id);
-        const billMinor = bill?.billMinor ?? Math.max(0, -balance);
-        const owedMinor = bill?.owedMinor ?? Math.max(0, -balance);
+        const { balanceMinor: balance, bill } = account;
+        const { billMinor, owedMinor } = bill;
         const isCredit = balance > 0;
         let primaryText = 'Settled';
         let primaryColor: string = colors.muted;
@@ -657,25 +640,26 @@ export function CreditCardsSection({
   );
 }
 
+export function formatInvestmentReturns(account: InvestmentItem, rate: DisplayRate | null) {
+  return investmentReturnTotals(
+    { id: account.id, currencyCode: account.currencyCode, ...account.metrics },
+    rate,
+  )
+    .map((row) => formatBalance(row.amountMinor, row.currencyCode))
+    .join(' · ');
+}
+
 function InvestmentRow({
   account,
-  balance,
-  metrics,
   rate,
   first,
 }: {
-  account: ManagedAccount;
-  balance: number;
-  metrics?: InvestmentBalance;
+  account: InvestmentItem;
   rate: DisplayRate | null;
   first: boolean;
 }) {
-  const currency = account.currencyCode;
-  const returns = metrics
-    ? investmentReturnTotals(metrics, rate)
-        .map((row) => formatBalance(row.amountMinor, row.currencyCode))
-        .join(' · ')
-    : '';
+  const { currencyCode: currency, balanceMinor: balance, metrics } = account;
+  const returns = formatInvestmentReturns(account, rate);
   return (
     <Link
       href={{
@@ -691,11 +675,9 @@ function InvestmentRow({
           >
             <View style={styles.rowLeft}>
               <Text style={styles.rowName}>{account.name}</Text>
-              {metrics && (
-                <Text style={styles.rowSub}>
-                  {`Invested ${formatBalance(metrics.investedMinor, currency)} · Return ${returns}`}
-                </Text>
-              )}
+              <Text style={styles.rowSub}>
+                {`Invested ${formatBalance(metrics.investedMinor, currency)} · Return ${returns}`}
+              </Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text selectable style={[styles.rowAmount, { color: colors.accent }]}>
@@ -710,20 +692,18 @@ function InvestmentRow({
   );
 }
 
-export function InvestmentGroup({ overview }: { overview: AccountsOverview }) {
-  const active = overview.accounts.filter(isActiveAccount).filter(isInvestmentAccount);
-  if (!active.length) return null;
+export function InvestmentGroup({
+  investments,
+  rate,
+}: {
+  investments: InvestmentItem[];
+  rate: DisplayRate | null;
+}) {
+  if (!investments.length) return null;
   return (
-    <SectionFrame title="Investments" meta={countLabel(active.length, 'account', 'accounts')}>
-      {active.map((account, index) => (
-        <InvestmentRow
-          key={account.id}
-          account={account}
-          balance={overview.balances.get(account.id) ?? 0}
-          metrics={overview.investments.find((item) => item.id === account.id)}
-          rate={overview.rate}
-          first={index === 0}
-        />
+    <SectionFrame title="Investments" meta={countLabel(investments.length, 'account', 'accounts')}>
+      {investments.map((account, index) => (
+        <InvestmentRow key={account.id} account={account} rate={rate} first={index === 0} />
       ))}
     </SectionFrame>
   );
@@ -754,19 +734,18 @@ export function EmptyActiveAccounts({
 }
 
 export function ArchivedAccountsSection({
-  overview,
+  archived,
   disabled,
   onSelect,
 }: {
-  overview: AccountsOverview;
+  archived: OverviewAccount[];
   disabled: boolean;
-  onSelect: (account: ManagedAccount) => void;
+  onSelect: (account: OverviewAccount) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const archived = overview.accounts.filter((account) => account.archived);
   if (archived.length === 0) return null;
   const label = `Archived (${archived.length})`;
-  const kindLabel = (account: ManagedAccount) => {
+  const kindLabel = (account: OverviewAccount) => {
     if (account.kind === 'CREDIT_CARD') return 'Credit card';
     if (account.kind === 'INVESTMENT') return 'Investment';
     return 'Account';
@@ -784,30 +763,27 @@ export function ArchivedAccountsSection({
         <Text style={{ color: colors.muted, fontSize: 16 }}>{expanded ? '⌄' : '›'}</Text>
       </Pressable>
       {expanded &&
-        archived.map((account) => {
-          const balance = overview.balances.get(account.id) ?? 0;
-          return (
-            <AccountListRow
-              key={account.id}
-              account={account}
-              accessibilityLabel={`${account.name}, archived`}
-              subtitle={`${kindLabel(account)} · ${account.currencyCode}`}
-              muted
-              disabled={disabled}
-              onSelect={onSelect}
-              trailing={
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[styles.rowAmount, { color: colors.muted, fontSize: 14 }]}>
-                    {formatBalance(balance, account.currencyCode)}
-                  </Text>
-                  <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
-                    ›
-                  </Text>
-                </View>
-              }
-            />
-          );
-        })}
+        archived.map((account) => (
+          <AccountListRow
+            key={account.id}
+            account={account}
+            accessibilityLabel={`${account.name}, archived`}
+            subtitle={`${kindLabel(account)} · ${account.currencyCode}`}
+            muted
+            disabled={disabled}
+            onSelect={onSelect}
+            trailing={
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.rowAmount, { color: colors.muted, fontSize: 14 }]}>
+                  {formatBalance(account.balanceMinor, account.currencyCode)}
+                </Text>
+                <Text accessible={false} style={{ color: colors.muted, fontSize: 16 }}>
+                  ›
+                </Text>
+              </View>
+            }
+          />
+        ))}
     </View>
   );
 }
@@ -966,8 +942,6 @@ function SheetActionRow({
 
 export function AccountActionsSheet({
   account,
-  balance,
-  bill,
   pending,
   error,
   onViewTransactions,
@@ -978,9 +952,7 @@ export function AccountActionsSheet({
   onDelete,
   onClose,
 }: {
-  account: ActiveAccount<ManagedAccount>;
-  balance: number;
-  bill?: CardBill;
+  account: LiquidItem | CardItem;
   pending: boolean;
   error?: string;
   onViewTransactions: () => void;
@@ -991,11 +963,10 @@ export function AccountActionsSheet({
   onDelete?: () => void;
   onClose: () => void;
 }) {
-  const billMinor = bill?.billMinor ?? 0;
   const summary =
     account.kind === 'CREDIT_CARD'
-      ? cardSubtitle(bill, balance, account.currencyCode)
-      : `${account.currencyCode} · ${formatBalance(balance, account.currencyCode)}`;
+      ? cardSubtitle(account.bill, account.balanceMinor, account.currencyCode)
+      : `${account.currencyCode} · ${formatBalance(account.balanceMinor, account.currencyCode)}`;
 
   return (
     <BottomSheetFrame pending={pending} onClose={onClose}>
@@ -1020,9 +991,9 @@ export function AccountActionsSheet({
           disabled={pending}
           onPress={onViewTransactions}
         />
-        {account.kind === 'CREDIT_CARD' && billMinor > 0 && onSettleBill && (
+        {account.kind === 'CREDIT_CARD' && account.bill.billMinor > 0 && onSettleBill && (
           <SheetActionRow
-            label={`Settle bill (${formatBalance(billMinor, account.currencyCode)})`}
+            label={`Settle bill (${formatBalance(account.bill.billMinor, account.currencyCode)})`}
             trailing="›"
             tone="accent"
             disabled={pending}
@@ -1059,21 +1030,20 @@ export function AccountActionsSheet({
 
 export function ArchiveConfirmSheet({
   account,
-  balance,
   dependentCards,
   pending,
   error,
   onConfirm,
   onClose,
 }: {
-  account: ManagedAccount;
-  balance: number;
+  account: OverviewAccount;
   dependentCards: string[];
   pending: boolean;
   error?: string;
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const balance = account.balanceMinor;
   const warnings: string[] = [];
   if (balance !== 0) {
     warnings.push(
@@ -1213,7 +1183,6 @@ export function DeleteConfirmSheet({
 
 export function ArchivedAccountSheet({
   account,
-  balance,
   pending,
   error,
   onRestore,
@@ -1221,8 +1190,7 @@ export function ArchivedAccountSheet({
   onDelete,
   onClose,
 }: {
-  account: ManagedAccount;
-  balance: number;
+  account: OverviewAccount;
   pending: boolean;
   error?: string;
   onRestore: () => void;
@@ -1236,7 +1204,7 @@ export function ArchivedAccountSheet({
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={styles.sheetTitle}>{account.name}</Text>
           <Text style={styles.rowSub}>
-            Archived · {formatBalance(balance, account.currencyCode)}
+            Archived · {formatBalance(account.balanceMinor, account.currencyCode)}
           </Text>
         </View>
         <SheetCloseButton disabled={pending} onPress={onClose} />
