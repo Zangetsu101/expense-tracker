@@ -31,7 +31,8 @@ import {
 } from 'react-native';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatAmountMinor } from '@/lib/amount';
-import { addQuickTransaction, isDividendDestination } from '@/lib/quick-add-tags';
+import { isDividendDestination } from '@/lib/dividends';
+import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';

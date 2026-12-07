@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountFixtureDb, assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
-import {
-  canTakeNewLeg,
-  canTakeNewLegSql,
-  insertTransaction,
-  loadTransaction,
-  updateTransaction,
-} from './ledger-store.ts';
+import { accountFixtureDb } from '../test/account-kind-fixtures.ts';
+import { insertTransaction, loadTransaction, updateTransaction } from './ledger-store.ts';
 
 // Fixture Accounts: 1 Cash, 2 Old cash (archived), 3 Card, 4 Old card (archived), 5 Stocks,
 // 6 Old stocks (archived), 7 Paid card.
@@ -50,10 +44,6 @@ const transfer = (from, to) => ({
 });
 const archived = (name) => ({
   message: `${name} is archived. Restore it or choose another Account.`,
-});
-
-test('the guard and SQL for a new Leg accept the same Accounts', async () => {
-  assert.deepEqual(await assertGuardMatchesSql(canTakeNewLeg, canTakeNewLegSql), [1, 3, 5, 7]);
 });
 
 test('a new Leg cannot go on an archived Account, for each kind of Transaction', async () => {

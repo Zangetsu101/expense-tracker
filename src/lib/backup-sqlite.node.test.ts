@@ -1114,3 +1114,50 @@ test('a v3 backup preserves archived Accounts and rejects an archived favorite A
   archivedFavorite.settings.favoriteAccountId = oldBank.id;
   await assert.rejects(restoreText(JSON.stringify(archivedFavorite)), /favorite Account/);
 });
+
+test('a v3 backup clears a Credit Card parent that fails the card payer rule', async () => {
+  await restoreText(v2File());
+  const accounts = await import('./accounts.ts');
+  await accounts.createAccount({
+    name: 'Archived Payer',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'LIQUID',
+  });
+  await accounts.createAccount({
+    name: 'Card Fund',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'INVESTMENT',
+  });
+  await accounts.createAccount({
+    name: 'Second Card',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'CREDIT_CARD',
+    card: emptyCardSettings,
+  });
+  const managed = await accounts.listManagedAccounts();
+  const archivedPayer = managed.find((a) => a.name === 'Archived Payer');
+  const cardFund = managed.find((a) => a.name === 'Card Fund');
+  const secondCard = managed.find((a) => a.name === 'Second Card');
+  await accounts.archiveAccount(archivedPayer.id);
+
+  const backup = await backupStore.snapshot();
+  assert.equal(backup.schemaVersion, 3);
+  const card = backup.creditCards.find((c) => c.accountId === 2);
+  assert.equal(card.parentAccountId, 1);
+
+  for (const [label, invalidParentId] of [
+    ['archived Account', archivedPayer.id],
+    ['Credit Card', secondCard.id],
+    ['Investment', cardFund.id],
+    ['missing Account', 99999],
+  ]) {
+    const mutated = structuredClone(backup);
+    mutated.creditCards.find((c) => c.accountId === 2).parentAccountId = invalidParentId;
+    assert.equal(await restoreText(JSON.stringify(mutated)), true, label);
+    const restoredCard = (await backupStore.snapshot()).creditCards.find((c) => c.accountId === 2);
+    assert.equal(restoredCard.parentAccountId, null, label);
+  }
+});

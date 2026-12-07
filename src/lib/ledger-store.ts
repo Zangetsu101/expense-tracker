@@ -1,7 +1,6 @@
 // Reads and writes of Transactions in the legs schema. Every write goes through
 // toTransactionRow() and toLegs(), so the rows always have the shape of their kind.
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { isActiveAccount, type ActiveAccount, type ArchivableAccount } from './account-archive.ts';
 import {
   parseTransaction,
   toLegs,
@@ -84,11 +83,6 @@ function accountIdsOf(transaction: NewTransaction): number[] {
       return [transaction.accountId];
   }
 }
-
-/** A Leg that is already on an archived Account can stay there. */
-export const canTakeNewLeg = <A extends ArchivableAccount>(
-  account: A,
-): account is ActiveAccount<A> => isActiveAccount(account);
 
 /**
  * No trigger checks this rule. A restore inserts the Legs of archived Accounts, and an edit can

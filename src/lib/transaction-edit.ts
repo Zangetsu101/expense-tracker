@@ -5,7 +5,7 @@ import { database, epochDay } from './database';
 import type { LendingLabel } from './transaction-format';
 import { parseChangedTagText, readTransactionTags, replaceTransactionTags } from './tag-store';
 import { accountTransactions, updateTransaction } from './ledger-store.ts';
-import { dividendDestinationSql } from './quick-add-tags';
+import { dividendDestinationSql } from './dividends.ts';
 import { insertLineItems, readLineItems, validateLineItems, type LineItem } from './line-items.ts';
 import type { LendingAction, ReimbursementRow, Transaction } from './ledger.ts';
 import { validateReimbursement, type SplitShare } from './reimbursements.ts';
