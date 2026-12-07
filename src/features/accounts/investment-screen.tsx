@@ -16,23 +16,23 @@ import { FormButton, FormInput } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { QuickAddDate } from '@/components/quick-add-date';
-import { isInvestmentAccount } from '@/lib/account-kind';
+import { isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { parseRouteId } from '@/lib/account-selection';
 import { archiveAccount, deleteAccount, parseOpeningBalance, restoreAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
-import {
-  investmentHistory,
-  investmentReturnTotals,
-  recordValuation,
-  type InvestmentHistoryRow,
-} from '@/lib/investments';
+import { investmentHistory, recordValuation, type InvestmentHistoryRow } from '@/lib/investments';
 import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances } from '@/lib/reports';
 import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { accountsOverviewQuery, activeLiquidAccounts } from './queries';
+import { accountsOverviewQuery } from './queries';
 import { useAccountSheet } from './account-editor';
-import { ArchiveConfirmSheet, DeleteConfirmSheet, WriteError } from './view';
+import {
+  ArchiveConfirmSheet,
+  DeleteConfirmSheet,
+  formatInvestmentReturns,
+  WriteError,
+} from './view';
 
 const c = theme.colors;
 const currentValueLineHeight = 40;
@@ -168,8 +168,10 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
   const { fontScale } = useWindowDimensions();
   const client = useQueryClient();
   const overview = client.getQueryData(accountsOverviewQuery(today).queryKey);
-  const cachedMetrics = overview?.investments.find((item) => item.id === id);
-  const showFullMetrics = cachedMetrics?.hasValuations ?? false;
+  const found = overview
+    ? [...overview.active, ...overview.archived].find((item) => item.id === id)
+    : undefined;
+  const showFullMetrics = found && isInvestmentAccount(found) ? found.metrics.hasValuations : false;
   return (
     <ScrollView
       style={styles.screen}
@@ -195,7 +197,7 @@ function InvestmentDetailSkeleton({ id, today }: { id: number; today: number }) 
             <FormButton label="Dividend" variant="secondary" style={styles.actionButton} disabled />
             <FormButton label="Withdraw" variant="secondary" style={styles.actionButton} disabled />
           </View>
-          {overview && activeLiquidAccounts(overview.accounts).length === 0 && (
+          {overview && overview.active.filter(isLiquidAccount).length === 0 && (
             <NeedsLiquidAccount />
           )}
           <Text style={styles.historyHeading}>History</Text>
@@ -386,12 +388,13 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
       },
     ],
   });
-  const account = overview.accounts.filter(isInvestmentAccount).find((item) => item.id === id);
-  const metrics = overview.investments.find((item) => item.id === id);
+  const allAccounts = [...overview.active, ...overview.archived];
+  const found = allAccounts.find((item) => item.id === id);
+  const account = found && isInvestmentAccount(found) ? found : undefined;
   const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
   const [actionPending, startAction] = useTransition();
   const [actionError, setActionError] = useState<string>();
-  const accountSheet = useAccountSheet(overview.accounts, {
+  const accountSheet = useAccountSheet(allAccounts, {
     onArchive: () => {
       setActionError(undefined);
       setConfirmAction('archive');
@@ -403,14 +406,10 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   });
   const [updating, setUpdating] = useState(false);
   const insets = useSafeAreaInsets();
-  if (!account || !metrics)
-    return <Text style={{ color: c.muted, padding: 20 }}>Investment not found.</Text>;
-  const currency = account.currencyCode;
-  const balance = overview.balances.get(id) ?? 0;
-  const totalReturn = investmentReturnTotals(metrics, overview.rate)
-    .map((row) => formatBalance(row.amountMinor, row.currencyCode))
-    .join(' · ');
-  const liquid = activeLiquidAccounts(overview.accounts);
+  if (!account) return <Text style={{ color: c.muted, padding: 20 }}>Investment not found.</Text>;
+  const { currencyCode: currency, balanceMinor: balance, metrics } = account;
+  const totalReturn = formatInvestmentReturns(account, overview.rate);
+  const liquid = overview.active.filter(isLiquidAccount);
   const defaultLiquidAccount = liquid.find((item) => item.isFavorite) ?? liquid[0];
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
@@ -562,7 +561,6 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
       {confirmAction === 'archive' && (
         <ArchiveConfirmSheet
           account={account}
-          balance={balance}
           dependentCards={[]}
           pending={actionPending}
           error={actionError}
