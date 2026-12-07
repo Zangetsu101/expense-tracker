@@ -8,18 +8,8 @@ import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls'
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import {
-  cardSettings,
-  emptyCardSettings,
-  withKind,
-  type CreditCardSettings,
-} from '@/lib/account-kind';
-import {
-  isCardPayer,
-  reverseAmountSign,
-  type AccountInput,
-  type ManagedAccount,
-} from '@/lib/accounts';
+import { cardSettings, emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
+import { isCardPayer, type ManagedAccount } from '@/lib/accounts';
 import { isFavoriteCandidate } from '@/lib/favorite-account';
 import { billPhase, type CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
@@ -33,6 +23,7 @@ import {
 import { investmentReturnTotals } from '@/lib/investments';
 import { countLabel, formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
+import { changeFormKind, type AccountForm } from './account-draft';
 import type { CardItem, InvestmentItem, LiquidItem, OverviewAccount } from './queries.ts';
 
 const colors = {
@@ -249,8 +240,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
 });
-
-export type AccountForm = { id?: number } & AccountInput;
 
 export function HeaderAddButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
   return (
@@ -1327,16 +1316,7 @@ export function AddAccountSheet({
             disabled={pending}
             onChange={(value) => {
               if (value === kind) return;
-              const fields = {
-                id: form.id,
-                name: form.name,
-                currencyCode: form.currencyCode,
-                openingBalance:
-                  form.id && (value === 'CREDIT_CARD') !== (kind === 'CREDIT_CARD')
-                    ? reverseAmountSign(form.openingBalance)
-                    : form.openingBalance,
-              };
-              onChange(withKind(fields, value, { ...rememberedCard, parentAccountId: null }));
+              onChange(changeFormKind(form, value, { ...rememberedCard, parentAccountId: null }));
             }}
           />
           <FormInput

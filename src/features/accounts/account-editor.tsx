@@ -1,12 +1,7 @@
 import { useState, useTransition } from 'react';
-import { cardSettings, withKind } from '@/lib/account-kind';
-import {
-  createAccount,
-  reverseAmountSign,
-  updateAccount,
-  type ManagedAccount,
-} from '@/lib/accounts';
-import { AddAccountSheet, type AccountForm } from './view';
+import { createAccount, updateAccount, type ManagedAccount } from '@/lib/accounts';
+import { formFromAccount, inputFromForm, type AccountForm } from './account-draft';
+import { AddAccountSheet } from './view';
 
 const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0', kind: 'LIQUID' };
 
@@ -28,13 +23,7 @@ export function useAccountSheet(
     setFormError(undefined);
     startSave(async () => {
       try {
-        const input = {
-          ...form,
-          openingBalance:
-            form.kind === 'CREDIT_CARD'
-              ? reverseAmountSign(form.openingBalance)
-              : form.openingBalance,
-        };
+        const input = inputFromForm(form);
         if (form.id) await updateAccount(form.id, input);
         else await createAccount(input);
         setForm(emptyForm);
@@ -47,16 +36,7 @@ export function useAccountSheet(
   }
   function edit(account: ManagedAccount) {
     setEditing(account);
-    const card = cardSettings(account);
-    const fields = {
-      id: account.id,
-      name: account.name,
-      currencyCode: account.currencyCode,
-      openingBalance: String(
-        (card ? -account.openingBalanceMinor : account.openingBalanceMinor) / 100,
-      ),
-    };
-    setForm(withKind(fields, account.kind, card));
+    setForm(formFromAccount(account));
     setFormError(undefined);
     setSheet(true);
   }
