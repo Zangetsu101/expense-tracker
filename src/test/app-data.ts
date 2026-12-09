@@ -5,7 +5,12 @@ import {
   type AccountInput,
 } from '@/lib/accounts';
 import { emptyCardSettings } from '@/lib/account-kind';
-import { createCategory, listManagedCategories, type CategoryType } from '@/lib/categories';
+import {
+  createCategory,
+  listManagedCategories,
+  type CategoryType,
+  type CreateCategoryInput,
+} from '@/lib/categories';
 import { subscribeDataChanges } from '@/lib/data-changes';
 import { saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
@@ -68,6 +73,18 @@ export async function addedId(write: () => Promise<unknown>) {
   return id;
 }
 
+/**
+ * Records the id of each Transaction that a write announces from now on, such as a save on a
+ * screen. Call `stop` when the test ends.
+ */
+export function recordAddedIds() {
+  const ids: number[] = [];
+  const stop = subscribeDataChanges((saved) => {
+    if (saved) ids.push(saved.id);
+  });
+  return { ids, stop };
+}
+
 /** Saves a lending Transaction or a Write-off that needs no confirmation, and returns its id. */
 export async function addLending(input: LendingInput) {
   const result = await saveLendingEntry(input);
@@ -76,8 +93,12 @@ export async function addLending(input: LendingInput) {
 }
 
 /** Creates a Category, and returns its id. */
-export async function addCategory(name: string, type: CategoryType) {
-  await createCategory({ name, type });
+export async function addCategory(
+  name: string,
+  type: CategoryType,
+  options: Pick<CreateCategoryInput, 'parentId' | 'emoji'> = {},
+) {
+  await createCategory({ name, type, ...options });
   return (await listManagedCategories()).find((category) => category.name === name)!.id;
 }
 

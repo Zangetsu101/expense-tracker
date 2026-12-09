@@ -8,7 +8,7 @@ test('measured scoring weights exact, nearby, account and age evidence', () => {
   assert.equal(categoryContribution(row, 10000, 1, 190), 9);
   assert.equal(categoryContribution(row, 10000, 2, 100), 9);
   assert.equal(categoryContribution(row, 20000, 2, 100), 1);
-  assert.ok(categoryContribution(row, 10500, 2, 100) > 1);
+  assert.equal(Number(categoryContribution(row, 10500, 2, 100).toFixed(6)), 2.571429);
 });
 test('ranks without mutating fallback order; ignores future and unavailable categories', () => {
   const ids = [1, 2, 3];

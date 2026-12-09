@@ -1,118 +1,96 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
 
-const sqlite = new DatabaseSync(':memory:');
-let failLink = false;
-const adapter = {
-  async getAllAsync(sql, params = []) {
-    return sqlite.prepare(sql).all(...params);
-  },
-  async execAsync(sql) {
-    sqlite.exec(sql);
-  },
-  async runAsync(sql, params = []) {
-    if (failLink && sql.startsWith('INSERT INTO transaction_tags')) throw new Error('link failed');
-    const result = sqlite.prepare(sql).run(...params);
-    return { lastInsertRowId: Number(result.lastInsertRowid) };
-  },
-  async getFirstAsync(sql, params = []) {
-    return sqlite.prepare(sql).get(...params) ?? null;
-  },
-  async withExclusiveTransactionAsync(callback) {
-    sqlite.exec('SAVEPOINT quick_add');
-    try {
-      const result = await callback(adapter);
-      sqlite.exec('RELEASE quick_add');
-      return result;
-    } catch (error) {
-      sqlite.exec('ROLLBACK TO quick_add; RELEASE quick_add');
-      throw error;
-    }
-  },
-};
-globalThis.__quickAddDb = adapter;
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    if (specifier.startsWith('./') && context.parentURL?.endsWith('.ts')) {
-      const path = resolve(dirname(fileURLToPath(context.parentURL)), specifier);
-      return next(pathToFileURL(path.endsWith('.ts') ? path : `${path}.ts`).href, context);
-    }
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:sqlite')
-      return {
-        format: 'module',
-        source: 'export const openDatabaseAsync = async () => globalThis.__quickAddDb;',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts'))
-      return {
-        format: 'module',
-        source: stripTypeScriptTypes(readFileSync(fileURLToPath(url), 'utf8')),
-        shortCircuit: true,
-      };
-    return next(url, context);
-  },
+registerSqliteStandIn();
+const { failQueries } = await import('../test/expo-sqlite-stand-in.ts');
+const { freshDatabase } = await import('../test/fresh-database.ts');
+const {
+  addAccounts,
+  addCategory,
+  addedId,
+  balancesByName,
+  investment,
+  liquid,
+  replaceAccounts,
+  storedTagNames,
+} = await import('../test/app-data.ts');
+const { archiveAccount } = await import('./accounts.ts');
+const { subscribeDataChanges } = await import('./data-changes.ts');
+const { addQuickTransaction, parseQuickAddTags } = await import('./quick-add-tags.ts');
+const { loadEditableTransaction } = await import('./transaction-edit.ts');
+
+/** The time of each test. */
+const now = new Date(2026, 10, 25, 12);
+let cash;
+let input;
+
+beforeEach(async () => {
+  mock.timers.enable({ apis: ['Date'], now });
+  await freshDatabase();
+  [cash] = await replaceAccounts(liquid('Cash', '0', 'BDT'));
+  const food = await addCategory('Food', 'EXPENSE');
+  input = {
+    type: 'EXPENSE',
+    amountMinor: 1234,
+    accountId: cash,
+    categoryId: food,
+    date: new Date(2026, 10, 25, 9),
+    note: null,
+  };
 });
-const { database } = await import('./database.ts');
-const { addQuickTransaction, parseQuickAddTags, MAX_QUICK_ADD_TAGS } =
-  await import('./quick-add-tags.ts');
-await database();
-sqlite.exec("INSERT INTO tags (name) VALUES ('Food')");
-const localDay = (date) =>
-  Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
-const input = {
-  type: 'EXPENSE',
-  amountMinor: 1234,
-  accountId: 1,
-  categoryId: 1,
-  date: new Date(),
-  note: null,
-};
+afterEach(() => mock.timers.reset());
 
 test('normalizes input and limits unique tags', () => {
   assert.deepEqual(parseQuickAddTags(' Food, food , Travel '), ['Food', 'Travel']);
   assert.throws(() => parseQuickAddTags('a, ,b'), /empty tags/);
   assert.throws(() => parseQuickAddTags('a,'), /empty tags/);
-  assert.throws(
-    () =>
-      parseQuickAddTags(
-        Array.from({ length: MAX_QUICK_ADD_TAGS + 1 }, (_, i) => `tag${i}`).join(','),
-      ),
-    /at most/,
-  );
+  const tags = (count) => Array.from({ length: count }, (_, i) => `tag${i}`).join(',');
+  assert.equal(parseQuickAddTags(tags(20)).length, 20);
+  assert.throws(() => parseQuickAddTags(tags(21)), /at most 20/);
 });
 
-test('saves Transaction and reuses existing tags regardless of case', async () => {
-  await addQuickTransaction(input, ' food, FOOD , New ');
+test('saves a Transaction and reuses existing tags regardless of case', async () => {
+  const first = await addedId(() => addQuickTransaction(input, 'Food'));
+  const second = await addedId(() => addQuickTransaction(input, ' food, FOOD , New '));
+
   assert.deepEqual(
-    sqlite
-      .prepare('SELECT name FROM tags ORDER BY id')
-      .all()
-      .map((row) => row.name),
+    (await loadEditableTransaction(second)).tags.map(({ name }) => name),
     ['Food', 'New'],
   );
-  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM transaction_tags').get().n, 2);
-  assert.ok(Number.isSafeInteger(sqlite.prepare('SELECT date FROM transactions').get().date));
-  await addQuickTransaction({ ...input, type: 'INCOME' }, '  ');
-  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM transactions').get().n, 2);
+  assert.deepEqual(
+    (await loadEditableTransaction(first)).tags.map(({ name }) => name),
+    ['Food'],
+  );
+  assert.deepEqual(storedTagNames(), ['Food', 'New']);
+});
+
+test('a save without tags saves an Income with no tags', async () => {
+  const id = await addedId(() => addQuickTransaction({ ...input, type: 'INCOME' }, '  '));
+
+  const saved = await loadEditableTransaction(id);
+  assert.equal(saved.type, 'INCOME');
+  assert.deepEqual(saved.tags, []);
+  assert.deepEqual(await balancesByName(), { Cash: 1234 });
 });
 
 test('a new Transaction tells listeners its id, date and Account', async (t) => {
-  const { subscribeDataChanges } = await import('./data-changes.ts');
   const saved = [];
   t.after(subscribeDataChanges((change) => saved.push(change)));
   await addQuickTransaction(input, '');
-  const id = sqlite.prepare('SELECT MAX(id) AS id FROM transactions').get().id;
-  assert.deepEqual(saved, [{ id, date: localDay(input.date), accountIds: [1] }]);
-  sqlite.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+  await addQuickTransaction({ ...input, amountMinor: 99, date: new Date(2026, 10, 24, 9) }, '');
+
+  // 24 and 25 November 2026 are the epoch days 20781 and 20782.
+  assert.deepEqual(
+    saved.map(({ date, accountIds }) => ({ date, accountIds })),
+    [
+      { date: 20782, accountIds: [cash] },
+      { date: 20781, accountIds: [cash] },
+    ],
+  );
+  const [first, second] = saved;
+  assert.equal((await loadEditableTransaction(first.id)).amountMinor, 1234);
+  assert.equal((await loadEditableTransaction(second.id)).amountMinor, 99);
 });
 
 test('invalid input or a tag write failure leaves no orphan Transaction or tag', async () => {
@@ -121,74 +99,67 @@ test('invalid input or a tag write failure leaves no orphan Transaction or tag',
     /positive amount/,
   );
   await assert.rejects(() => addQuickTransaction(input, 'bad,'), /empty tags/);
-  failLink = true;
+  failQueries(new Error('link failed'), { table: 'transaction_tags', writes: true });
   await assert.rejects(() => addQuickTransaction(input, 'Brand New'), /link failed/);
-  failLink = false;
-  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM transactions').get().n, 2);
-  assert.equal(
-    sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name = 'Brand New'").get().n,
-    0,
-  );
+
+  assert.deepEqual(await balancesByName(), { Cash: 0 });
+  assert.deepEqual(storedTagNames(), []);
 });
 
 test('persists the chosen local calendar day and rejects future days', async () => {
-  const chosen = new Date(2020, 0, 1, 23, 45);
-  await addQuickTransaction({ ...input, date: chosen }, '');
-  const row = sqlite.prepare('SELECT date FROM transactions ORDER BY id DESC LIMIT 1').get();
-  assert.equal(row.date, Math.floor(Date.UTC(2020, 0, 1) / 86400000));
-  const future = new Date();
-  future.setDate(future.getDate() + 1);
-  await assert.rejects(() => addQuickTransaction({ ...input, date: future }, ''), /past date/);
+  const late = await addedId(() =>
+    addQuickTransaction({ ...input, date: new Date(2020, 0, 1, 23, 45) }, ''),
+  );
+  const today = await addedId(() =>
+    addQuickTransaction({ ...input, date: new Date(2026, 10, 25, 23, 59) }, ''),
+  );
+
+  // 1 January 2020 and 25 November 2026 are the epoch days 18262 and 20782.
+  assert.equal((await loadEditableTransaction(late)).date, 18262);
+  assert.equal((await loadEditableTransaction(today)).date, 20782);
+  await assert.rejects(
+    () => addQuickTransaction({ ...input, date: new Date(2026, 10, 26, 0, 1) }, ''),
+    /past date/,
+  );
 });
 
-test('saves report exclusion and signed Line Items with an Expense', async (t) => {
-  const { subscribeDataChanges } = await import('./data-changes.ts');
-  const { loadEditableTransaction } = await import('./transaction-edit.ts');
-  let saved;
-  t.after(
-    subscribeDataChanges((change) => {
-      saved = change;
-    }),
+test('saves report exclusion and signed Line Items with an Expense', async () => {
+  const id = await addedId(() =>
+    addQuickTransaction(
+      {
+        ...input,
+        excludeFromReport: true,
+        lineItems: [{ name: 'Discount', amountMinor: -100, quantity: null }],
+      },
+      '',
+    ),
   );
-  await addQuickTransaction(
-    {
-      ...input,
-      excludeFromReport: true,
-      lineItems: [{ name: 'Discount', amountMinor: -100, quantity: null }],
-    },
-    '',
-  );
-  const receipt = await loadEditableTransaction(saved.id);
-  t.after(() => {
-    sqlite.prepare('DELETE FROM transactions WHERE id = ?').run(saved.id);
-  });
+
+  const receipt = await loadEditableTransaction(id);
   assert.equal(receipt.excludeFromReport, 1);
-  assert.equal(receipt.lineItems[0].amountMinor, -100);
+  assert.deepEqual(
+    receipt.lineItems.map(({ name, amountMinor, quantity }) => ({ name, amountMinor, quantity })),
+    [{ name: 'Discount', amountMinor: -100, quantity: null }],
+  );
 });
 
 test('an Expense on an Investment names the Accounts that it can use', async () => {
-  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (40, 'Fund', 'BDT');
-    INSERT INTO investments (accountId) VALUES (40);`);
-  try {
-    await assert.rejects(
-      addQuickTransaction({ ...input, accountId: 40 }, ''),
-      /Choose a Liquid Account or Credit Card\./,
-    );
-  } finally {
-    sqlite.exec('DELETE FROM accounts WHERE id = 40');
-  }
+  const [fund] = await addAccounts({ ...investment('Fund'), currencyCode: 'BDT' });
+
+  await assert.rejects(
+    addQuickTransaction({ ...input, accountId: fund }, ''),
+    /Choose a Liquid Account or Credit Card\./,
+  );
+  assert.deepEqual(await balancesByName(), { Cash: 0, Fund: 0 });
 });
 
 test('a save fails with a clear error when its Account was archived after the form opened', async () => {
-  sqlite.exec("INSERT INTO accounts (id, name, currencyCode) VALUES (41, 'Wallet', 'BDT')");
-  try {
-    sqlite.exec('UPDATE accounts SET archived = 1 WHERE id = 41');
-    await assert.rejects(
-      addQuickTransaction({ ...input, accountId: 41 }, ''),
-      /Wallet is archived\. Restore it or choose another Account\./,
-    );
-    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM legs WHERE accountId = 41').get().n, 0);
-  } finally {
-    sqlite.exec('DELETE FROM accounts WHERE id = 41');
-  }
+  const [wallet] = await addAccounts(liquid('Wallet', '0', 'BDT'));
+  await archiveAccount(wallet);
+
+  await assert.rejects(
+    addQuickTransaction({ ...input, accountId: wallet }, ''),
+    /Wallet is archived\. Restore it or choose another Account\./,
+  );
+  assert.deepEqual(await balancesByName(), { Cash: 0, Wallet: 0 });
 });

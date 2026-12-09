@@ -22,17 +22,9 @@ Keep fixtures typed and scenarios independent. For controlled props, use a small
 stateful parent to exercise callbacks and the resulting UI together. Keep setup
 explicit. Extract shared render helpers when repeated provider setup justifies one.
 
-For a pending read or write, use a promise the test can resolve or reject.
-TanStack Query sends query state to React on a zero-delay timer, so the screen
-shows each change one tick after the `act` that causes it. Wait for the pending
-UI with `findBy*` or `waitFor`. Then assert what the user can see and which
-controls they can use. Settle the promise inside `act`, and wait for the
-resulting UI in the same way. To check that a refresh leaves the UI unchanged,
-first wait until `client.isFetching()` is `0`.
-
 When a saved choice should survive leaving a screen, unmount and reopen it
 with the same query client and check the choice. To test persistence across
-app launches, use a fresh client and read from the backing store.
+app launches, render with a fresh client over the same database.
 
 ## Data at the SQLite seam
 
@@ -51,23 +43,33 @@ functions, such as `createAccount`. Assert the result on the screen or with a pu
 
 The stand-in also gives the tests control of the store:
 
-- `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`.
+- `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`. With
+  `{ table }`, it holds only the statements that use that table, so the other reads finish.
 - `failQueries(error, { table, writes })` makes reads or writes fail, as a failing disk does.
   `failCommits(error)` makes transactions roll back.
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
 - `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
-- `sqlite` is the store itself. Use it only for rows that no public read returns, for state at
-  the moment of a data change, or for a write that the screen must not see.
+- `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.
+  Use `sqlite` only for rows that no public read returns, for state at the moment of a data
+  change, or for a write that the screen must not see.
 
 Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
 replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that
-a write adds.
+a write adds. To read what a screen saved, call `recordAddedIds()` before the screen opens,
+and read each id with a public read.
 
-For examples, see [`screen.test.tsx`](../src/features/accounts/screen.test.tsx),
-[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx) and the
-receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx).
+## Pending reads and refreshes
+
+For a pending read or write, use a promise the test can resolve or reject, or a hold from
+the stand-in. TanStack Query sends query state to React on a zero-delay timer, so the screen
+shows each change one tick after the `act` that causes it. This includes the refresh after
+a write. Wait for the pending UI with `findBy*` or `waitFor`. Then assert what the user can
+see and which controls they can use. Settle the promise inside `act`, and wait for the
+resulting UI in the same way. To check that a refresh leaves the UI unchanged, first wait
+until `client.isFetching()` is `0`. When a test leaves a read pending, clear the query
+client inside `act` in the teardown.
 
 ## Queries and interactions
 
@@ -89,8 +91,7 @@ receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx).
 A passing run prints no React errors. [`src/test/setup.ts`](../src/test/setup.ts) does
 not log an error that an error boundary catches. Assert the error fallback on
 the screen. Do not replace `console.error` in a test, because that also hides
-`act` warnings. When a test leaves a read pending, clear the query client inside
-`act` in the teardown.
+`act` warnings.
 
 ## Native interactions
 
@@ -109,3 +110,8 @@ operations and retry, see
 [`settings-data-actions.test.tsx`](../src/components/settings-data-actions.test.tsx).
 For native confirmation callbacks, see
 [`backup-settings.test.tsx`](../src/components/backup-settings.test.tsx).
+For screens on the SQLite stand-in, see the Accounts
+[`screen.test.tsx`](../src/features/accounts/screen.test.tsx),
+[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx), the
+receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx) and the Quick Add
+[`screen.test.tsx`](../src/features/quick-add/screen.test.tsx).

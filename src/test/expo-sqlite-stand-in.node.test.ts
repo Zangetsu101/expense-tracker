@@ -16,7 +16,8 @@ const db = await openDatabaseAsync('test.db');
 
 beforeEach(() => {
   resetQueryFaults();
-  sqlite.exec('DROP TABLE IF EXISTS items; CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');
+  sqlite.exec(`DROP TABLE IF EXISTS items; DROP TABLE IF EXISTS other;
+    CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)`);
 });
 
 test('statements take an array, a list, or named values', async () => {
@@ -94,6 +95,19 @@ test('a hold keeps statements pending until it is released or failed', async () 
   second.fail(new Error('held write failed'));
   await assert.rejects(write, /held write failed/);
   assert.deepEqual(await db.getAllAsync('SELECT * FROM items'), []);
+});
+
+test('a hold on a table keeps only the statements that use that table pending', async () => {
+  sqlite.exec('CREATE TABLE IF NOT EXISTS other (id INTEGER)');
+  const hold = holdQueries({ table: 'items' });
+  let done = false;
+  const read = db.getAllAsync('SELECT * FROM other JOIN items ON 1').then(() => (done = true));
+  const write = db.runAsync('INSERT INTO items (name) VALUES (?)', ['held']);
+  assert.deepEqual(await db.getAllAsync('SELECT * FROM other'), []);
+  assert.equal(done, false);
+  hold.release();
+  await Promise.all([read, write]);
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items'), [{ name: 'held' }]);
 });
 
 test('a read fault after a commit lets the write succeed and fails the next read', async () => {
