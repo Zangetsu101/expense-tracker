@@ -1,5 +1,5 @@
 import { database } from './database';
-import { accountTransactions, categoryPathSql, listRecordSql } from './ledger-store.ts';
+import { accountTransactions, listRecordSql, textMatchSql } from './ledger-store.ts';
 import type { ListRecord } from './transaction-list.ts';
 
 export type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
@@ -76,17 +76,8 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
   const category = spending ? 'report.categoryId' : 't.categoryId';
   const query = filters.query.trim();
   if (query) {
-    const pattern = `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-    const text = [
-      "t.note LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      `${categoryPathSql(category)} LIKE ? ESCAPE '\\' COLLATE NOCASE`,
-      "a.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      "destination.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      "person.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      "payer.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      `${categoryPathSql('expense.categoryId')} LIKE ? ESCAPE '\\' COLLATE NOCASE`,
-    ];
-    const textParams = text.map(() => pattern);
+    const match = textMatchSql(query, category);
+    const text = [...match.clauses];
     const compact = query.toLowerCase().replace(/[\s,]/g, '');
     const currency = queryCurrency(compact);
     const amountText = compact.replace(/^(?:৳|bdt|\$|usd)/, '');
@@ -101,10 +92,10 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
       text.push(
         `(${expression} LIKE ?${currency ? ' AND a.currencyCode = ?' : ''}${sign ? ' AND t.type = ?' : ''})`,
       );
-      params.push(...textParams, `%${normalized}%`);
+      params.push(...match.params, `%${normalized}%`);
       if (currency) params.push(currency);
       if (sign) params.push(sign === '+' ? 'INCOME' : 'EXPENSE');
-    } else params.push(...textParams);
+    } else params.push(...match.params);
     clauses.push(`(${text.join(' OR ')})`);
   }
   if (!spending && filters.type !== 'ALL') {

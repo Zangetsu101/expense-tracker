@@ -192,8 +192,11 @@ test('signed numeric amounts match only their transaction direction', () => {
   assert.deepEqual(search({ query: '5' }), [2]);
 });
 
-/** A new database with the Accounts and Categories above, an Expense that reports leave out, and its reimbursement. */
-function reimbursedDb() {
+/**
+ * Returns a search over a new database that has an Expense that reports leave out, its
+ * reimbursement, and a lending row.
+ */
+function searchReimbursedLedger() {
   const fresh = new DatabaseSync(':memory:');
   fresh.exec(legsSchema);
   fresh.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (1,'Cash','BDT'),(2,'Bank','BDT');
@@ -226,15 +229,14 @@ function reimbursedDb() {
     accountId: 1,
     lending: { personId: 2, kind: 'LEND' },
   });
-  const run = (query) => {
+  return (query) => {
     const { sql, params } = searchStatement({ query, type: 'ALL', accountId: null });
     return fresh.prepare(sql).all(...params);
   };
-  return run;
 }
 
 test('every search gives the columns of a list row', () => {
-  const rows = reimbursedDb()('');
+  const rows = searchReimbursedLedger()('');
   const expense = rows.find((row) => row.id === 60);
   assert.deepEqual(
     [expense.categoryPath, expense.categoryEmoji, expense.excludeFromReport, expense.owedMinor],
@@ -255,7 +257,7 @@ test('every search gives the columns of a list row', () => {
 });
 
 test('search matches the people and the Category of the reimbursed Expense, as Home does', () => {
-  const search = reimbursedDb();
+  const search = searchReimbursedLedger();
   const ids = (query) => search(query).map((row) => row.id);
   assert.deepEqual(ids('rafi'), [61], 'the payer');
   assert.deepEqual(ids('sam'), [62], 'the person of a lending row');

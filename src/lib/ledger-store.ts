@@ -97,6 +97,29 @@ export function listRecordSql(category = 't.categoryId') {
 }
 
 /**
+ * SQL that matches `query` as plain text in the fields of a list row that a person can read:
+ * the note, the Category path, both Accounts, the person, the payer, and the Category path of
+ * the reimbursed Expense. Use it with `listRecordSql(category)`. LIKE ignores case only for
+ * ASCII letters.
+ */
+export function textMatchSql(query: string, category = 't.categoryId') {
+  const pattern = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const columns = [
+    't.note',
+    categoryPathSql(category),
+    'a.name',
+    'destination.name',
+    'person.name',
+    'payer.name',
+    categoryPathSql('expense.categoryId'),
+  ];
+  return {
+    clauses: columns.map((column) => `${column} LIKE ? ESCAPE '\\'`),
+    params: columns.map(() => pattern),
+  };
+}
+
+/**
  * SQL for the lending entries: one row for each lending Transaction and each Write-off.
  * The id of an entry is the id of its Transaction. `transactionId` is null for a
  * Write-off, which has no Account.

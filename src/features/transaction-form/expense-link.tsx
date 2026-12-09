@@ -12,6 +12,7 @@ import {
   matchesSearch,
   rowView,
   searchSections,
+  withDay,
   type ListRow,
 } from '@/lib/transaction-list';
 import { DayHeader, TransactionRow, listGutter } from '@/components/transaction-row';
@@ -170,12 +171,11 @@ function ExpensePickerResults({
         }
         renderItem={({ item, section }) => {
           const view = rowView(item, scope);
-          // The rows that are still owed have no day header, so their detail names the day.
-          const day = section.key === 'owed' && shortDay(item.date);
+          const underDayHeader = section.key !== 'owed';
           return (
             <TransactionRow.Layout
               query={query}
-              view={{ ...view, detail: [view.detail, day].filter(Boolean).join(' · ') }}
+              view={underDayHeader ? view : withDay(view, item.date)}
               disabled={selecting}
               onPress={() => onSelect(item)}
             />

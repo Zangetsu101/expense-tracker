@@ -1,7 +1,7 @@
 import { creditCardBills } from '@/lib/credit-cards';
 import { accountKindSql, isCreditCardAccount, queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
-import { accountTransactions, categoryPathSql, listRecordSql } from '@/lib/ledger-store';
+import { accountTransactions, listRecordSql, textMatchSql } from '@/lib/ledger-store';
 import { listRow, type ListRecord, type ListRow } from '@/lib/transaction-list';
 import type { DisplayRate } from '@/lib/display-rate';
 import { getDisplayRate } from '@/lib/display-rate-store';
@@ -67,24 +67,14 @@ export async function homeListPage(
   return { periods, firstDay, next: olderExists(last.period) ? steps + periods.length : null };
 }
 
-/** Transactions in scope on any date that match the search. LIKE ignores case only for ASCII letters. */
+/** Transactions in scope on any date that match the search. */
 export async function homeSearch(accountId: number | null, query: string): Promise<ListRow[]> {
   const db = await database();
   const scope = scopeFilter(accountId);
-  const like = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
-  const fields = [
-    't.note',
-    'c.name',
-    'parent.name',
-    'a.name',
-    'destination.name',
-    'person.name',
-    'payer.name',
-    categoryPathSql('expense.categoryId'),
-  ];
+  const match = textMatchSql(query);
   const rows = await db.getAllAsync<ListRecord>(
-    `${listRead} WHERE ${scope.sql} AND (${fields.map((field) => `${field} LIKE ? ESCAPE '\\'`).join(' OR ')}) ${listOrder}`,
-    [...scope.params, ...fields.map(() => like)],
+    `${listRead} WHERE ${scope.sql} AND (${match.clauses.join(' OR ')}) ${listOrder}`,
+    [...scope.params, ...match.params],
   );
   return rows.map(listRow);
 }

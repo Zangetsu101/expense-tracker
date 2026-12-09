@@ -179,6 +179,11 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
   };
 }
 
+/** A row with no day header above it names its day in its detail. */
+export function withDay(view: RowView, day: number): RowView {
+  return { ...view, detail: joinDetail([view.detail, shortDay(day)]) };
+}
+
 const dayMs = 86400000;
 
 /** "Today · Tue", "4 Dec · Fri", or "14 Nov 2025 · Fri" for a day in another year. */
