@@ -109,19 +109,35 @@ export function failQueries(
 }
 
 /**
- * Makes every read fail after the next commit, so that a write succeeds and the refresh after it
- * fails. Call the returned function to stop.
+ * Runs `start` after the next commit. Before that commit, the returned function cancels `start`.
+ * After that commit, it calls the stop function that `start` returned.
  */
-export function failReadsAfterNextCommit(error: Error): () => void {
+function afterNextCommit(start: () => () => void): () => void {
   let stop = () => {};
   const arm = () => {
-    stop = failQueries(error);
+    stop = start();
   };
   afterCommit = arm;
   return () => {
     if (afterCommit === arm) afterCommit = null;
     stop();
   };
+}
+
+/**
+ * Makes every read fail after the next commit, so that a write succeeds and the refresh after it
+ * fails. Call the returned function to stop.
+ */
+export function failReadsAfterNextCommit(error: Error): () => void {
+  return afterNextCommit(() => failQueries(error));
+}
+
+/**
+ * Holds every statement after the next commit, so that a write succeeds and the refresh after it
+ * stays pending until `release()`.
+ */
+export function holdQueriesAfterNextCommit() {
+  return { release: afterNextCommit(() => holdQueries().release) };
 }
 
 /** Makes each commit of a transaction reject with `error`, so the transaction rolls back. */
