@@ -1,86 +1,33 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-import { accountFixtureDb } from '../../test/account-kind-fixtures.ts';
+import { beforeEach, test } from 'node:test';
+import { addAccountFixtures } from '../../test/account-kind-fixtures.ts';
+import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
 
-const sqlite = accountFixtureDb();
-let omitQuery: ((sql: string) => boolean) | null = null;
-const adapter = {
-  execAsync: async (sql: string) => sqlite.exec(sql),
-  runAsync: async (sql: string, params: unknown[] = []) => sqlite.prepare(sql).run(...params),
-  getAllAsync: async (sql: string, params: unknown[] = []) => {
-    if (omitQuery?.(sql)) return [];
-    return sqlite
-      .prepare(sql)
-      .all(...params)
-      .map((row) => ({ ...row }));
-  },
-  getFirstAsync: async (sql: string, params: unknown[] = []) =>
-    sqlite.prepare(sql).get(...params) ?? null,
-  isInTransactionSync: () => sqlite.isTransaction,
-};
-(globalThis as Record<string, unknown>).__accountsOverviewSqliteAdapter = adapter;
-
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith('@/lib/')) {
-      return {
-        url: new URL(`../../lib/${specifier.slice(6)}.ts`, import.meta.url).href,
-        shortCircuit: true,
-      };
-    }
-    if (
-      (specifier.startsWith('./') || specifier.startsWith('../')) &&
-      !/\.[a-z]+$/i.test(specifier) &&
-      context.parentURL
-    ) {
-      return {
-        url: new URL(`${specifier}.ts`, context.parentURL).href,
-        shortCircuit: true,
-      };
-    }
-    if (specifier === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:sqlite') {
-      return {
-        format: 'module',
-        source:
-          'export const openDatabaseAsync = async () => globalThis.__accountsOverviewSqliteAdapter;',
-        shortCircuit: true,
-      };
-    }
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
-    return next(url, context);
-  },
-});
-
-const { database, epochDay } = await import('../../lib/database.ts');
+registerSqliteStandIn();
+const { omitRows, sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
+const { freshDatabase } = await import('../../test/fresh-database.ts');
+const { epochDay } = await import('../../lib/database.ts');
 const { readAccountsOverview } = await import('./queries.ts');
-await database();
 
 const today = epochDay(new Date(2026, 10, 10));
 
-sqlite.exec(`
-  UPDATE accounts SET openingBalanceMinor = 5000 WHERE id = 1;
-  UPDATE accounts SET openingBalanceMinor = 1200 WHERE id = 2;
-  UPDATE accounts SET openingBalanceMinor = -3000 WHERE id = 3;
-  UPDATE accounts SET openingBalanceMinor = -800 WHERE id = 4;
-  UPDATE accounts SET openingBalanceMinor = 10000 WHERE id = 5;
-  UPDATE accounts SET openingBalanceMinor = 4000 WHERE id = 6;
-  INSERT INTO transactions (id, kind, date) VALUES (1, 'VALUATION', ${today}), (2, 'VALUATION', ${today});
-  INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES
-    (1, 5, 'USD', 2500),
-    (2, 6, 'USD', 500);
-`);
+beforeEach(async () => {
+  await freshDatabase();
+  sqlite.exec(`DELETE FROM app_settings; DELETE FROM accounts;`);
+  addAccountFixtures(sqlite);
+  sqlite.exec(`
+    UPDATE accounts SET openingBalanceMinor = 5000 WHERE id = 1;
+    UPDATE accounts SET openingBalanceMinor = 1200 WHERE id = 2;
+    UPDATE accounts SET openingBalanceMinor = -3000 WHERE id = 3;
+    UPDATE accounts SET openingBalanceMinor = -800 WHERE id = 4;
+    UPDATE accounts SET openingBalanceMinor = 10000 WHERE id = 5;
+    UPDATE accounts SET openingBalanceMinor = 4000 WHERE id = 6;
+    INSERT INTO transactions (id, kind, date) VALUES (1, 'VALUATION', ${today}), (2, 'VALUATION', ${today});
+    INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES
+      (1, 5, 'USD', 2500),
+      (2, 6, 'USD', 500);
+  `);
+});
 
 test('readAccountsOverview splits active and archived items with data for each kind', async () => {
   const overview = await readAccountsOverview(today);
@@ -137,32 +84,17 @@ test('readAccountsOverview splits active and archived items with data for each k
   });
 });
 
-async function withOmittedQuery(match: (sql: string) => boolean, run: () => Promise<void>) {
-  omitQuery = match;
-  try {
-    await run();
-  } finally {
-    omitQuery = null;
-  }
-}
-
 test('readAccountsOverview throws when a balance is missing', async () => {
-  await withOmittedQuery(
-    (sql) => sql.includes('AS balanceMinor'),
-    () => assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' }),
-  );
+  omitRows((sql) => sql.includes('AS balanceMinor'));
+  await assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' });
 });
 
 test('readAccountsOverview throws when a Credit Card Bill is missing', async () => {
-  await withOmittedQuery(
-    (sql) => sql.includes('FROM credit_cards c'),
-    () => assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' }),
-  );
+  omitRows((sql) => sql.includes('FROM credit_cards c'));
+  await assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' });
 });
 
 test('readAccountsOverview throws when Investment metrics are missing', async () => {
-  await withOmittedQuery(
-    (sql) => sql.includes('FROM investments i'),
-    () => assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' }),
-  );
+  omitRows((sql) => sql.includes('FROM investments i'));
+  await assert.rejects(readAccountsOverview(today), { message: 'Account data unavailable.' });
 });
