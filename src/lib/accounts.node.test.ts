@@ -1,59 +1,16 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { legsSchema } from './legs-schema.ts';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { beforeEach, test } from 'node:test';
 import { emptyCardSettings } from './account-kind.ts';
 import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
+import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
 
-const db = new DatabaseSync(':memory:');
-let failCommit = false;
-db.exec(legsSchema);
-const adapter = {
-  runAsync: async (sql, params) => {
-    const result = db.prepare(sql).run(...params);
-    return { ...result, lastInsertRowId: Number(result.lastInsertRowid) };
-  },
-  getAllAsync: async (sql, params = []) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql, params) => db.prepare(sql).get(...params) ?? null,
-  async withExclusiveTransactionAsync(callback) {
-    db.exec('SAVEPOINT create_account');
-    try {
-      const result = await callback(adapter);
-      if (failCommit) throw new Error('commit failed');
-      db.exec('RELEASE create_account');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK TO create_account; RELEASE create_account');
-      throw error;
-    }
-  },
-};
-globalThis.__accountsTestDb = adapter;
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === './database') return { url: 'test:database', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:database')
-      return {
-        format: 'module',
-        source:
-          'export const database = async () => globalThis.__accountsTestDb; export const isFavoriteSql = (a) => `(${a}.id IS (SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = \'favoriteAccountId\'))`; export async function setFavoriteAccount(id) { const row = globalThis.__accountsTestDb; const accounts = await row.getAllAsync("SELECT id FROM accounts"); if (!accounts.some(a => a.id === id)) throw Error("Account not found."); await row.runAsync("INSERT OR REPLACE INTO app_settings (key, value) VALUES (\'favoriteAccountId\', ?)", [String(id)]); }',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
-    return next(url, context);
-  },
-});
+registerSqliteStandIn();
+const { failCommits, sqlite } = await import('../test/expo-sqlite-stand-in.ts');
+const { storedAccount } = await import('../test/app-data.ts');
+const { freshDatabase } = await import('../test/fresh-database.ts');
+const { subscribeDataChanges } = await import('./data-changes.ts');
+const { recordValuation } = await import('./investments.ts');
+const { addQuickTransaction } = await import('./quick-add-tags.ts');
 const {
   archiveAccount,
   cardPayerSql,
@@ -66,6 +23,10 @@ const {
   setFavoriteAccount,
   updateAccount,
 } = await import('./accounts.ts');
+
+beforeEach(freshDatabase);
+
+const favorite = async () => (await listManagedAccounts()).find((a) => a.isFavorite === 1);
 
 test('opening balance parses exact minor units, including negative and zero', () => {
   assert.equal(parseOpeningBalance('-12.34'), -1234);
@@ -82,7 +43,10 @@ test('creation validates before writing, parameterizes names and stores currency
     { name: 'Cash', currencyCode: 'USD', openingBalance: '1.234', kind: 'LIQUID' },
   ])
     await assert.rejects(createAccount(input));
-  assert.equal((await listManagedAccounts()).length, 0);
+  assert.deepEqual(
+    (await listManagedAccounts()).map((a) => a.name),
+    ['Cash'],
+  );
   await createAccount({
     name: "  O'Brien; DROP TABLE accounts; -- ",
     currencyCode: ' bdt ',
@@ -99,22 +63,21 @@ test('creation validates before writing, parameterizes names and stores currency
     createAccount({ name: ' savings ', currencyCode: 'EUR', openingBalance: '0', kind: 'LIQUID' }),
     /already exists/,
   );
-  const rows = await listManagedAccounts();
-  assert.equal(rows[0].name, "O'Brien; DROP TABLE accounts; --");
-  assert.equal(rows[0].currencyCode, 'BDT');
-  assert.equal(rows[0].openingBalanceMinor, -1001);
-  assert.equal(rows[1].openingBalanceMinor, 2500);
-  await setFavoriteAccount(rows[1].id);
+  const obrien = await storedAccount("O'Brien; DROP TABLE accounts; --");
+  assert.equal(obrien.currencyCode, 'BDT');
+  assert.equal(obrien.openingBalanceMinor, -1001);
+  const savings = await storedAccount('Savings');
+  assert.equal(savings.openingBalanceMinor, 2500);
+  await setFavoriteAccount(savings.id);
   assert.equal((await listManagedAccounts())[0].name, 'Savings');
 });
 
 test('Account cache notification follows commit and excludes failed writes', async () => {
-  const { subscribeDataChanges } = await import('./data-changes.ts');
   const events = [];
   const unsubscribe = subscribeDataChanges(() =>
     events.push({
-      inTransaction: db.isTransaction,
-      found: db.prepare('SELECT id FROM accounts WHERE name = ?').get('Cache notification'),
+      inTransaction: sqlite.isTransaction,
+      found: sqlite.prepare('SELECT id FROM accounts WHERE name = ?').get('Cache notification'),
     }),
   );
   try {
@@ -126,8 +89,8 @@ test('Account cache notification follows commit and excludes failed writes', asy
     });
     assert.equal(events.length, 1);
     assert.equal(events[0].inTransaction, false, 'observers must only see committed writes');
-    assert.ok(events[0].found);
-    failCommit = true;
+    assert.equal(events[0].found?.id, (await storedAccount('Cache notification')).id);
+    const recover = failCommits(new Error('Disk full'));
     await assert.rejects(
       createAccount({
         name: 'Rolled back notification',
@@ -135,14 +98,11 @@ test('Account cache notification follows commit and excludes failed writes', asy
         openingBalance: '1',
         kind: 'LIQUID',
       }),
-      /commit failed/,
+      /Disk full/,
     );
-    assert.equal(
-      db.prepare('SELECT id FROM accounts WHERE name = ?').get('Rolled back notification'),
-      undefined,
-    );
+    recover();
+    assert.equal(await storedAccount('Rolled back notification'), undefined);
     assert.equal(events.length, 1, 'rollback must not refresh the cache');
-    failCommit = false;
     await assert.rejects(
       createAccount({
         name: 'Cache notification',
@@ -153,7 +113,6 @@ test('Account cache notification follows commit and excludes failed writes', asy
     );
     assert.equal(events.length, 1, 'rejected duplicate must not refresh the cache');
   } finally {
-    failCommit = false;
     unsubscribe();
   }
 });
@@ -274,9 +233,9 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
   assert.equal(afterArchive.find((a) => a.id === parent.id).archived, true);
   assert.equal(afterArchive.find((a) => a.id === parent.id).isFavorite, 0);
   assert.equal(
-    afterArchive.some((a) => a.isFavorite === 1 && !a.archived),
-    true,
-    'favorite moves to another active Account',
+    (await favorite()).id,
+    card.id,
+    'favorite moves to the first active Liquid Account or Credit Card by name',
   );
   assert.equal(afterArchive.find((a) => a.id === card.id).card.parentAccountId, null);
 
@@ -348,9 +307,9 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
   );
   assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
   assert.equal(
-    afterParentDelete.some((a) => a.isFavorite === 1 && !a.archived && a.kind !== 'INVESTMENT'),
-    true,
-    'favorite moves to another active non-Investment Account',
+    (await favorite()).id,
+    (await storedAccount('Cash')).id,
+    'favorite moves to the first active Liquid Account or Credit Card by name',
   );
 
   await deleteAccount(card.id);
@@ -359,7 +318,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     false,
   );
   assert.equal(
-    db.prepare('SELECT 1 FROM credit_cards WHERE accountId = ?').get(card.id),
+    sqlite.prepare('SELECT 1 FROM credit_cards WHERE accountId = ?').get(card.id),
     undefined,
   );
 
@@ -383,7 +342,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     false,
   );
   assert.equal(
-    db.prepare('SELECT 1 FROM investments WHERE accountId = ?').get(investment.id),
+    sqlite.prepare('SELECT 1 FROM investments WHERE accountId = ?').get(investment.id),
     undefined,
   );
 
@@ -412,16 +371,18 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
   const card = (await listManagedAccounts()).find((a) => a.name === 'Used Bank Card');
   await setFavoriteAccount(usedBank.id);
 
-  const txId = Number(
-    db.prepare("INSERT INTO transactions (kind, date) VALUES ('INCOME', 20000)").run()
-      .lastInsertRowid,
+  await addQuickTransaction(
+    {
+      type: 'INCOME',
+      amountMinor: 500,
+      accountId: usedBank.id,
+      categoryId: null,
+      investmentAccountId: divFund.id,
+      date: new Date(2024, 9, 4),
+      note: null,
+    },
+    '',
   );
-  db.prepare(
-    'INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES (?, ?, ?, ?)',
-  ).run(txId, usedBank.id, 'BDT', 500);
-  db.prepare(
-    'INSERT INTO investment_dividends (transactionId, investmentAccountId) VALUES (?, ?)',
-  ).run(txId, divFund.id);
 
   const afterTx = await listManagedAccounts();
   assert.equal(afterTx.find((a) => a.id === usedBank.id).isDeletable, 0);
@@ -447,13 +408,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     kind: 'INVESTMENT',
   });
   const valuedFund = (await listManagedAccounts()).find((a) => a.name === 'Valued Fund');
-  const valTxId = Number(
-    db.prepare("INSERT INTO transactions (kind, date) VALUES ('VALUATION', 20001)").run()
-      .lastInsertRowid,
-  );
-  db.prepare(
-    'INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor) VALUES (?, ?, ?, ?)',
-  ).run(valTxId, valuedFund.id, 'BDT', 200);
+  await recordValuation(valuedFund.id, 200, 20001);
   assert.equal((await listManagedAccounts()).find((a) => a.id === valuedFund.id).isDeletable, 0);
   await assert.rejects(
     deleteAccount(valuedFund.id),
@@ -461,8 +416,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
   );
 });
 
-test('deleteAccount notifies listeners after commit and clears favoriteAccountId when no active account remains', async () => {
-  const { subscribeDataChanges } = await import('./data-changes.ts');
+test('deleteAccount notifies listeners after commit, and a restored Account becomes the favorite when none is saved', async () => {
   for (const a of (await listManagedAccounts()).filter((x) => !x.archived))
     await archiveAccount(a.id);
   await createAccount({ name: 'Solo Favorite', currencyCode: 'BDT', openingBalance: '0' });
@@ -476,12 +430,15 @@ test('deleteAccount notifies listeners after commit and clears favoriteAccountId
   try {
     await deleteAccount(solo.id);
     assert.equal(notifications, 1);
-    assert.equal(
-      db.prepare("SELECT value FROM app_settings WHERE key = 'favoriteAccountId'").get(),
-      undefined,
-    );
     await assert.rejects(deleteAccount(999999), /Account not found/);
     assert.equal(notifications, 1, 'failed delete must not notify');
+    const cash = await storedAccount('Cash');
+    await restoreAccount(cash.id);
+    assert.equal(
+      (await favorite())?.id,
+      cash.id,
+      'a restored Account becomes the favorite only when no favorite is saved',
+    );
   } finally {
     unsubscribe();
   }

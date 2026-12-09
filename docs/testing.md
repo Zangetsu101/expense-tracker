@@ -30,6 +30,37 @@ When a saved choice should survive leaving a screen, unmount and reopen it
 with the same query client and check the choice. To test persistence across
 app launches, use a fresh client and read from the backing store.
 
+## Data at the SQLite seam
+
+Do not mock `@/lib/*` data modules. Replace only `expo-sqlite` with the in-memory
+stand-in in [`expo-sqlite-stand-in.ts`](../src/test/expo-sqlite-stand-in.ts), so the
+real data modules run against `node:sqlite`:
+
+- In Jest, add `jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'))`.
+- In Node, call `registerSqliteStandIn()` from
+  [`node-sqlite-stand-in.ts`](../src/test/node-sqlite-stand-in.ts), then load app modules
+  with `await import()`.
+
+Call `freshDatabase()` from [`fresh-database.ts`](../src/test/fresh-database.ts) before each
+test. It restores the database of a new install. Set up data with the public write
+functions, such as `createAccount`. Assert the result on the screen or with a public read.
+
+The stand-in also gives the tests control of the store:
+
+- `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`.
+- `failQueries(error, { table, writes })` makes reads or writes fail, as a failing disk does.
+  `failCommits(error)` makes transactions roll back.
+- `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
+  for a race between two reads that no test can reach through the app.
+- `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
+- `sqlite` is the store itself. Use it only for rows that no public read returns, for state at
+  the moment of a data change, or for a write that the screen must not see.
+
+Shared setup, such as `replaceAccounts()`, is in [`app-data.ts`](../src/test/app-data.ts).
+
+For examples, see [`screen.test.tsx`](../src/features/accounts/screen.test.tsx) and
+[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx).
+
 ## Queries and interactions
 
 - Prefer `screen.getByRole` with an accessible name. Use `getByLabelText` for inputs.
