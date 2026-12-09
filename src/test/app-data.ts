@@ -5,8 +5,11 @@ import {
   type AccountInput,
 } from '@/lib/accounts';
 import { emptyCardSettings } from '@/lib/account-kind';
+import { createCategory, listManagedCategories, type CategoryType } from '@/lib/categories';
 import { subscribeDataChanges } from '@/lib/data-changes';
 import { saveLendingEntry, type LendingInput } from '@/lib/lending';
+import { accountBalances } from '@/lib/reports';
+import { sqlite } from './expo-sqlite-stand-in';
 
 export const liquid = (name: string, openingBalance = '0', currencyCode = 'USD'): AccountInput => ({
   name,
@@ -70,4 +73,23 @@ export async function addLending(input: LendingInput) {
   const result = await saveLendingEntry(input);
   if (result.status !== 'saved') throw new Error(`The lending entry needs ${result.status}.`);
   return result.id;
+}
+
+/** Creates a Category, and returns its id. */
+export async function addCategory(name: string, type: CategoryType) {
+  await createCategory({ name, type });
+  return (await listManagedCategories()).find((category) => category.name === name)!.id;
+}
+
+/** Reads the balance of each Account through the app, by Account name. */
+export async function balancesByName() {
+  return Object.fromEntries((await accountBalances()).map((a) => [a.name, a.balanceMinor]));
+}
+
+/** Reads the names of all tags. No read of the app lists the tags that no Transaction uses. */
+export function storedTagNames() {
+  return sqlite
+    .prepare('SELECT name FROM tags ORDER BY id')
+    .all()
+    .map((tag) => String(tag.name));
 }

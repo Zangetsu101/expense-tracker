@@ -4,16 +4,16 @@ import { Alert, BackHandler, Pressable } from 'react-native';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { QueryClient } from '@tanstack/react-query';
-import { createCategory, listManagedCategories } from '@/lib/categories';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { dateFromEpochDay } from '@/lib/database';
 import { investmentHistory, loadValuation, recordValuation } from '@/lib/investments';
-import { createPerson, loadLendingEntry } from '@/lib/lending';
+import { createPerson, loadLendingEntry, type LendingKind } from '@/lib/lending';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { loadEditableTransaction, saveTransactionEdit } from '@/lib/transaction-edit';
 import { addTransfer, loadTransfer } from '@/lib/transfers';
 import {
   addAccounts,
+  addCategory,
   addedId,
   addLending,
   creditCard,
@@ -142,22 +142,20 @@ const safeArea = {
   insets: { top: 0, left: 0, right: 0, bottom: 0 },
 };
 
-/** Renders the screen with a route param that test buttons can change. */
-function Route({ initialId, kind }: { initialId: string; kind?: string }) {
+/** Renders the screen with a route param. A button for each of `ids` changes the param. */
+function Route({ initialId, kind, ids }: { initialId: string; kind?: string; ids: number[] }) {
   const [id, setId] = useState(initialId);
   return (
     <MockParamsContext value={{ id, kind }}>
       <SafeAreaProvider initialMetrics={safeArea}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open receipt 2"
-          onPress={() => setId('2')}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open receipt 1"
-          onPress={() => setId('1')}
-        />
+        {ids.map((next) => (
+          <Pressable
+            key={next}
+            accessibilityRole="button"
+            accessibilityLabel={`Open receipt ${next}`}
+            onPress={() => setId(String(next))}
+          />
+        ))}
         <TransactionScreen />
       </SafeAreaProvider>
     </MockParamsContext>
@@ -200,11 +198,6 @@ beforeEach(async () => {
 afterEach(() => {
   jest.restoreAllMocks();
 });
-
-async function addCategory(name: string, type: 'EXPENSE' | 'INCOME') {
-  await createCategory({ name, type });
-  return (await listManagedCategories()).find((category) => category.name === name)!.id;
-}
 
 type QuickAdd = Parameters<typeof addQuickTransaction>[0];
 
@@ -252,14 +245,19 @@ function addCashToBank(input: Partial<Parameters<typeof addTransfer>[0]> = {}) {
   );
 }
 
+/** Saves a lending Transaction between Cash and the person, and returns its id. */
+function lendWithCash(personId: number, kind: LendingKind, amountMinor: number) {
+  return addLending({ date: day, personId, kind, amountMinor, accountId: cash });
+}
+
 /** Changes the note of a Transaction through the app. */
 async function changeNote(id: number, note: string) {
   const original = (await loadEditableTransaction(id))!;
   await saveTransactionEdit(original, { note, excludeFromReport: false, tagText: '' });
 }
 
-async function renderScreen(id: number | string = 1, kind?: string) {
-  return renderWithQueries(<Route initialId={String(id)} kind={kind} />);
+async function renderScreen(id: number | string, kind?: string, ids: number[] = []) {
+  return renderWithQueries(<Route initialId={String(id)} kind={kind} ids={ids} />);
 }
 
 /** Waits until the screen has no read in progress, such as the refresh after a data change. */
@@ -404,14 +402,14 @@ describe('reads', () => {
 
   test('a receipt change during a pending read shows the new receipt, not a late old result', async () => {
     const user = userEvent.setup();
-    await addExpense({ note: 'First' });
-    await addExpense({ note: 'Second' });
+    const firstId = await addExpense({ note: 'First' });
+    const secondId = await addExpense({ note: 'Second' });
     const first = holdQueries();
-    await renderScreen(1);
+    await renderScreen(firstId, undefined, [secondId]);
     expect(screen.getByLabelText('Loading receipt')).toBeOnTheScreen();
 
     const second = holdQueries();
-    await user.press(screen.getByRole('button', { name: 'Open receipt 2' }));
+    await user.press(screen.getByRole('button', { name: `Open receipt ${secondId}` }));
     expect(screen.getByLabelText('Loading receipt')).toBeOnTheScreen();
     await act(async () => second.release());
     expect(await screen.findByText('Second')).toBeOnTheScreen();
@@ -423,16 +421,16 @@ describe('reads', () => {
 
   test('a return to a receipt whose read failed reads again', async () => {
     const user = userEvent.setup();
-    await addExpense({ note: 'Back' });
-    await addExpense({ note: 'Other' });
+    const back = await addExpense({ note: 'Back' });
+    const other = await addExpense({ note: 'Other' });
     const recover = failQueries(new Error('Read failed'));
-    await renderScreen(1);
+    await renderScreen(back, undefined, [back, other]);
     expect(await screen.findByText('Could not load the receipt.')).toBeOnTheScreen();
 
     recover();
-    await user.press(screen.getByRole('button', { name: 'Open receipt 2' }));
+    await user.press(screen.getByRole('button', { name: `Open receipt ${other}` }));
     expect(await screen.findByText('Other')).toBeOnTheScreen();
-    await user.press(screen.getByRole('button', { name: 'Open receipt 1' }));
+    await user.press(screen.getByRole('button', { name: `Open receipt ${back}` }));
 
     expect(await screen.findByText('Back')).toBeOnTheScreen();
     expect(screen.queryByText('Could not load the receipt.')).not.toBeOnTheScreen();
@@ -505,8 +503,12 @@ describe('Transaction edit', () => {
     expect(screen.queryByText(/Reload before saving/)).not.toBeOnTheScreen();
   });
 
-  for (const exit of ['header', 'back'] as const) {
-    test(`after a committed save and a failed read, an exit by ${exit} shows the cached receipt with a refresh alert`, async () => {
+  test.each([
+    ['header', (user: ReturnType<typeof userEvent.setup>) => user.press(headerCancel())],
+    ['back', () => pressHardwareBack()],
+  ])(
+    'after a committed save and a failed read, an exit by %s shows the cached receipt with a refresh alert',
+    async (_, exit) => {
       const user = userEvent.setup();
       await renderScreen(await addExpense({ note: 'old note' }));
       await openEditor(user);
@@ -516,8 +518,7 @@ describe('Transaction edit', () => {
       await user.press(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText(/Saved, but could not reload the receipt/);
 
-      if (exit === 'header') await user.press(headerCancel());
-      else await pressHardwareBack();
+      await exit(user);
 
       expect(alert).not.toHaveBeenCalled();
       expect(mockHeader.title).toBe('Receipt');
@@ -530,8 +531,8 @@ describe('Transaction edit', () => {
       expect(await screen.findByText('saved note')).toBeOnTheScreen();
       await openEditor(user);
       expect(noteInput()).toHaveDisplayValue('saved note');
-    });
-  }
+    },
+  );
 
   test('a pending save blocks back and navigation, and a failed save keeps a draft that can save again', async () => {
     const repeat = jest.fn();
@@ -628,20 +629,8 @@ describe('Transaction edit', () => {
   test('the lending Person opens the person screen above the Receipt, and an amount edit can confirm overpaid credit', async () => {
     const user = userEvent.setup();
     const sam = await createPerson('Sam');
-    const lent = await addLending({
-      date: day,
-      personId: sam.id,
-      kind: 'LEND',
-      amountMinor: 1000,
-      accountId: cash,
-    });
-    await addLending({
-      date: day,
-      personId: sam.id,
-      kind: 'RECEIVE_REPAYMENT',
-      amountMinor: 600,
-      accountId: cash,
-    });
+    const lent = await lendWithCash(sam.id, 'LEND', 1000);
+    await lendWithCash(sam.id, 'RECEIVE_REPAYMENT', 600);
     await renderScreen(lent);
     await screen.findByText('Lent to Sam');
     expect(linkTarget(/Sam/)).toEqual({
@@ -672,7 +661,7 @@ describe('Delete', () => {
 
     await user.press(await screen.findByRole('button', { name: 'Delete expense' }));
     expect(lastAlert()?.[0]).toBe('Delete transaction?');
-    expect(await loadEditableTransaction(id)).not.toBeNull();
+    expect(await loadEditableTransaction(id)).toMatchObject({ note: 'Lunch' });
     await chooseAlert('Delete');
     await settled(client);
 
@@ -729,15 +718,7 @@ describe('Delete', () => {
 
   test('a lending receipt names the lending transaction', async () => {
     const sam = await createPerson('Sam');
-    await renderScreen(
-      await addLending({
-        date: day,
-        personId: sam.id,
-        kind: 'LEND',
-        amountMinor: 1000,
-        accountId: cash,
-      }),
-    );
+    await renderScreen(await lendWithCash(sam.id, 'LEND', 1000));
 
     expect(
       await screen.findByRole('button', { name: 'Delete lending transaction' }),
@@ -765,20 +746,8 @@ describe('Delete', () => {
   test('a Delete of lending principal confirms the overpaid credit before it deletes', async () => {
     const user = userEvent.setup();
     const sam = await createPerson('Sam');
-    const lent = await addLending({
-      date: day,
-      personId: sam.id,
-      kind: 'LEND',
-      amountMinor: 250,
-      accountId: cash,
-    });
-    await addLending({
-      date: day,
-      personId: sam.id,
-      kind: 'RECEIVE_REPAYMENT',
-      amountMinor: 250,
-      accountId: cash,
-    });
+    const lent = await lendWithCash(sam.id, 'LEND', 250);
+    await lendWithCash(sam.id, 'RECEIVE_REPAYMENT', 250);
     await renderScreen(lent);
     await user.press(await screen.findByRole('button', { name: 'Delete lending transaction' }));
     await chooseAlert('Delete');
@@ -786,7 +755,7 @@ describe('Delete', () => {
     expect(lastAlert()?.[0]).toBe('Overpayment warning');
     expect(lastAlert()?.[1]).toMatch(/Overpaid credit \$2\.50/);
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
-    expect(await loadEditableTransaction(lent)).not.toBeNull();
+    expect(await loadEditableTransaction(lent)).toMatchObject({ amountMinor: 250 });
     await chooseAlert('Delete');
 
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
@@ -805,7 +774,7 @@ describe('Delete', () => {
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Delete expense' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
-    expect(await loadEditableTransaction(id)).not.toBeNull();
+    expect(await loadEditableTransaction(id)).toMatchObject({ amountMinor: 1000 });
   });
 });
 
@@ -867,7 +836,8 @@ describe('Transfer', () => {
       fromAccountName: 'Bank',
       toAccountName: 'Cash',
       note: 'rent',
-      date: Date.UTC(2024, 0, 2) / 86400000,
+      // 2 January 2024 is epoch day 19724.
+      date: 19724,
     });
   });
 
@@ -1045,17 +1015,11 @@ describe('Transfer', () => {
 });
 
 describe('Write-off', () => {
-  /** Lends 5.00 to Sam, and writes all of it off. Returns the id of the Write-off. */
+  /** Lends 5.00 to Sam, and writes all of it off. Returns the ids of the Write-off and Sam. */
   async function addWriteOff() {
     const sam = await createPerson('Sam');
-    await addLending({
-      date: day,
-      personId: sam.id,
-      kind: 'LEND',
-      amountMinor: 500,
-      accountId: cash,
-    });
-    return addLending({
+    await lendWithCash(sam.id, 'LEND', 500);
+    const id = await addLending({
       date: day,
       personId: sam.id,
       kind: 'WRITE_OFF_LENT',
@@ -1063,20 +1027,25 @@ describe('Write-off', () => {
       currencyCode: 'USD',
       note: 'Agreed',
     });
+    return { id, samId: sam.id };
   }
 
   test('a write-off opens in Receipt without a Transaction or report field', async () => {
-    await renderScreen(await addWriteOff(), 'write-off');
+    const { id, samId } = await addWriteOff();
+    await renderScreen(id, 'write-off');
 
     expect(await screen.findByText('No Account movement')).toBeOnTheScreen();
     expect(screen.getByText('Wrote off what Sam owes')).toBeOnTheScreen();
-    expect(screen.getAllByRole('link', { name: /Sam/ }).length).toBeGreaterThan(0);
+    expect(linkTarget(/Sam/)).toEqual({
+      pathname: '/person',
+      params: { id: samId, name: 'Sam' },
+    });
     expect(screen.queryByText('Reports')).not.toBeOnTheScreen();
   });
 
   test('an edit that adds overpaid credit asks first, then saves and shows the new receipt', async () => {
     const user = userEvent.setup();
-    const id = await addWriteOff();
+    const { id } = await addWriteOff();
     await renderScreen(id, 'write-off');
     await openEditor(user);
     expect(mockHeader.title).toBe('Edit write-off');
@@ -1097,7 +1066,7 @@ describe('Write-off', () => {
 
   test('Cancel on the overpaid credit warning keeps the draft and saves nothing', async () => {
     const user = userEvent.setup();
-    const id = await addWriteOff();
+    const { id } = await addWriteOff();
     await renderScreen(id, 'write-off');
     await openEditor(user);
     await editAmount(user, '7');
@@ -1114,12 +1083,12 @@ describe('Write-off', () => {
 
   test('Delete asks first, deletes the write-off and closes', async () => {
     const user = userEvent.setup();
-    const id = await addWriteOff();
+    const { id } = await addWriteOff();
     await renderScreen(id, 'write-off');
     await user.press(await screen.findByRole('button', { name: 'Delete write-off' }));
 
     expect(lastAlert()?.[0]).toBe('Delete write-off?');
-    expect(await loadLendingEntry(id)).toBeDefined();
+    expect(await loadLendingEntry(id)).toMatchObject({ amountMinor: 500, note: 'Agreed' });
     await chooseAlert('Delete');
 
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
@@ -1143,7 +1112,8 @@ describe('Split and reimbursement', () => {
 
     await user.press(panel);
     expect(screen.getByText('Reimbursement from Rafi ›')).toBeOnTheScreen();
-    expect(linkTarget(/Reimbursement from Rafi/)).toMatchObject({
+    expect(linkTarget(/Reimbursement from Rafi/)).toEqual({
+      pathname: '/transaction/[id]',
       params: { id: String(reimbursement) },
     });
   });
