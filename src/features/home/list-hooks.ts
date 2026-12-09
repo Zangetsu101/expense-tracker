@@ -3,15 +3,13 @@ import type { SectionList, ListViewToken } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { subscribeDataChanges, type SavedTransaction } from '@/lib/data-changes';
 import type { DeckAccount } from './deck.ts';
-import { rowIndex, type ListItem, type ListSection } from './list.ts';
+import type { SlidePhase } from '@/components/transaction-row';
+import { rowIndex, type ListItem, type ListSection } from '@/lib/transaction-list';
 import { shortDay } from '@/lib/periods';
 
 const snackbarTime = 6000;
 /** A row that does not come into view in this time shows anyway, so that it never stays hidden. */
 const slideWait = 4000;
-
-/** How a saved row moves: `hidden` until it is in view and Home has focus, then `play`. */
-export type SlidePhase = 'hidden' | 'play';
 
 /** The search text and whether it covers all dates. A new `key` (another card or range) starts an empty search. */
 export function useScopedSearch(key: string) {

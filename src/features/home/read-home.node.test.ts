@@ -354,7 +354,7 @@ test('owed amounts decrease only for the matched person and stop at zero', async
   sqlite.exec("UPDATE accounts SET name = 'Cash', currencyCode = 'BDT' WHERE id = 1");
   const { expenseReimbursements, reimbursementReceipt, expensesForReimbursement } =
     await import('./read-home.ts');
-  const { rowView } = await import('./list.ts');
+  const { rowView } = await import('../../lib/transaction-list.ts');
   const scope = { face: 'pace', accountId: null };
   sqlite.exec(`INSERT INTO people (id, name) VALUES (1, 'Rafi'), (2, 'Nabila');
     INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (1, 1, 3000), (1, 2, 5000);`);
@@ -404,12 +404,14 @@ test('owed amounts decrease only for the matched person and stop at zero', async
     ),
     {
       title: 'Reimbursement from Rafi',
-      detail: 'for Dining out · 3 Jan · Cash',
+      detail: 'for Food › Restaurants › Dining out · 3 Jan · Cash',
       amount: '+৳45.00',
       tone: 'income',
       icon: { kind: 'category', text: '↩' },
+      excluded: false,
     },
   );
+  assert.equal(rows.find((r) => r.id === 1).categoryPath, 'Food › Restaurants › Dining out');
   assert.equal(
     (await homePace(null, january)).find((row) => row.currencyCode === 'BDT').spentMinor,
     3000,

@@ -861,11 +861,11 @@ test('links Income through the expense picker, fills the only outstanding share 
   await amount(['2']);
   const expenses = holdQueries();
   await press('Link to expense');
-  expect(screen.getByText('Loading expenses…')).toBeOnTheScreen();
+  expect(screen.getByRole('progressbar', { name: 'Loading expenses' })).toBeOnTheScreen();
   await type('Search expenses', '19 Nov');
   await act(async () => expenses.release());
   expect(await screen.findByRole('header', { name: 'Still owed' })).toBeOnTheScreen();
-  await user.press(await screen.findByRole('button', { name: /Food › Dining out, Dinner/ }));
+  await user.press(await screen.findByRole('button', { name: /^Dinner, Food › Dining out/ }));
   expect(screen.queryByRole('button', { name: 'Salary' })).toBeNull();
   await waitFor(() => expect(button('Amount')).toHaveAccessibilityValue({ text: '6.00' }));
   await amount(['9']);

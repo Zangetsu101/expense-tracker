@@ -1,16 +1,19 @@
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { listManagedCategories, type ManagedCategory } from '@/lib/categories';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { listAccounts, type Account } from '@/lib/database';
-import { searchTransactions, type SearchFilters, type SearchRow } from '@/lib/transaction-search';
+import type { ListRecord } from '@/lib/transaction-list';
+import { searchTransactions, type SearchFilters } from '@/lib/transaction-search';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { TransactionSearchScreen } from './index';
 
 const mockParams: Record<string, string | undefined> = {};
 jest.mock('expo-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => children,
+  router: { push: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
+jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
@@ -45,21 +48,32 @@ const food: ManagedCategory = {
   parentName: null,
   emoji: null,
 };
-const row = (id: number, note: string): SearchRow => ({
+const row = (id: number, note: string, patch: Partial<ListRecord> = {}): ListRecord => ({
   id,
   type: 'EXPENSE',
   amountMinor: 1250,
   date: 20400,
   note,
+  accountId: 1,
+  transferAccountId: null,
   accountName: 'Cash',
   transferAccountName: null,
   categoryName: 'Food',
+  parentCategoryName: null,
   categoryPath: 'Food',
+  categoryEmoji: null,
+  excludeFromReport: 0,
+  reimbursementExpenseId: null,
+  reimbursementExpenseDate: null,
+  reimbursementPerson: null,
+  reimbursementCategoryPath: null,
   currencyCode: 'USD',
+  ...patch,
 });
 const rows = (count: number, from = 1) =>
   Array.from({ length: count }, (_, index) => row(from + index, `Row ${from + index}`));
-const receipt = (note: string) => `View receipt for expense transaction, ${note}`;
+/** The accessible name of a result row starts with its note, then its Category. */
+const receipt = (note: string) => new RegExp(`^${note}, Food`);
 
 beforeEach(() => {
   for (const key of Object.keys(mockParams)) delete mockParams[key];
@@ -78,10 +92,10 @@ function searches() {
   const reads: {
     filters: SearchFilters;
     offset: number | undefined;
-    read: PromiseWithResolvers<SearchRow[]>;
+    read: PromiseWithResolvers<ListRecord[]>;
   }[] = [];
   jest.mocked(searchTransactions).mockImplementation((filters, offset) => {
-    const read = Promise.withResolvers<SearchRow[]>();
+    const read = Promise.withResolvers<ListRecord[]>();
     reads.push({ filters, offset, read });
     return read.promise;
   });
@@ -110,9 +124,7 @@ test('no results shows the empty text', async () => {
   jest.mocked(searchTransactions).mockResolvedValue([]);
   await renderScreen();
 
-  expect(
-    await screen.findByText('No transactions match. Try clearing a filter.'),
-  ).toBeOnTheScreen();
+  expect(await screen.findByText('No transactions match')).toBeOnTheScreen();
   expect(screen.getByText('0 results')).toBeOnTheScreen();
 });
 
@@ -120,10 +132,10 @@ test('a failed search shows an error, and Retry reads again with the search text
   const user = userEvent.setup();
   jest.mocked(searchTransactions).mockRejectedValue(new Error('Disk error'));
   await renderScreen();
-  expect(await screen.findByText('Could not load results.')).toBeOnTheScreen();
+  expect(await screen.findByText('Couldn’t load results')).toBeOnTheScreen();
 
   await user.type(screen.getByLabelText('Search transactions'), 'Row');
-  expect(await screen.findByText('Could not load results.')).toBeOnTheScreen();
+  expect(await screen.findByText('Couldn’t load results')).toBeOnTheScreen();
   jest.mocked(searchTransactions).mockResolvedValue([row(1, 'Row 1')]);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
 
@@ -137,7 +149,7 @@ test('a data change shows the new results', async () => {
   await renderScreen();
   await screen.findByRole('button', { name: receipt('Row 1') });
 
-  const refresh = Promise.withResolvers<SearchRow[]>();
+  const refresh = Promise.withResolvers<ListRecord[]>();
   jest.mocked(searchTransactions).mockReturnValueOnce(refresh.promise);
   await act(async () => notifyDataChanged());
   await waitFor(() => expect(searchTransactions).toHaveBeenCalledTimes(2));
@@ -146,9 +158,7 @@ test('a data change shows the new results', async () => {
   expect(screen.queryByLabelText('Loading results')).not.toBeOnTheScreen();
   await act(async () => refresh.resolve([]));
 
-  expect(
-    await screen.findByText('No transactions match. Try clearing a filter.'),
-  ).toBeOnTheScreen();
+  expect(await screen.findByText('No transactions match')).toBeOnTheScreen();
 });
 
 test('a failed refresh keeps the results and shows an alert with Retry', async () => {
@@ -160,13 +170,13 @@ test('a failed refresh keeps the results and shows an alert with Retry', async (
   jest.mocked(searchTransactions).mockRejectedValueOnce(new Error('Disk error'));
   await act(async () => notifyDataChanged());
 
-  expect(await screen.findByText('Could not refresh results.')).toBeOnTheScreen();
+  expect(await screen.findByText('Couldn’t refresh results')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: receipt('Row 1') })).toBeOnTheScreen();
   jest.mocked(searchTransactions).mockResolvedValueOnce([row(2, 'Row 2')]);
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
+  await user.press(screen.getByRole('button', { name: 'Retry refresh' }));
 
   expect(await screen.findByRole('button', { name: receipt('Row 2') })).toBeOnTheScreen();
-  expect(screen.queryByText('Could not refresh results.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Couldn’t refresh results')).not.toBeOnTheScreen();
 });
 
 test('Load more reads the next page, and a failed page shows an alert with Retry', async () => {
@@ -177,7 +187,7 @@ test('Load more reads the next page, and a failed page shows an alert with Retry
 
   jest.mocked(searchTransactions).mockRejectedValueOnce(new Error('Disk error'));
   await user.press(screen.getByRole('button', { name: 'Load more' }));
-  expect(await screen.findByText('Could not load more results.')).toBeOnTheScreen();
+  expect(await screen.findByText('Couldn’t load more results')).toBeOnTheScreen();
   expect(searchTransactions).toHaveBeenLastCalledWith(expect.anything(), 50);
   expect(screen.getByText('50+ results · 50 USD loaded')).toBeOnTheScreen();
 
@@ -186,7 +196,7 @@ test('Load more reads the next page, and a failed page shows an alert with Retry
 
   expect(await screen.findByText('53 results · 53 USD')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeOnTheScreen();
-  expect(screen.queryByText('Could not load more results.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Couldn’t load more results')).not.toBeOnTheScreen();
 });
 
 describe('a change of search text', () => {
@@ -236,7 +246,7 @@ describe('a change of search text', () => {
     const reads = searches();
     await renderScreen();
     await act(async () => reads[0].read.reject(new Error('Disk error')));
-    expect(await screen.findByText('Could not load results.')).toBeOnTheScreen();
+    expect(await screen.findByText('Couldn’t load results')).toBeOnTheScreen();
 
     await user.type(screen.getByLabelText('Search transactions'), 'x');
     await waitFor(() => expect(reads).toHaveLength(2));
@@ -395,5 +405,147 @@ describe('the filter modal', () => {
 
     expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
     expect(screen.queryByLabelText('Loading categories and accounts')).not.toBeOnTheScreen();
+  });
+});
+
+describe('the shared row', () => {
+  /** Renders the results with a fixed today, so that day headers name the year. */
+  async function renderResults(results: ListRecord[]) {
+    jest.useFakeTimers({ now: new Date(2026, 11, 9), doNotFake: ['setImmediate', 'nextTick'] });
+    jest.mocked(searchTransactions).mockResolvedValue(results);
+    await renderScreen();
+  }
+  afterEach(() => jest.useRealTimers());
+
+  test('an excluded Expense leads with its note and shows what is owed and Excluded', async () => {
+    await renderResults([row(1, 'Monitor', { excludeFromReport: 1, owedMinor: 500 })]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Monitor, Food · Cash, −$12.50, $5.00 owed, Excluded',
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  test('a reimbursement names the payer and the Expense it pays back', async () => {
+    await renderResults([
+      row(2, '', {
+        type: 'INCOME',
+        amountMinor: 300,
+        reimbursementExpenseId: 1,
+        reimbursementExpenseDate: 20398,
+        reimbursementPerson: 'Rafi',
+        reimbursementCategoryPath: 'Food › Coffee',
+      }),
+    ]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Reimbursement from Rafi, for Food › Coffee · 6 Nov · Cash, +$3.00',
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  test('a Transfer on All accounts shows its route', async () => {
+    await renderResults([
+      row(3, '', {
+        type: 'TRANSFER',
+        transferAccountId: 2,
+        transferAccountName: 'Bank',
+        categoryName: null,
+        categoryPath: null,
+      }),
+    ]);
+    expect(
+      await screen.findByRole('button', { name: 'Cash → Bank, Transfer, $12.50' }),
+    ).toBeOnTheScreen();
+  });
+
+  test('day headers name the weekday, and the year of another year', async () => {
+    await renderResults([row(1, 'Lunch'), row(2, 'Tea', { date: 20399 })]);
+    expect(await screen.findByRole('header', { name: '8 Nov 2025 · Sat' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: '7 Nov 2025 · Fri' })).toBeOnTheScreen();
+  });
+
+  test('on one Account leaves out its name and gives a Transfer its direction', async () => {
+    mockParams.accountId = '1';
+    jest.mocked(searchTransactions).mockResolvedValue([
+      row(1, 'Lunch'),
+      row(2, '', {
+        type: 'TRANSFER',
+        transferAccountId: 2,
+        transferAccountName: 'Bank',
+        categoryName: null,
+        categoryPath: null,
+      }),
+    ]);
+    await renderScreen();
+    expect(await screen.findByRole('button', { name: 'Lunch, Food, −$12.50' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'To Bank, Transfer, −$12.50' })).toBeOnTheScreen();
+  });
+
+  test('opens the receipt of the row', async () => {
+    const user = userEvent.setup();
+    jest.mocked(searchTransactions).mockResolvedValue([row(7, 'Lunch')]);
+    await renderScreen();
+    await user.press(await screen.findByRole('button', { name: receipt('Lunch') }));
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/transaction/[id]',
+      params: { id: '7' },
+    });
+  });
+});
+
+describe('clearing filters', () => {
+  test('the filter button counts the filters, and Clear all removes them but keeps the text', async () => {
+    const user = userEvent.setup();
+    mockParams.accountId = '2';
+    mockParams.type = 'EXPENSE';
+    mockParams.query = 'lunch';
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) =>
+        filters.accountId === null ? [row(2, 'Lunch anywhere')] : [row(1, 'Lunch at Bank')],
+      );
+    await renderScreen();
+    await screen.findByRole('button', { name: receipt('Lunch at Bank') });
+
+    expect(screen.getByRole('button', { name: 'Edit filters, 2 in use' })).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Clear all filters' }));
+
+    expect(
+      await screen.findByRole('button', { name: receipt('Lunch anywhere') }),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Edit filters' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Clear all filters' })).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Search transactions')).toHaveDisplayValue('lunch');
+  });
+
+  test('an empty result with filters offers Clear filters', async () => {
+    const user = userEvent.setup();
+    mockParams.type = 'INCOME';
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) => (filters.type === 'ALL' ? [row(1, 'Lunch')] : []));
+    await renderScreen();
+
+    expect(await screen.findByText('Try clearing a filter.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await screen.findByRole('button', { name: receipt('Lunch') })).toBeOnTheScreen();
+  });
+
+  test('an empty result with only search text offers to show all transactions', async () => {
+    const user = userEvent.setup();
+    mockParams.query = 'zzz';
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) => (filters.query ? [] : [row(1, 'Lunch')]));
+    await renderScreen();
+
+    expect(await screen.findByText('Try another search.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Show all transactions' }));
+
+    expect(await screen.findByRole('button', { name: receipt('Lunch') })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Search transactions')).toHaveDisplayValue('');
   });
 });

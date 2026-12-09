@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { categoryPath, expenseDetail, rowView, type ListRow } from '@/features/home/list';
-import { TransactionRow } from '@/features/home/list-view';
+import { rowView, withDay, type ListRow } from '@/lib/transaction-list';
+import { TransactionRow } from '@/components/transaction-row';
 import { shortDay } from '@/lib/periods';
 import type { reimbursementReceipt } from '@/features/home/read-home';
 import { formatMoney } from '@/lib/transaction-format';
@@ -11,7 +11,7 @@ import { theme } from '@/theme';
 
 export type ReimbursementDetails = Awaited<ReturnType<typeof reimbursementReceipt>>;
 const c = theme.colors;
-const scope = { face: 'pace', accountId: null } as const;
+const scope = { face: 'plain', accountId: null } as const;
 const href = (id: number) => ({
   pathname: '/transaction/[id]' as const,
   params: { id: String(id) },
@@ -194,14 +194,10 @@ export function ReimbursedExpense({ expense }: { expense: ListRow }) {
   return (
     <View style={{ gap: 8 }}>
       <Caption>Reimbursement for</Caption>
-      <View style={{ backgroundColor: c.surface, borderRadius: 16, paddingHorizontal: 14 }}>
+      <View style={{ backgroundColor: c.surface, borderRadius: 16, overflow: 'hidden' }}>
         <TransactionRow.Layout
-          view={{
-            ...rowView(expense, scope),
-            detail: expenseDetail(expense),
-            title: categoryPath(expense),
-            owed: undefined,
-          }}
+          hairline={false}
+          view={{ ...withDay(rowView(expense, scope), expense.date), owed: undefined }}
           query=""
           disabled={false}
           onPress={() => router.push(href(expense.id))}

@@ -12,16 +12,7 @@ registerHooks({
         }
       : next(specifier, context),
 });
-const {
-  listSections,
-  listTotals,
-  markMatches,
-  matchesSearch,
-  periodBack,
-  rowView,
-  searchPlaceholder,
-  searchSections,
-} = await import('./list.ts');
+const { listSections, listTotals, periodBack, searchPlaceholder } = await import('./list.ts');
 
 const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 11, 12);
@@ -60,68 +51,7 @@ const transfer = (patch = {}) =>
     ...patch,
   });
 
-test('a row on All accounts names the Category, then the Account and the note', () => {
-  assert.deepEqual(rowView(row({ note: 'Lunch with Rahim' }), allAccounts), {
-    title: 'Restaurants',
-    detail: 'Cash · Lunch with Rahim',
-    amount: '−৳450.00',
-    tone: 'normal',
-    icon: { kind: 'category', text: '🍔' },
-  });
-});
-
-test('a row on one Account shows only the note, or no second line', () => {
-  assert.equal(rowView(row({ note: 'Lunch' }), trend(cash)).detail, 'Lunch');
-  assert.equal(rowView(row(), trend(cash)).detail, null);
-});
-
-test('a row with no emoji shows the first letter of its Category', () => {
-  assert.deepEqual(rowView(row({ categoryEmoji: null, categoryName: 'rent' }), allAccounts).icon, {
-    kind: 'category',
-    text: 'R',
-  });
-});
-
-test('Income is green, and a row excluded from reports is grey only on a Pace card', () => {
-  assert.equal(rowView(row({ type: 'INCOME' }), allAccounts).tone, 'income');
-  assert.equal(rowView(row({ type: 'INCOME' }), allAccounts).amount, '+৳450.00');
-  const excluded = row({ excludeFromReport: 1 });
-  assert.equal(rowView(excluded, allAccounts).tone, 'muted');
-  assert.equal(rowView(excluded, allAccounts).amount, '−৳450.00', 'the sign stays');
-  assert.equal(rowView(excluded, trend(cash)).tone, 'normal');
-});
-
-test('a lending row keeps its title and the icon of its Category', () => {
-  const view = rowView(row({ lendingKind: 'LEND', personName: 'Rahim' }), allAccounts);
-  assert.equal(view.title, 'Lent to Rahim');
-  assert.deepEqual(view.icon, { kind: 'category', text: '🍔' });
-});
-
-test('a Transfer on All accounts shows its route and a grey amount with no sign', () => {
-  assert.deepEqual(rowView(transfer(), allAccounts), {
-    title: 'Cash → Card',
-    detail: 'Transfer',
-    amount: '৳450.00',
-    tone: 'muted',
-    icon: { kind: 'transfer' },
-  });
-  assert.equal(rowView(transfer({ note: 'Bill' }), allAccounts).detail, 'Bill');
-});
-
-test('a Transfer on one Account says where the money went or came from', () => {
-  const out = rowView(transfer(), trend(cash));
-  assert.equal(out.title, 'To Card');
-  assert.equal(out.amount, '−৳450.00');
-  assert.equal(out.tone, 'normal');
-  const incoming = rowView(transfer(), trend(card));
-  assert.equal(incoming.title, 'From Cash');
-  assert.equal(incoming.amount, '+৳450.00');
-  assert.equal(incoming.tone, 'income');
-});
-
-test('the only Account uses the Pace rule but does not repeat its name', () => {
-  assert.equal(rowView(row({ note: 'Lunch' }), onlyAccount).detail, 'Lunch');
-  assert.equal(rowView(row({ excludeFromReport: 1 }), onlyAccount).tone, 'muted');
+test('the only Account counts spending by the Pace rule', () => {
   assert.deepEqual(listTotals([row(), row({ type: 'INCOME', amountMinor: 100 })], onlyAccount), [
     { text: 'Spent ৳450.00', tone: 'muted' },
     { text: '+৳1.00', tone: 'income' },
@@ -203,50 +133,6 @@ test('an empty period says so, and an empty older period has no change', () => {
   );
 });
 
-test('search matches the note, the Category, its parent, the Accounts and the person', () => {
-  assert.ok(matchesSearch(row({ note: 'Lunch with RAHIM' }), ' rahim '));
-  assert.ok(matchesSearch(row(), 'food'), 'the parent Category');
-  assert.ok(matchesSearch(row(), 'cash'));
-  assert.ok(matchesSearch(transfer(), 'card'));
-  assert.ok(matchesSearch(row({ lendingKind: 'LEND', personName: 'Karim' }), 'kar'));
-  assert.ok(!matchesSearch(row(), 'bus'));
-});
-
-test('search results have day headers with no totals', () => {
-  const sections = searchSections([row({ id: 2 }), row({ id: 1, date: today - 1 })]);
-  assert.deepEqual(
-    sections.map((s) => [s.date, s.totals]),
-    [
-      [today, []],
-      [today - 1, []],
-    ],
-  );
-});
-
-test('days come newest first even when the rows are out of order', () => {
-  const sections = searchSections([
-    row({ id: 1, date: today - 1 }),
-    row({ id: 2 }),
-    row({ id: 3, date: today - 1 }),
-  ]);
-  assert.deepEqual(
-    sections.map((s) => [s.date, s.data.map((item) => item.row.id)]),
-    [
-      [today, [2]],
-      [today - 1, [1, 3]],
-    ],
-  );
-});
-
-test('markMatches marks each match and keeps the case of the text', () => {
-  assert.deepEqual(markMatches('Rahim and rahim', 'RAHIM'), [
-    { text: 'Rahim', match: true },
-    { text: ' and ', match: false },
-    { text: 'rahim', match: true },
-  ]);
-  assert.deepEqual(markMatches('Lunch', ' '), [{ text: 'Lunch', match: false }]);
-});
-
 test('the search placeholder names the range of the cards', () => {
   assert.equal(
     searchPlaceholder({ range: 'month', monthStart: 1 }, 'November'),
@@ -297,18 +183,11 @@ test('periodBack walks back one full period at a time', () => {
   });
 });
 
-test('a two-Currency Transfer shows the Account amount with the other below and totals the received amount', () => {
+test('a two-Currency Transfer into the Account totals the received amount', () => {
   const movement = transfer({
     amountMinor: 1220000,
     receivedAmountMinor: 10000,
     destinationCurrencyCode: 'USD',
   });
-  const all = rowView(movement, allAccounts);
-  assert.equal(all.amount, '৳12,200.00');
-  assert.equal(all.otherAmount, '$100.00');
-  assert.equal(rowView(movement, trend(cash)).amount, '−৳12,200.00');
-  const into = rowView(movement, trend(card));
-  assert.equal(into.amount, '+$100.00');
-  assert.equal(into.otherAmount, '৳12,200.00');
   assert.deepEqual(listTotals([movement], trend(card)), [{ text: '+$100.00', tone: 'income' }]);
 });

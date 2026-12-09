@@ -1135,7 +1135,7 @@ describe('Split and reimbursement', () => {
       expect(
         screen.getByText(excludeFromReport ? 'Excluded from reports' : /^Lowers Food in /),
       ).toBeOnTheScreen();
-      await user.press(screen.getByRole('button', { name: /^Food, Dinner/ }));
+      await user.press(screen.getByRole('button', { name: /^Dinner, Food/ }));
       expect(mockRouterPush).toHaveBeenCalledWith({
         pathname: '/transaction/[id]',
         params: { id: String(expense) },

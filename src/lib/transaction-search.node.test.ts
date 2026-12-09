@@ -191,3 +191,75 @@ test('signed numeric amounts match only their transaction direction', () => {
   assert.deepEqual(search({ query: 'BDT+8' }), [3]);
   assert.deepEqual(search({ query: '5' }), [2]);
 });
+
+/**
+ * Returns a search over a new database that has an Expense that reports leave out, its
+ * reimbursement, and a lending row.
+ */
+function searchReimbursedLedger() {
+  const fresh = new DatabaseSync(':memory:');
+  fresh.exec(legsSchema);
+  fresh.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (1,'Cash','BDT'),(2,'Bank','BDT');
+    INSERT INTO categories (id, name, type, parentId, iconKey) VALUES
+      (1,'Food','EXPENSE',NULL,NULL),(2,'Lunch','EXPENSE',1,'🍔'),(3,'Snacks','EXPENSE',2,NULL);
+    INSERT INTO people VALUES (1, 'Rafi'), (2, 'Sam');`);
+  addTransaction(fresh, {
+    id: 60,
+    type: 'EXPENSE',
+    amountMinor: 1000,
+    date: 20010,
+    accountId: 1,
+    categoryId: 3,
+    excludeFromReport: 1,
+  });
+  fresh.exec('INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (60, 1, 500)');
+  addTransaction(fresh, {
+    id: 61,
+    type: 'INCOME',
+    amountMinor: 200,
+    date: 20011,
+    accountId: 2,
+    reimburses: { expenseId: 60, personId: 1 },
+  });
+  addTransaction(fresh, {
+    id: 62,
+    type: 'EXPENSE',
+    amountMinor: 700,
+    date: 20012,
+    accountId: 1,
+    lending: { personId: 2, kind: 'LEND' },
+  });
+  return (query) => {
+    const { sql, params } = searchStatement({ query, type: 'ALL', accountId: null });
+    return fresh.prepare(sql).all(...params);
+  };
+}
+
+test('every search gives the columns of a list row', () => {
+  const rows = searchReimbursedLedger()('');
+  const expense = rows.find((row) => row.id === 60);
+  assert.deepEqual(
+    [expense.categoryPath, expense.categoryEmoji, expense.excludeFromReport, expense.owedMinor],
+    ['Food › Lunch › Snacks', '🍔', 1, 300],
+  );
+  const payment = rows.find((row) => row.id === 61);
+  assert.deepEqual(
+    [
+      payment.reimbursementExpenseId,
+      payment.reimbursementExpenseDate,
+      payment.reimbursementPerson,
+      payment.reimbursementCategoryPath,
+      payment.excludeFromReport,
+    ],
+    [60, 20010, 'Rafi', 'Food › Lunch › Snacks', 1],
+    'a reimbursement of an excluded Expense is excluded',
+  );
+});
+
+test('search matches the people and the Category of the reimbursed Expense, as Home does', () => {
+  const search = searchReimbursedLedger();
+  const ids = (query) => search(query).map((row) => row.id);
+  assert.deepEqual(ids('rafi'), [61], 'the payer');
+  assert.deepEqual(ids('sam'), [62], 'the person of a lending row');
+  assert.deepEqual(ids('snacks'), [61, 60], 'the Category path of the reimbursed Expense');
+});

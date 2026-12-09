@@ -11,23 +11,27 @@ import { epochDay } from '@/lib/database';
 import { theme } from '@/theme';
 import type { DeckAccount } from './deck.ts';
 import {
-  listSections,
+  EmptyState,
+  ListEnd,
+  ListError,
+  ListMessage,
+  TransactionList,
+  TransactionListSkeleton,
+} from '@/components/transaction-list';
+import { RefreshNotice } from '@/components/refresh-notice';
+import { listGutter } from '@/components/transaction-row';
+import {
   matchesSearch,
-  periodBack,
   searchSections,
   type ListItem,
-  type ListScope,
   type ListSection,
-} from './list.ts';
-import { EmptyList, ListEnd, ListMessage, Snackbar } from './list-view.tsx';
+} from '@/lib/transaction-list';
+import { listSections, periodBack, type ListScope } from './list.ts';
 import { useSavedRow, useSavedRowState, useScopedSearch } from './list-hooks.ts';
 import { periodKey, type PeriodSetting } from './period.ts';
 import { homeListQuery, homeSearchQuery } from './queries.ts';
-import { ActivityError, ActivitySkeleton, RefreshNotice } from './view.tsx';
+import { Snackbar } from './view.tsx';
 import { ActivitySearch } from './activity-search.tsx';
-import { TransactionList } from './transaction-list.tsx';
-
-const gutter = 20;
 
 type ListInputs = {
   scope: ListScope;
@@ -94,12 +98,12 @@ export function HomeActivity(props: HomeActivityProps) {
         resetKey={listKey(deferred)}
         pending={
           <ActivityFallback header={header}>
-            <ActivitySkeleton />
+            <TransactionListSkeleton label="Loading activity" />
           </ActivityFallback>
         }
         error={(retry) => (
           <ActivityFallback header={header}>
-            <ActivityError retry={retry} />
+            <ListError message="Couldn’t load account activity" retry={retry} />
           </ActivityFallback>
         )}
       >
@@ -126,7 +130,7 @@ function ActivityFallback({ header, children }: { header: ReactNode; children: R
       contentContainerStyle={{ paddingBottom: 100 }}
     >
       <View style={{ gap: 8 }}>{header}</View>
-      <View style={{ paddingHorizontal: gutter }}>{children}</View>
+      {children}
     </ScrollView>
   );
 }
@@ -186,7 +190,7 @@ function ActivityResults({
   let footer: ReactNode = null;
   if (!hasAny)
     footer = (
-      <EmptyList
+      <EmptyState
         title={
           scope.face === 'pace' ? 'No transactions yet' : `No transactions in ${scopeName} yet`
         }
@@ -195,7 +199,7 @@ function ActivityResults({
             ? 'Your spending and income show here, by day. Tap + to add the first one.'
             : null
         }
-        onAdd={onAdd}
+        action={{ label: 'Add a transaction', primary: true, onPress: onAdd }}
       />
     );
   else if (searching) {
@@ -250,7 +254,7 @@ function ActivityResults({
             message="Couldn’t refresh account activity"
           />
           {hasAny && (
-            <View style={{ paddingHorizontal: gutter }}>
+            <View style={{ paddingHorizontal: listGutter }}>
               {searching && resultCount > 0 && (
                 <Text style={{ color: theme.colors.muted, fontSize: 13, paddingTop: 12 }}>
                   {resultCount} {resultCount === 1 ? 'result' : 'results'}
