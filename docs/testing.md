@@ -23,8 +23,12 @@ stateful parent to exercise callbacks and the resulting UI together. Keep setup
 explicit. Extract shared render helpers when repeated provider setup justifies one.
 
 For a pending read or write, use a promise the test can resolve or reject.
-While it is pending, assert what the user can see and which controls they can
-use. Settle the promise inside `act`, then assert the resulting UI.
+TanStack Query sends query state to React on a zero-delay timer, so the screen
+shows each change one tick after the `act` that causes it. Wait for the pending
+UI with `findBy*` or `waitFor`. Then assert what the user can see and which
+controls they can use. Settle the promise inside `act`, and wait for the
+resulting UI in the same way. To check that a refresh leaves the UI unchanged,
+first wait until `client.isFetching()` is `0`.
 
 When a saved choice should survive leaving a screen, unmount and reopen it
 with the same query client and check the choice. To test persistence across
