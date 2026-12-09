@@ -52,8 +52,9 @@ The stand-in also gives the tests control of the store:
   `failCommits(error)` makes transactions roll back.
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
-- `sqlite` is the store itself. Use it only for rows that no app function reads or writes, or
-  for a write that the screen must not see, such as a race with another write.
+- `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
+- `sqlite` is the store itself. Use it only for rows that no public read returns, for state at
+  the moment of a data change, or for a write that the screen must not see.
 
 Shared setup, such as `replaceAccounts()`, is in [`app-data.ts`](../src/test/app-data.ts).
 

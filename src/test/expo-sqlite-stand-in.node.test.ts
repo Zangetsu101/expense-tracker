@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test';
 import {
   failCommits,
   failQueries,
+  failReadsAfterNextCommit,
   holdQueries,
   openDatabaseAsync,
   resetQueryFaults,
@@ -92,4 +93,16 @@ test('a hold keeps statements pending until it is released or failed', async () 
   second.fail(new Error('held write failed'));
   await assert.rejects(write, /held write failed/);
   assert.deepEqual(await db.getAllAsync('SELECT * FROM items'), []);
+});
+
+test('a read fault after a commit lets the write succeed and fails the next read', async () => {
+  failReadsAfterNextCommit(new Error('refresh failed'));
+  await db.getAllAsync('SELECT * FROM items');
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    await tx.getAllAsync('SELECT * FROM items');
+    await tx.runAsync('INSERT INTO items (name) VALUES (?)', ['saved']);
+  });
+  await assert.rejects(db.getAllAsync('SELECT * FROM items'), /refresh failed/);
+  resetQueryFaults();
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items'), [{ name: 'saved' }]);
 });

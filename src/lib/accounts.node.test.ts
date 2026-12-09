@@ -89,7 +89,7 @@ test('Account cache notification follows commit and excludes failed writes', asy
     });
     assert.equal(events.length, 1);
     assert.equal(events[0].inTransaction, false, 'observers must only see committed writes');
-    assert.ok(events[0].found);
+    assert.equal(events[0].found?.id, (await storedAccount('Cache notification')).id);
     const recover = failCommits(new Error('Disk full'));
     await assert.rejects(
       createAccount({

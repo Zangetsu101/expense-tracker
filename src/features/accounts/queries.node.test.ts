@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
+import type { AccountInput } from '../../lib/accounts.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
 
 registerSqliteStandIn();
@@ -12,14 +13,25 @@ const { recordValuation } = await import('../../lib/investments.ts');
 const { readAccountsOverview } = await import('./queries.ts');
 
 const today = epochDay(new Date(2026, 10, 10));
-const account = (name, openingBalance, kind = 'LIQUID') => ({
+const account = (
+  name: string,
+  openingBalance: string,
+  kind: 'LIQUID' | 'INVESTMENT' = 'LIQUID',
+): AccountInput => ({
   name,
   currencyCode: 'USD',
   openingBalance,
   kind,
 });
-const card = (name, openingBalance, parentAccountId = null) => ({
-  ...account(name, openingBalance, 'CREDIT_CARD'),
+const card = (
+  name: string,
+  openingBalance: string,
+  parentAccountId: number | null = null,
+): AccountInput => ({
+  name,
+  currencyCode: 'USD',
+  openingBalance,
+  kind: 'CREDIT_CARD',
   card: { parentAccountId, statementDay: null, dueDay: null },
 });
 

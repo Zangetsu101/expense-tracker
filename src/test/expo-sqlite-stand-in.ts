@@ -1,20 +1,23 @@
 // An in-memory stand-in for `expo-sqlite`, backed by `node:sqlite`. Jest and Node tests put it in
 // place of `expo-sqlite`, so that the app's own data modules run for real against SQLite.
 // Use `freshDatabase()` from `./fresh-database` to give each test the database of a new install.
+// It follows the async API of expo-sqlite that the app uses:
+// https://docs.expo.dev/versions/latest/sdk/sqlite/#sqlitedatabase
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 type Statement = 'read' | 'write' | 'commit';
 type Fault = { error: Error; table: string | null; statement: Statement };
 
 /**
- * The SQLite store behind the stand-in. Tests use it only for rows that no app function reads
- * or writes, or for a write that the screen must not see.
+ * The SQLite store behind the stand-in. Tests use it only for rows that no public read returns,
+ * for state at the moment of a data change, or for a write that the screen must not see.
  */
 export const sqlite = new DatabaseSync(':memory:');
 
 const faults = new Set<Fault>();
 const omissions = new Set<(source: string) => boolean>();
 let hold: PromiseWithResolvers<void> | null = null;
+let afterCommit: Error | null = null;
 let transactions: Promise<unknown> = Promise.resolve();
 
 /** Takes the parameters of expo-sqlite: one array, one object of named values, or a list. */
@@ -73,6 +76,8 @@ const database = {
         const value = await task(database);
         await enter('COMMIT', 'commit');
         sqlite.exec('COMMIT');
+        if (afterCommit) failQueries(afterCommit);
+        afterCommit = null;
         return value;
       } catch (error) {
         if (sqlite.isTransaction) sqlite.exec('ROLLBACK');
@@ -100,6 +105,14 @@ export function failQueries(
   const fault = { error, table: options.table ?? null, statement } as const;
   faults.add(fault);
   return () => faults.delete(fault);
+}
+
+/**
+ * Makes every read fail after the next commit, so that a write succeeds and the refresh after it
+ * fails. Stop it with `resetQueryFaults()` or `freshDatabase()`.
+ */
+export function failReadsAfterNextCommit(error: Error) {
+  afterCommit = error;
 }
 
 /** Makes each commit of a transaction reject with `error`, so the transaction rolls back. */
@@ -146,6 +159,7 @@ export function holdQueries() {
 export function resetQueryFaults() {
   faults.clear();
   omissions.clear();
+  afterCommit = null;
   hold?.resolve();
   hold = null;
 }

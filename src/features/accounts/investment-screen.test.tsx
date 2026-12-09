@@ -6,8 +6,13 @@ import { recordValuation } from '@/lib/investments';
 import { createQueryClient } from '@/lib/query-client';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
-import { failReadsAfterNextChange, replaceAccounts, storedAccount } from '@/test/app-data';
-import { holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
+import { replaceAccounts, storedAccount } from '@/test/app-data';
+import {
+  failReadsAfterNextCommit,
+  holdQueries,
+  resetQueryFaults,
+  sqlite,
+} from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
 import { renderWithQueries } from '@/test/render-with-queries';
@@ -244,7 +249,7 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(await screen.findByText('+$20.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
 
-  const recover = failReadsAfterNextChange(new Error('Balance unavailable'));
+  failReadsAfterNextCommit(new Error('Balance unavailable'));
   await act(() =>
     addTransfer({ amountMinor: 1000, fromAccountId: bankId, toAccountId: fundId, note: null }),
   );
@@ -253,7 +258,7 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(screen.getByLabelText('New total')).toHaveDisplayValue('120');
   expect(screen.getByRole('button', { name: 'Yesterday' })).toBeEnabled();
 
-  recover();
+  resetQueryFaults();
   await user.press(screen.getByRole('button', { name: 'Retry balance' }));
   expect(await screen.findByText('+$10.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();

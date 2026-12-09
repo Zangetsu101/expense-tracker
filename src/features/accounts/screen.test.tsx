@@ -11,13 +11,14 @@ import { emptyCardSettings } from '@/lib/account-kind';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { addAccounts, replaceAccounts, storedAccount } from '@/test/app-data';
 import {
-  addAccounts,
-  failReadsAfterNextChange,
-  replaceAccounts,
-  storedAccount,
-} from '@/test/app-data';
-import { failQueries, holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
+  failQueries,
+  failReadsAfterNextCommit,
+  holdQueries,
+  resetQueryFaults,
+  sqlite,
+} from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
 import { renderWithQueries } from '@/test/render-with-queries';
@@ -299,7 +300,7 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   await renderWithQueries(<AccountsScreen />);
   await screen.findByText('1 account');
 
-  const recover = failReadsAfterNextChange(new Error('Disk error'));
+  failReadsAfterNextCommit(new Error('Disk error'));
   await act(() => createAccount(liquid('Bank', '7')));
 
   expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
@@ -307,13 +308,12 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   expect(screen.getByText('Cash')).toBeOnTheScreen();
   expect(screen.getByText('1 account')).toBeOnTheScreen();
 
-  recover();
-  const [retryAccounts] = screen.getAllByRole('button', { name: 'Retry' });
-  await user.press(retryAccounts);
+  resetQueryFaults();
+  for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await user.press(retry);
 
   expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh accounts.')).not.toBeOnTheScreen();
-  expect(screen.getByText('Could not refresh lending')).toBeOnTheScreen();
+  expect(screen.queryByText('Could not refresh lending')).not.toBeOnTheScreen();
 });
 
 describe('a change of day', () => {
