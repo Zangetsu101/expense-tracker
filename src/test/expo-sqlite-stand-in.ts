@@ -124,6 +124,24 @@ export function failReadsAfterNextCommit(error: Error): () => void {
   };
 }
 
+/**
+ * Holds every statement after the next commit, so that a write succeeds and the refresh after it
+ * stays pending until `release()`.
+ */
+export function holdQueriesAfterNextCommit() {
+  let held: ReturnType<typeof holdQueries> | undefined;
+  const arm = () => {
+    held = holdQueries();
+  };
+  afterCommit = arm;
+  return {
+    release() {
+      if (afterCommit === arm) afterCommit = null;
+      held?.release();
+    },
+  };
+}
+
 /** Makes each commit of a transaction reject with `error`, so the transaction rolls back. */
 export function failCommits(error: Error): () => void {
   const fault = { error, table: null, statement: 'commit' } as const;

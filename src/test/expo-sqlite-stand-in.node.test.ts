@@ -5,6 +5,7 @@ import {
   failQueries,
   failReadsAfterNextCommit,
   holdQueries,
+  holdQueriesAfterNextCommit,
   openDatabaseAsync,
   resetQueryFaults,
   sqlite,
@@ -105,4 +106,18 @@ test('a read fault after a commit lets the write succeed and fails the next read
   await assert.rejects(db.getAllAsync('SELECT * FROM items'), /refresh failed/);
   resetQueryFaults();
   assert.deepEqual(await db.getAllAsync('SELECT name FROM items'), [{ name: 'saved' }]);
+});
+
+test('a hold after a commit lets the write succeed and keeps the next read pending', async () => {
+  const hold = holdQueriesAfterNextCommit();
+  await db.withExclusiveTransactionAsync((tx) =>
+    tx.runAsync('INSERT INTO items (name) VALUES (?)', ['saved']),
+  );
+  let rows: unknown;
+  const read = db.getAllAsync('SELECT name FROM items').then((result) => (rows = result));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(rows, undefined);
+  hold.release();
+  await read;
+  assert.deepEqual(rows, [{ name: 'saved' }]);
 });

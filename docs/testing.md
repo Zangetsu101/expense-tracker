@@ -53,13 +53,17 @@ The stand-in also gives the tests control of the store:
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
+- `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
 - `sqlite` is the store itself. Use it only for rows that no public read returns, for state at
   the moment of a data change, or for a write that the screen must not see.
 
-Shared setup, such as `replaceAccounts()`, is in [`app-data.ts`](../src/test/app-data.ts).
+Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
+replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that
+a write adds.
 
-For examples, see [`screen.test.tsx`](../src/features/accounts/screen.test.tsx) and
-[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx).
+For examples, see [`screen.test.tsx`](../src/features/accounts/screen.test.tsx),
+[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx) and the
+receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx).
 
 ## Queries and interactions
 
