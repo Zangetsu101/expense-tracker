@@ -30,7 +30,16 @@ the first bundle can take a minute.
    # Add task-specific interactions and assertions here.
    ```
 
-3. Run the flow against the same serial:
+3. On a physical phone, wake and unlock the screen right before running Maestro
+   (Maestro times out on a sleeping or locked screen). Confirm the screen is
+   awake and unlocked before proceeding:
+
+   ```bash
+   adb -s <serial> shell input keyevent KEYCODE_WAKEUP
+   adb -s <serial> shell wm dismiss-keyguard
+   ```
+
+4. Run the flow against the same serial:
 
    ```bash
    MAESTRO_CLI_NO_ANALYTICS=1 maestro --device <serial> test \
