@@ -17,9 +17,7 @@ const {
 } = await import('../test/app-data.ts');
 const { archiveAccount } = await import('./accounts.ts');
 const { subscribeDataChanges } = await import('./data-changes.ts');
-const { epochDay } = await import('./database.ts');
-const { addQuickTransaction, parseQuickAddTags, MAX_QUICK_ADD_TAGS } =
-  await import('./quick-add-tags.ts');
+const { addQuickTransaction, parseQuickAddTags } = await import('./quick-add-tags.ts');
 const { loadEditableTransaction } = await import('./transaction-edit.ts');
 
 /** The time of each test. */
@@ -48,8 +46,8 @@ test('normalizes input and limits unique tags', () => {
   assert.throws(() => parseQuickAddTags('a, ,b'), /empty tags/);
   assert.throws(() => parseQuickAddTags('a,'), /empty tags/);
   const tags = (count) => Array.from({ length: count }, (_, i) => `tag${i}`).join(',');
-  assert.equal(parseQuickAddTags(tags(MAX_QUICK_ADD_TAGS)).length, MAX_QUICK_ADD_TAGS);
-  assert.throws(() => parseQuickAddTags(tags(MAX_QUICK_ADD_TAGS + 1)), /at most/);
+  assert.equal(parseQuickAddTags(tags(20)).length, 20);
+  assert.throws(() => parseQuickAddTags(tags(21)), /at most 20/);
 });
 
 test('saves a Transaction and reuses existing tags regardless of case', async () => {
@@ -80,10 +78,19 @@ test('a new Transaction tells listeners its id, date and Account', async (t) => 
   const saved = [];
   t.after(subscribeDataChanges((change) => saved.push(change)));
   await addQuickTransaction(input, '');
+  await addQuickTransaction({ ...input, amountMinor: 99, date: new Date(2026, 10, 24, 9) }, '');
 
-  assert.equal(saved.length, 1);
-  assert.deepEqual(saved, [{ id: saved[0].id, date: epochDay(input.date), accountIds: [cash] }]);
-  assert.equal((await loadEditableTransaction(saved[0].id)).amountMinor, 1234);
+  // 24 and 25 November 2026 are the epoch days 20781 and 20782.
+  assert.deepEqual(
+    saved.map(({ date, accountIds }) => ({ date, accountIds })),
+    [
+      { date: 20782, accountIds: [cash] },
+      { date: 20781, accountIds: [cash] },
+    ],
+  );
+  const [first, second] = saved;
+  assert.equal((await loadEditableTransaction(first.id)).amountMinor, 1234);
+  assert.equal((await loadEditableTransaction(second.id)).amountMinor, 99);
 });
 
 test('invalid input or a tag write failure leaves no orphan Transaction or tag', async () => {
@@ -107,8 +114,9 @@ test('persists the chosen local calendar day and rejects future days', async () 
     addQuickTransaction({ ...input, date: new Date(2026, 10, 25, 23, 59) }, ''),
   );
 
-  assert.equal((await loadEditableTransaction(late)).date, epochDay(new Date(2020, 0, 1)));
-  assert.equal((await loadEditableTransaction(today)).date, epochDay(now));
+  // 1 January 2020 and 25 November 2026 are the epoch days 18262 and 20782.
+  assert.equal((await loadEditableTransaction(late)).date, 18262);
+  assert.equal((await loadEditableTransaction(today)).date, 20782);
   await assert.rejects(
     () => addQuickTransaction({ ...input, date: new Date(2026, 10, 26, 0, 1) }, ''),
     /past date/,

@@ -1,20 +1,11 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  userEvent,
-  waitFor,
-  within,
-} from '@testing-library/react-native';
-import { notifyManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, BackHandler, Keyboard } from 'react-native';
 import { router } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { archiveAccount, updateAccount, type AccountInput } from '@/lib/accounts';
 import { updateCategory } from '@/lib/categories';
 import { notifyDataChanged } from '@/lib/data-changes';
-import { dateFromEpochDay, epochDay, setFavoriteAccount } from '@/lib/database';
+import { dateFromEpochDay, setFavoriteAccount } from '@/lib/database';
 import { createPerson, listLendingEntries, listPeople, loadLendingEntry } from '@/lib/lending';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { loadEditableTransaction } from '@/lib/transaction-edit';
@@ -25,13 +16,11 @@ import {
   creditCard,
   investment,
   liquid,
-  recordAddedIds,
   replaceAccounts,
 } from '@/test/app-data';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
-import { renderWithQueries } from '@/test/render-with-queries';
-import QuickAdd from './screen';
+import { renderQuickAdd, savedId } from './render-quick-add';
 
 let mockParams: {
   personId?: string;
@@ -69,17 +58,15 @@ jest.mock('react-native-reanimated', () => jest.requireActual('react-native-rean
 
 /** The time of each test. Past Transactions are dated relative to it. */
 const now = new Date(2026, 10, 25, 12);
-const today = epochDay(now);
+/** The epoch day of 25 November 2026. */
+const today = 20782;
 
 let cash: number;
 let bank: number;
 let food: number;
 let travel: number;
 let salary: number;
-let added: ReturnType<typeof recordAddedIds> | undefined;
 
-beforeAll(() => notifyManager.setScheduler(queueMicrotask));
-afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
 beforeEach(async () => {
   jest.useFakeTimers({ now });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
@@ -91,12 +78,7 @@ beforeEach(async () => {
   salary = await addCategory('Salary', 'INCOME');
   mockParams = { accountId: String(cash) };
 });
-afterEach(async () => {
-  await act(async () => {
-    await cleanup();
-  });
-  added?.stop();
-  added = undefined;
+afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -126,10 +108,7 @@ async function addHistory(...rows: Past[]) {
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 async function open() {
   const user = userEvent.setup();
-  added = recordAddedIds();
-  await act(async () => {
-    await renderWithQueries(<QuickAdd />);
-  });
+  await renderQuickAdd();
   const press = (name: string) => user.press(button(name));
   const mode = (name: string) => user.press(screen.getByRole('radio', { name }));
   const type = (label: string, value: string) => user.type(screen.getByLabelText(label), value);
@@ -140,13 +119,6 @@ async function open() {
     if (done) await press('Done');
   };
   return { user, press, mode, type, amount };
-}
-
-/** Waits until the screen closes after a save, and returns the id of the one saved Transaction. */
-async function savedId() {
-  await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
-  expect(added?.ids).toHaveLength(1);
-  return added!.ids[0];
 }
 
 const savedTransaction = async () => loadEditableTransaction(await savedId());
@@ -751,7 +723,7 @@ test('splits evenly on request and preserves explicit shares as the expense amou
   await amount(['2', '0']);
   expect(screen.getByLabelText('Share for Rafi')).toHaveDisplayValue('10.00');
   await fireEvent.changeText(screen.getByLabelText('Share for Rafi'), '40');
-  expect(screen.getByText(/The shares are .* more than the expense/)).toBeOnTheScreen();
+  expect(screen.getByText('The shares are $30.00 more than the expense.')).toBeOnTheScreen();
   expect(screen.getByLabelText('Share for Nabila')).toHaveDisplayValue('10.00');
   await press('Save expense');
   expect(await savedTransaction()).toMatchObject({
@@ -836,7 +808,8 @@ test('a failed person creation in Split rolls back the pending person and keeps 
   expect(await listPeople()).toEqual([{ id: rafi, name: 'Rafi' }]);
 });
 
-const dinnerDay = epochDay(new Date(2025, 10, 19));
+/** The epoch day of 19 November 2025. */
+const dinnerDay = 20411;
 
 /** Saves a 30.00 Dinner from Cash on 19 November 2025, split with the people, and returns its id. */
 function addDinner(categoryId: number, shares: { personId: number; amountMinor: number }[]) {
@@ -896,7 +869,9 @@ test('links Income through the expense picker, fills the only outstanding share 
   expect(screen.queryByRole('button', { name: 'Salary' })).toBeNull();
   await waitFor(() => expect(button('Amount')).toHaveAccessibilityValue({ text: '6.00' }));
   await amount(['9']);
-  expect(screen.getByText(/Rafi owes .* on this expense/)).toBeOnTheScreen();
+  expect(
+    screen.getByText('Rafi owes $6.00 on this expense. This is $3.00 more.'),
+  ).toBeOnTheScreen();
   await press('Save reimbursement');
   expect(await savedTransaction()).toMatchObject({
     type: 'INCOME',

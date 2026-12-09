@@ -6,12 +6,13 @@ registerSqliteStandIn();
 const { freshDatabase } = await import('../test/fresh-database.ts');
 const { addCategory, addedId, addLending, liquid, replaceAccounts } =
   await import('../test/app-data.ts');
-const { dateFromEpochDay } = await import('./database.ts');
 const { createPerson } = await import('./lending.ts');
 const { addQuickTransaction } = await import('./quick-add-tags.ts');
 const { addTransfer } = await import('./transfers.ts');
 const { listCategoryEvidence } = await import('./category-prediction-history.ts');
 
+/** 4 October 2024, and its epoch day. */
+const date = new Date(2024, 9, 4, 12);
 const day = 20000;
 let taka;
 let dollars;
@@ -30,13 +31,13 @@ beforeEach(async () => {
   salary = await addCategory('Salary', 'INCOME');
 });
 
-/** Saves an Expense or Income, from Taka on `day` unless the input says otherwise. */
+/** Saves an Expense or Income, from Taka on `date` unless the input says otherwise. */
 function add(input) {
   return addQuickTransaction(
     {
       type: 'EXPENSE',
       accountId: taka,
-      date: dateFromEpochDay(day),
+      date,
       note: null,
       ...input,
     },
@@ -63,7 +64,7 @@ test('history isolates type and Currency and leaves out lending and Transfers', 
     toAccountId: dollars,
     receivedAmountMinor: 6,
     note: null,
-    date: dateFromEpochDay(day),
+    date,
   });
 
   assert.deepEqual(await listCategoryEvidence('EXPENSE', 'BDT'), [
@@ -82,14 +83,14 @@ test('history includes the day and note of each Transaction', async () => {
   await add({
     categoryId: food,
     amountMinor: 500,
-    date: dateFromEpochDay(day - 2),
+    date: new Date(2024, 9, 2, 12),
     note: 'Shwapno',
   });
-  await add({ categoryId: food, amountMinor: 700, date: dateFromEpochDay(day - 1) });
+  await add({ categoryId: food, amountMinor: 700, date: new Date(2024, 9, 3, 12) });
 
   assert.deepEqual(await listCategoryEvidence('EXPENSE', 'BDT'), [
-    { categoryId: food, accountId: taka, amountMinor: 500, day: day - 2, note: 'Shwapno' },
-    { categoryId: food, accountId: taka, amountMinor: 700, day: day - 1, note: null },
+    { categoryId: food, accountId: taka, amountMinor: 500, day: 19998, note: 'Shwapno' },
+    { categoryId: food, accountId: taka, amountMinor: 700, day: 19999, note: null },
   ]);
 });
 

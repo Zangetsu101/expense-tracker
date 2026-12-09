@@ -16,7 +16,8 @@ const db = await openDatabaseAsync('test.db');
 
 beforeEach(() => {
   resetQueryFaults();
-  sqlite.exec('DROP TABLE IF EXISTS items; CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');
+  sqlite.exec(`DROP TABLE IF EXISTS items; DROP TABLE IF EXISTS other;
+    CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)`);
 });
 
 test('statements take an array, a list, or named values', async () => {

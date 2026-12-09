@@ -1,17 +1,14 @@
-import { act, cleanup, screen, userEvent, waitFor, within } from '@testing-library/react-native';
-import { notifyManager } from '@tanstack/react-query';
+import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import { router } from 'expo-router';
 import { notifyDataChanged } from '@/lib/data-changes';
-import { dateFromEpochDay, epochDay, setFavoriteAccount } from '@/lib/database';
+import { dateFromEpochDay, setFavoriteAccount } from '@/lib/database';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer, loadTransfer } from '@/lib/transfers';
-import { addAccounts, addCategory, liquid, recordAddedIds, replaceAccounts } from '@/test/app-data';
+import { addAccounts, addCategory, liquid, replaceAccounts } from '@/test/app-data';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
-import { renderWithQueries } from '@/test/render-with-queries';
-import QuickAdd from './screen';
+import { renderQuickAdd, savedId } from './render-quick-add';
 
 let mockParams: { mode?: string; accountId?: string; toId?: string; amountMinor?: string } = {};
 
@@ -56,21 +53,13 @@ let parent: number;
 let visa: number;
 let anotherBank: number;
 let wise: number;
-let added: ReturnType<typeof recordAddedIds> | undefined;
 
-beforeAll(() => notifyManager.setScheduler(queueMicrotask));
-afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
 beforeEach(async () => {
   jest.useFakeTimers({ now });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   await freshDatabase();
 });
-afterEach(async () => {
-  await act(async () => {
-    await cleanup();
-  });
-  added?.stop();
-  added = undefined;
+afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -126,10 +115,7 @@ async function openSettle() {
 
 async function open() {
   const user = userEvent.setup();
-  added = recordAddedIds();
-  await act(async () => {
-    await renderWithQueries(<QuickAdd />);
-  });
+  await renderQuickAdd();
   return user;
 }
 
@@ -143,9 +129,7 @@ async function openCrossCurrencySettle() {
 
 /** Waits until the screen closes after a save, and reads the one saved Transfer. */
 async function savedTransfer() {
-  await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
-  expect(added?.ids).toHaveLength(1);
-  return loadTransfer(added!.ids[0]);
+  return loadTransfer(await savedId());
 }
 
 const destination = () => within(screen.getByLabelText('Transfer destination'));
@@ -295,7 +279,7 @@ test('without a first rate a Settle cannot save until both amounts exist, and sh
   const user = await openSettle();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Parent pays' })).toBeEnabled());
   expect(screen.getByRole('button', { name: 'Save transfer' })).toBeDisabled();
-  expect(screen.queryByText(/from \d/)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/\(from /)).not.toBeOnTheScreen();
   await enter(user, 'Parent pays', '854');
   expect(screen.getByRole('button', { name: 'Save transfer' })).toBeEnabled();
   expect(screen.getByText('122.00')).toBeOnTheScreen();
@@ -324,7 +308,8 @@ test('a new Transfer keeps the entered amount and saves date and tags with a des
     toAccountId: visa,
     note: 'My transfer',
     tags: [{ name: 'move' }],
-    date: epochDay(new Date(2020, 0, 1)),
+    // The epoch day of 1 January 2020.
+    date: 18262,
   });
 });
 
