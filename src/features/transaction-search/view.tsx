@@ -11,25 +11,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Skeleton } from '@/components/loading';
-import {
-  EmptyState,
-  ListEnd,
-  ListError,
-  RefreshNotice,
-  SearchField,
-  TransactionList,
-  TransactionListSkeleton,
-} from '@/components/transaction-list';
+import { SearchField } from '@/components/search-field';
+import { ListError, TransactionList, TransactionListSkeleton } from '@/components/transaction-list';
 import { listGutter } from '@/components/transaction-row';
 import type { ManagedCategory } from '@/lib/categories';
 import type { Account } from '@/lib/database';
-import { listRow, searchSections } from '@/lib/transaction-list';
-import {
-  parseAmountMinor,
-  validDate,
-  type SearchFilters,
-  type SearchRow,
-} from '@/lib/transaction-search';
+import { listRow, searchSections, type ListRecord } from '@/lib/transaction-list';
+import { parseAmountMinor, validDate, type SearchFilters } from '@/lib/transaction-search';
 import { countLabel } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 
@@ -218,7 +206,8 @@ export function ActiveFilterChips({
   );
 }
 
-function countText(rows: SearchRow[], hasMore: boolean) {
+/** "50+ results · 44 BDT · 6 USD loaded" */
+export function countText(rows: ListRecord[], hasMore: boolean) {
   const count = countLabel(rows.length, 'result', 'results', hasMore);
   if (rows.length === 0) return count;
   const currencies = [...new Set(rows.map((r) => r.currencyCode))].map(
@@ -227,7 +216,8 @@ function countText(rows: SearchRow[], hasMore: boolean) {
   return `${count} · ${currencies.join(' · ')}${hasMore ? ' loaded' : ''}`;
 }
 
-function CountBar({ children }: { children: ReactNode }) {
+/** The count of the results, with an optional action at its end. */
+export function CountBar({ children }: { children: ReactNode }) {
   return (
     <View
       style={{
@@ -244,64 +234,53 @@ function CountBar({ children }: { children: ReactNode }) {
   );
 }
 
+export function CountText({ children }: { children: string }) {
+  return (
+    <Text style={{ color: colors.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+      {children}
+    </Text>
+  );
+}
+
+export function ClearAllLink({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Clear all filters"
+      onPress={onPress}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+    >
+      <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 13 }}>Clear all</Text>
+    </Pressable>
+  );
+}
+
 const openReceipt = (id: number) =>
   router.push({ pathname: '/transaction/[id]', params: { id: String(id) } });
 
 /**
  * The results under day headers with no totals, because a page or a filter holds only part
- * of a day. The next page loads when the list nears its end.
+ * of a day.
  */
 export function ResultsList({
   rows,
   filters,
-  filtered,
-  hasMore,
   stale,
-  refreshFailed,
-  loadingMore,
-  moreFailed,
-  onRefresh,
-  onMore,
-  onClearFilters,
+  header,
+  footer,
+  onEndReached,
 }: {
-  rows: SearchRow[];
+  rows: ListRecord[];
   filters: SearchFilters;
-  /** Filters apart from the search text are in use. */
-  filtered: boolean;
-  hasMore: boolean;
   stale: boolean;
-  refreshFailed: boolean;
-  loadingMore: boolean;
-  moreFailed: boolean;
-  onRefresh: () => void;
-  onMore: () => void;
-  onClearFilters: () => void;
+  header: ReactNode;
+  footer: ReactNode;
+  onEndReached: () => void;
 }) {
-  let footer: ReactNode = null;
-  if (rows.length === 0)
-    footer = (
-      <EmptyState
-        title="No transactions match"
-        body={filtered ? 'Try clearing a filter.' : 'Try another search.'}
-        action={
-          filtered ? { label: 'Clear filters', primary: false, onPress: onClearFilters } : null
-        }
-      />
-    );
-  else if (hasMore || loadingMore || moreFailed)
-    footer = (
-      <ListEnd
-        text={`Showing ${rows.length} loaded results`}
-        action={hasMore ? 'Load more' : null}
-        loading={loadingMore}
-        failed={moreFailed ? 'Couldn’t load more results' : null}
-        onAction={onMore}
-      />
-    );
   return (
     <TransactionList
       sections={searchSections(rows.map(listRow))}
-      scope={{ face: 'search', accountId: filters.accountId }}
+      scope={{ face: 'plain', accountId: filters.accountId }}
       now={new Date()}
       query={filters.query}
       stale={stale}
@@ -309,36 +288,9 @@ export function ResultsList({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       contentContainerStyle={{ paddingBottom: 32 }}
-      onEndReached={() => {
-        if (hasMore && !moreFailed && !refreshFailed) onMore();
-      }}
+      onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
-      header={
-        <>
-          <RefreshNotice
-            failed={refreshFailed}
-            onRetry={onRefresh}
-            message="Couldn’t refresh results"
-          />
-          <CountBar>
-            <Text style={{ color: colors.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
-              {countText(rows, hasMore)}
-            </Text>
-            {filtered && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear all filters"
-                onPress={onClearFilters}
-                style={{ minHeight: 44, justifyContent: 'center' }}
-              >
-                <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 13 }}>
-                  Clear all
-                </Text>
-              </Pressable>
-            )}
-          </CountBar>
-        </>
-      }
+      header={header}
       footer={footer}
     />
   );
@@ -573,7 +525,7 @@ export function FilterModal({
     >
       <KeyboardAvoidingView
         behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0009' }}
+        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}
       >
         <Pressable
           accessibilityLabel="Dismiss filters"

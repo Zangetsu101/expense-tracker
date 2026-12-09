@@ -12,7 +12,7 @@ const card = 2;
 const pace = { face: 'pace', accountId: null };
 const onePace = { face: 'pace', accountId: cash };
 const trend = (accountId) => ({ face: 'trend', accountId });
-const search = { face: 'search', accountId: null };
+const search = { face: 'plain', accountId: null };
 const row = (patch = {}) => ({
   id: 1,
   type: 'EXPENSE',
@@ -78,6 +78,9 @@ test('a row with no note leads with the Category path, then the Account', () => 
 test('a full Category path wins over the parent and the leaf', () => {
   const deep = row({ categoryPath: 'Food › Out › Restaurants' });
   assert.equal(rowView(deep, pace).title, 'Food › Out › Restaurants');
+});
+
+test('a row with no Category is named by its type', () => {
   assert.equal(
     rowView(row({ categoryName: null, parentCategoryName: null }), pace).title,
     'Expense',
@@ -168,7 +171,7 @@ test('a Transfer on one Account says where the money went or came from', () => {
   assert.equal(out.title, 'To Card');
   assert.equal(out.amount, '−৳450.00');
   assert.equal(out.tone, 'normal');
-  const incoming = rowView(transfer(), { face: 'search', accountId: card });
+  const incoming = rowView(transfer(), { face: 'plain', accountId: card });
   assert.equal(incoming.title, 'From Cash');
   assert.equal(incoming.amount, '+৳450.00');
   assert.equal(incoming.tone, 'income');

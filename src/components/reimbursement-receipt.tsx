@@ -11,7 +11,7 @@ import { theme } from '@/theme';
 
 export type ReimbursementDetails = Awaited<ReturnType<typeof reimbursementReceipt>>;
 const c = theme.colors;
-const scope = { face: 'pace', accountId: null } as const;
+const scope = { face: 'plain', accountId: null } as const;
 const href = (id: number) => ({
   pathname: '/transaction/[id]' as const,
   params: { id: String(id) },

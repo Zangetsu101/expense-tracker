@@ -4,29 +4,27 @@ import {
   Pressable,
   SectionList,
   Text,
-  TextInput,
   View,
   type SectionListProps,
 } from 'react-native';
 import Animated, {
   FadeIn,
-  FadeInDown,
-  FadeOutUp,
   LinearTransition,
   ReduceMotion,
   SlideInRight,
   useReducedMotion,
 } from 'react-native-reanimated';
-import { SymbolView } from 'expo-symbols';
 import { Skeleton } from '@/components/loading';
 import {
   DayHeader,
+  Hairline,
   PeriodDivider,
   TransactionRow,
   listGutter,
+  rowFrame,
   type SlidePhase,
 } from '@/components/transaction-row';
-import type { ListItem, ListSection, RowScope } from '@/lib/transaction-list';
+import { rowIndex, type ListItem, type ListSection, type RowScope } from '@/lib/transaction-list';
 import { theme } from '@/theme';
 
 const colors = theme.colors;
@@ -142,8 +140,7 @@ export function TransactionList({
               totals={section.totals}
               now={now}
               entering={
-                slidingId !== null &&
-                section.data.some((item) => item.kind === 'row' && item.row.id === slidingId)
+                slidingId !== null && rowIndex(section, slidingId) !== -1
                   ? headerEntering
                   : undefined
               }
@@ -310,196 +307,24 @@ export function ListError({ message, retry }: { message: string; retry: () => vo
   );
 }
 
-/** A refresh failed. The rows on screen stay, and Retry reads again. */
-export function RefreshNotice({
-  failed,
-  onRetry,
-  message,
-}: {
-  failed: boolean;
-  onRetry: () => void;
-  message: string;
-}) {
-  if (!failed) return null;
-  return (
-    <Animated.View
-      entering={FadeInDown}
-      exiting={FadeOutUp}
-      style={{
-        marginHorizontal: listGutter,
-        marginVertical: 8,
-        paddingLeft: 14,
-        paddingRight: 6,
-        borderRadius: 12,
-        backgroundColor: 'rgba(244,201,152,0.12)',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}
-    >
-      <Text accessibilityRole="alert" style={{ color: colors.warning, flex: 1 }}>
-        {message}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Retry refresh"
-        onPress={onRetry}
-        style={{ minHeight: 48, paddingHorizontal: 12, justifyContent: 'center' }}
-      >
-        <Text style={{ color: colors.accent, fontWeight: '700' }}>Retry</Text>
-      </Pressable>
-    </Animated.View>
-  );
-}
-
 /** The shape of a day of rows, while the first read runs. */
 export function TransactionListSkeleton({ label }: { label: string }) {
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel={label}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label}>
       <View style={{ paddingTop: 16, paddingBottom: 6, paddingHorizontal: listGutter }}>
         <Skeleton width={96} height={14} />
       </View>
       {[0, 1, 2, 3].map((key) => (
-        <View
-          key={key}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            minHeight: 68,
-            paddingVertical: 10,
-            paddingHorizontal: listGutter,
-          }}
-        >
+        <View key={key} style={rowFrame}>
           <Skeleton width={40} height={40} borderRadius={12} />
           <View style={{ flex: 1, gap: 8 }}>
             <Skeleton width="62%" height={16} />
             <Skeleton width="44%" height={12} />
           </View>
           <Skeleton width={68} height={16} />
-          <View
-            style={{
-              position: 'absolute',
-              left: listGutter,
-              right: listGutter,
-              bottom: 0,
-              height: 1,
-              backgroundColor: colors.line,
-            }}
-          />
+          <Hairline />
         </View>
       ))}
-    </View>
-  );
-}
-
-/**
- * A rounded search field. Clear empties it. The icon at the end opens more filters, with a
- * badge that counts the filters in use.
- */
-export function SearchField({
-  value,
-  placeholder,
-  label = placeholder,
-  filterLabel = 'More filters',
-  filterCount = 0,
-  onChange,
-  onOpenFilters,
-}: {
-  value: string;
-  placeholder: string;
-  label?: string;
-  filterLabel?: string;
-  filterCount?: number;
-  onChange: (text: string) => void;
-  onOpenFilters: () => void;
-}) {
-  const filtered = filterCount > 0;
-  return (
-    <View
-      style={{
-        minHeight: 48,
-        borderRadius: 24,
-        backgroundColor: colors.surface,
-        paddingLeft: 16,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-      }}
-    >
-      <SymbolView
-        name={{ ios: 'magnifyingglass', android: 'search' }}
-        size={20}
-        tintColor={colors.muted}
-      />
-      <TextInput
-        accessibilityRole="search"
-        accessibilityLabel={label}
-        placeholder={placeholder}
-        placeholderTextColor={colors.muted}
-        value={value}
-        onChangeText={onChange}
-        returnKeyType="search"
-        autoCorrect={false}
-        style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 15, paddingVertical: 12 }}
-      />
-      {value !== '' && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Clear search"
-          onPress={() => onChange('')}
-          style={{ width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <SymbolView
-            name={{ ios: 'xmark.circle.fill', android: 'close' }}
-            size={18}
-            tintColor={colors.muted}
-          />
-        </Pressable>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={filtered ? `${filterLabel}, ${filterCount} in use` : filterLabel}
-        onPress={onOpenFilters}
-        style={{ width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <View
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 18,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: filtered ? 'rgba(82,118,108,0.35)' : undefined,
-          }}
-        >
-          <SymbolView
-            name={{ ios: 'line.3.horizontal.decrease', android: 'filter_list' }}
-            size={20}
-            tintColor={filtered ? colors.accent : colors.muted}
-          />
-          {filtered && (
-            <View
-              style={{
-                position: 'absolute',
-                top: -2,
-                right: -2,
-                minWidth: 17,
-                height: 17,
-                borderRadius: 9,
-                paddingHorizontal: 4,
-                backgroundColor: colors.accent,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ color: colors.background, fontSize: 11, fontWeight: '800' }}>
-                {filterCount}
-              </Text>
-            </View>
-          )}
-        </View>
-      </Pressable>
     </View>
   );
 }

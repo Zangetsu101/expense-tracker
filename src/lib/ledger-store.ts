@@ -56,7 +56,10 @@ export const accountTransactions = `(SELECT t.id, t.kind, t.date, t.categoryId, 
     AND person.personId IS NOT NULL
   WHERE t.kind <> 'VALUATION')`;
 
-/** SQL for the full path of the Category with the id `id`, such as "Food › Coffee". A loop stops the walk. */
+/**
+ * SQL for the full path of the Category with the id `id`, such as "Food › Coffee". The walk
+ * stops at a Category that it already visited.
+ */
 export const categoryPathSql = (id: string) => `(WITH RECURSIVE path(id, parentId, label, seen) AS (
   SELECT node.id, node.parentId, node.name, ',' || node.id || ',' FROM categories node WHERE node.id = ${id}
   UNION ALL SELECT p.id, p.parentId, p.name || ' › ' || path.label, path.seen || p.id || ','

@@ -15,10 +15,10 @@ import {
   ListEnd,
   ListError,
   ListMessage,
-  RefreshNotice,
   TransactionList,
   TransactionListSkeleton,
 } from '@/components/transaction-list';
+import { RefreshNotice } from '@/components/refresh-notice';
 import { listGutter } from '@/components/transaction-row';
 import {
   matchesSearch,

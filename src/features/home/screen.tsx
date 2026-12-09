@@ -35,7 +35,8 @@ import { cachePeriodSetting, homeDeckQuery, homeListQuery } from './queries.ts';
 import { savePeriodSetting } from './read-home.ts';
 import { HomeActivity } from './home-activity.tsx';
 import { HomeLayout } from './view.tsx';
-import { RefreshNotice, TransactionListSkeleton } from '@/components/transaction-list';
+import { RefreshNotice } from '@/components/refresh-notice';
+import { TransactionListSkeleton } from '@/components/transaction-list';
 import { theme } from '@/theme';
 
 const pageGutter = 20;

@@ -1,5 +1,5 @@
 import { database } from './database';
-import { accountTransactions, listRecordSql } from './ledger-store.ts';
+import { accountTransactions, categoryPathSql, listRecordSql } from './ledger-store.ts';
 import type { ListRecord } from './transaction-list.ts';
 
 export type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
@@ -18,8 +18,6 @@ export type SearchFilters = {
   reportSpending?: boolean;
   month?: string; // Legacy callers.
 };
-/** A search result has the shape of a row in any list of Transactions. */
-export type SearchRow = ListRecord;
 export const PAGE_SIZE = 50;
 
 export function validDate(value: string): boolean {
@@ -81,7 +79,7 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
     const pattern = `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     const text = [
       "t.note LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      `EXISTS (WITH RECURSIVE ancestors(id, parentId, name) AS (SELECT id, parentId, name FROM categories WHERE id = ${category} UNION ALL SELECT p.id, p.parentId, p.name FROM categories p JOIN ancestors child ON child.parentId = p.id) SELECT 1 FROM ancestors WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE)`,
+      `${categoryPathSql(category)} LIKE ? ESCAPE '\\' COLLATE NOCASE`,
       "a.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
       "destination.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
     ];
@@ -157,5 +155,5 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
 
 export async function searchTransactions(filters: SearchFilters, offset = 0) {
   const { sql, params } = searchStatement(filters, offset);
-  return (await database()).getAllAsync<SearchRow>(sql, params);
+  return (await database()).getAllAsync<ListRecord>(sql, params);
 }

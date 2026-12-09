@@ -4,8 +4,7 @@ import { useFocusEffect, useIsFocused } from 'expo-router';
 import { subscribeDataChanges, type SavedTransaction } from '@/lib/data-changes';
 import type { DeckAccount } from './deck.ts';
 import type { SlidePhase } from '@/components/transaction-row';
-import type { ListItem, ListSection } from '@/lib/transaction-list';
-import { rowIndex } from './list.ts';
+import { rowIndex, type ListItem, type ListSection } from '@/lib/transaction-list';
 import { shortDay } from '@/lib/periods';
 
 const snackbarTime = 6000;

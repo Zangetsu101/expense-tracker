@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { listManagedCategories, type ManagedCategory } from '@/lib/categories';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { listAccounts, type Account } from '@/lib/database';
-import { searchTransactions, type SearchFilters, type SearchRow } from '@/lib/transaction-search';
+import type { ListRecord } from '@/lib/transaction-list';
+import { searchTransactions, type SearchFilters } from '@/lib/transaction-search';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { TransactionSearchScreen } from './index';
 
@@ -47,7 +48,7 @@ const food: ManagedCategory = {
   parentName: null,
   emoji: null,
 };
-const row = (id: number, note: string, patch: Partial<SearchRow> = {}): SearchRow => ({
+const row = (id: number, note: string, patch: Partial<ListRecord> = {}): ListRecord => ({
   id,
   type: 'EXPENSE',
   amountMinor: 1250,
@@ -91,10 +92,10 @@ function searches() {
   const reads: {
     filters: SearchFilters;
     offset: number | undefined;
-    read: PromiseWithResolvers<SearchRow[]>;
+    read: PromiseWithResolvers<ListRecord[]>;
   }[] = [];
   jest.mocked(searchTransactions).mockImplementation((filters, offset) => {
-    const read = Promise.withResolvers<SearchRow[]>();
+    const read = Promise.withResolvers<ListRecord[]>();
     reads.push({ filters, offset, read });
     return read.promise;
   });
@@ -148,7 +149,7 @@ test('a data change shows the new results', async () => {
   await renderScreen();
   await screen.findByRole('button', { name: receipt('Row 1') });
 
-  const refresh = Promise.withResolvers<SearchRow[]>();
+  const refresh = Promise.withResolvers<ListRecord[]>();
   jest.mocked(searchTransactions).mockReturnValueOnce(refresh.promise);
   await act(async () => notifyDataChanged());
   await waitFor(() => expect(searchTransactions).toHaveBeenCalledTimes(2));
@@ -487,44 +488,52 @@ describe('clearing filters', () => {
     mockParams.accountId = '2';
     mockParams.type = 'EXPENSE';
     mockParams.query = 'lunch';
-    jest.mocked(searchTransactions).mockResolvedValue([row(1, 'Lunch')]);
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) =>
+        filters.accountId === null ? [row(2, 'Lunch anywhere')] : [row(1, 'Lunch at Bank')],
+      );
     await renderScreen();
-    await screen.findByRole('button', { name: receipt('Lunch') });
+    await screen.findByRole('button', { name: receipt('Lunch at Bank') });
 
     expect(screen.getByRole('button', { name: 'Edit filters, 2 in use' })).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Clear all filters' }));
 
+    expect(
+      await screen.findByRole('button', { name: receipt('Lunch anywhere') }),
+    ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Edit filters' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Clear all filters' })).not.toBeOnTheScreen();
-    await waitFor(() =>
-      expect(searchTransactions).toHaveBeenLastCalledWith(
-        expect.objectContaining({ query: 'lunch', accountId: null, type: 'ALL' }),
-        0,
-      ),
-    );
+    expect(screen.getByLabelText('Search transactions')).toHaveDisplayValue('lunch');
   });
 
   test('an empty result with filters offers Clear filters', async () => {
     const user = userEvent.setup();
     mockParams.type = 'INCOME';
-    jest.mocked(searchTransactions).mockResolvedValue([]);
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) => (filters.type === 'ALL' ? [row(1, 'Lunch')] : []));
     await renderScreen();
 
     expect(await screen.findByText('Try clearing a filter.')).toBeOnTheScreen();
-    jest.mocked(searchTransactions).mockResolvedValue([row(1, 'Lunch')]);
     await user.press(screen.getByRole('button', { name: 'Clear filters' }));
 
     expect(await screen.findByRole('button', { name: receipt('Lunch') })).toBeOnTheScreen();
-    expect(searchTransactions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: 'ALL' }),
-      0,
-    );
   });
 
-  test('an empty result with no filters has no Clear filters', async () => {
-    jest.mocked(searchTransactions).mockResolvedValue([]);
+  test('an empty result with only search text offers to show all transactions', async () => {
+    const user = userEvent.setup();
+    mockParams.query = 'zzz';
+    jest
+      .mocked(searchTransactions)
+      .mockImplementation(async (filters) => (filters.query ? [] : [row(1, 'Lunch')]));
     await renderScreen();
+
     expect(await screen.findByText('Try another search.')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Show all transactions' }));
+
+    expect(await screen.findByRole('button', { name: receipt('Lunch') })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Search transactions')).toHaveDisplayValue('');
   });
 });

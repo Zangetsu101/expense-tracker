@@ -149,8 +149,3 @@ export function periodBack(setting: PeriodSetting, today: number, steps: number)
   }
   return period;
 }
-
-/** The index in the section of the row of the Transaction `id`, or -1. */
-export function rowIndex(section: ListSection, id: number): number {
-  return section.data.findIndex((item) => item.kind === 'row' && item.row.id === id);
-}

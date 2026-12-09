@@ -24,7 +24,6 @@ const colors = theme.colors;
 /** The space between the edge of the screen and the content of a row or a header. */
 export const listGutter = 20;
 const toneColor = { normal: colors.text, income: colors.accent, muted: colors.muted } as const;
-const matchTint = 'rgba(139,224,190,0.28)';
 type Entering = ComponentProps<typeof Animated.View>['entering'];
 /** How a saved row moves: `hidden` until it is in view and its screen has focus, then `play`. */
 export type SlidePhase = 'hidden' | 'play';
@@ -45,7 +44,7 @@ function Marked({
     <Text numberOfLines={lines} style={style}>
       {markMatches(text, query).map((part, index) =>
         part.match ? (
-          <Text key={index} style={{ color: colors.text, backgroundColor: matchTint }}>
+          <Text key={index} style={{ color: colors.text, backgroundColor: colors.matchTint }}>
             {part.text}
           </Text>
         ) : (
@@ -134,6 +133,32 @@ function useSlide(phase: SlidePhase | undefined) {
   );
 }
 
+/** The size and the inner space of a row. The skeleton of a row has the same frame. */
+export const rowFrame = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 12,
+  minHeight: 68,
+  paddingVertical: 10,
+  paddingHorizontal: listGutter,
+} as const;
+
+/** The line under a row, inset to the gutter. */
+export function Hairline() {
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        left: listGutter,
+        right: listGutter,
+        bottom: 0,
+        height: 1,
+        backgroundColor: colors.line,
+      }}
+    />
+  );
+}
+
 type RowInteraction = {
   query: string;
   disabled: boolean;
@@ -188,12 +213,7 @@ function TransactionRowLayout({
           .filter(Boolean)
           .join(', ')}
         style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          minHeight: 68,
-          paddingVertical: 10,
-          paddingHorizontal: listGutter,
+          ...rowFrame,
           backgroundColor: transfer ? colors.transferBg : undefined,
           opacity: pressed ? 0.6 : 1,
         })}
@@ -248,18 +268,7 @@ function TransactionRowLayout({
           )}
         </View>
         {children}
-        {hairline && (
-          <View
-            style={{
-              position: 'absolute',
-              left: listGutter,
-              right: listGutter,
-              bottom: 0,
-              height: 1,
-              backgroundColor: colors.line,
-            }}
-          />
-        )}
+        {hairline && <Hairline />}
       </Pressable>
     </Animated.View>
   );

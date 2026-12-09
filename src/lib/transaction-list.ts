@@ -62,9 +62,10 @@ export function listRow({
 
 /**
  * Where a list shows. `accountId` is the one Account in view, or `null` for All accounts.
- * Only a Pace card greys the amounts of rows that its totals leave out.
+ * Only a Pace card greys the amounts of rows that its totals leave out. A `plain` list,
+ * such as search results, has no totals.
  */
-export type RowScope = { face: 'pace' | 'trend' | 'search'; accountId: number | null };
+export type RowScope = { face: 'pace' | 'trend' | 'plain'; accountId: number | null };
 export type Tone = 'normal' | 'income' | 'muted';
 export type TotalPart = { text: string; tone: Tone };
 export type RowIcon = { kind: 'transfer' } | { kind: 'category'; text: string };
@@ -126,7 +127,6 @@ function amountTone(row: ListRow, scope: RowScope): Tone {
   return row.type === 'INCOME' ? 'income' : 'normal';
 }
 
-/** The title leads with the note when there is one. One Account in view does not repeat its name. */
 export function rowView(row: ListRow, scope: RowScope): RowView {
   const account = scope.accountId === null ? row.accountName : null;
   const excluded = !!row.excludeFromReport && !row.lendingKind;
@@ -209,6 +209,11 @@ export function daySections(
       totals: totals(dayRows),
       data: dayRows.map((row) => ({ kind: 'row', row })),
     }));
+}
+
+/** The index in the section of the row of the Transaction `id`, or -1. */
+export function rowIndex(section: ListSection, id: number): number {
+  return section.data.findIndex((item) => item.kind === 'row' && item.row.id === id);
 }
 
 /** Search results have day headers with no totals. A sum of part of a day would mislead. */

@@ -10,9 +10,9 @@ import type { PaceRow } from './pace.ts';
 import { parsePeriodSetting, type HomePeriod, type PeriodSetting } from './period.ts';
 import { periodBack, type ListPeriod, type PeriodRows } from './list.ts';
 
-const listColumns = listRecordSql();
+const listSql = listRecordSql();
 const readRows = (extraColumn = '') =>
-  `SELECT ${extraColumn}${listColumns.columns} FROM ${accountTransactions} t ${listColumns.joins}`;
+  `SELECT ${extraColumn}${listSql.columns} FROM ${accountTransactions} t ${listSql.joins}`;
 const listRead = readRows();
 const listOrder = 'ORDER BY t.date DESC, t.id DESC';
 /** SQL that is true when Home shows the Transactions of the Account with the id `accountId`. */

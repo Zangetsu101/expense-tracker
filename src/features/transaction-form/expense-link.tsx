@@ -17,11 +17,12 @@ import {
 import { DayHeader, TransactionRow, listGutter } from '@/components/transaction-row';
 import { shortDay } from '@/lib/periods';
 import { expenseReimbursements, expensesForReimbursement } from '@/features/home/read-home';
-import { RefreshNotice, TransactionListSkeleton } from '@/components/transaction-list';
+import { RefreshNotice } from '@/components/refresh-notice';
+import { TransactionListSkeleton } from '@/components/transaction-list';
 import { theme } from '@/theme';
 
 const c = theme.colors;
-const scope = { face: 'pace', accountId: null } as const;
+const scope = { face: 'plain', accountId: null } as const;
 export type LinkableExpense = {
   row: ListRow;
   shares: Awaited<ReturnType<typeof expenseReimbursements>>['shares'];

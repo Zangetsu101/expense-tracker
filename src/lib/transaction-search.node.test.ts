@@ -235,7 +235,7 @@ test('every search gives the columns of a list row', () => {
     );
   } finally {
     db.exec(`DELETE FROM transactions WHERE id = 61; DELETE FROM transactions WHERE id = 60;
-      DELETE FROM split_shares;
-      DELETE FROM people; UPDATE categories SET iconKey = NULL`);
+      DELETE FROM split_shares WHERE expenseId = 60; DELETE FROM people WHERE id = 2;
+      UPDATE categories SET iconKey = NULL WHERE id = 2`);
   }
 });
