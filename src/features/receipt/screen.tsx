@@ -294,8 +294,16 @@ function ReceiptSession({ id, writeOff }: { id: number; writeOff: boolean }) {
                 accessibilityRole="button"
                 disabled={!canEdit}
                 accessibilityState={{ disabled: !canEdit }}
+                hitSlop={8}
                 onPress={() => setSnapshot(shown)}
-                style={{ opacity: canEdit ? 1 : 0.45 }}
+                style={{
+                  minWidth: 48,
+                  minHeight: 48,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 12,
+                  opacity: canEdit ? 1 : 0.45,
+                }}
               >
                 <Text style={{ color: theme.colors.accent, fontSize: 16, fontWeight: '600' }}>
                   Edit
