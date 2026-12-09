@@ -62,11 +62,14 @@ function HeaderAction({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
+      hitSlop={8}
       onPress={onPress}
       style={{
-        minHeight: 44,
+        minWidth: 48,
+        minHeight: 48,
+        alignItems: 'center',
         justifyContent: 'center',
-        paddingHorizontal: 8,
+        paddingHorizontal: 12,
         opacity: disabled ? 0.45 : 1,
       }}
     >
@@ -246,8 +249,9 @@ export function EditForm({
     if (saving || (!committed && (!valid || !amount))) return;
     setError('');
     startSaving(async () => {
+      let didCommit = committed;
       try {
-        if (!committed && amount) {
+        if (!didCommit && amount) {
           const saved = await commitEditDraft(receipt, {
             amount,
             received,
@@ -266,10 +270,11 @@ export function EditForm({
             lineItems,
           });
           if (!saved) return;
-          setCommitted(true);
+          didCommit = true;
         }
         await onSaved();
       } catch (cause) {
+        if (didCommit) setCommitted(true);
         setError(String(cause));
       }
     });
