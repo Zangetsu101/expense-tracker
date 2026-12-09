@@ -35,8 +35,7 @@ export type ListRow = LendingLabel & {
     expenseId: number;
     expenseDate: number;
     personName: string | null;
-    /** The Category path of the Expense. */
-    categoryName: string | null;
+    categoryPath: string | null;
   };
 };
 
@@ -45,18 +44,18 @@ export type ListRecord = Omit<ListRow, 'reimbursement'> & {
   reimbursementExpenseId: number | null;
   reimbursementExpenseDate: number | null;
   reimbursementPerson: string | null;
-  reimbursementCategory: string | null;
+  reimbursementCategoryPath: string | null;
 };
 
 export function listRow({
   reimbursementExpenseId: expenseId,
   reimbursementExpenseDate: expenseDate,
   reimbursementPerson: personName,
-  reimbursementCategory: categoryName,
+  reimbursementCategoryPath: categoryPath,
   ...row
 }: ListRecord): ListRow {
   return expenseId !== null && expenseDate !== null
-    ? { ...row, reimbursement: { expenseId, expenseDate, personName, categoryName } }
+    ? { ...row, reimbursement: { expenseId, expenseDate, personName, categoryPath } }
     : row;
 }
 
@@ -135,7 +134,7 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
     return {
       title: reimbursementTitle(reimbursement.personName),
       detail: joinDetail([
-        `for ${reimbursement.categoryName ?? 'Expense'}`,
+        `for ${reimbursement.categoryPath ?? 'Expense'}`,
         shortDay(reimbursement.expenseDate),
         account,
       ]),
@@ -230,7 +229,7 @@ const searchFields = (row: ListRow) => [
   row.transferAccountName,
   row.personName,
   row.reimbursement?.personName,
-  row.reimbursement?.categoryName,
+  row.reimbursement?.categoryPath,
 ];
 
 export function matchesSearch(row: ListRow, query: string): boolean {

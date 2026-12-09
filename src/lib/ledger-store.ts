@@ -83,7 +83,7 @@ export function listRecordSql(category = 't.categoryId') {
   t.lendingKind, person.name AS personName,
   r.expenseId AS reimbursementExpenseId, payer.name AS reimbursementPerson,
   expense.date AS reimbursementExpenseDate,
-  ${categoryPathSql('expense.categoryId')} AS reimbursementCategory,
+  ${categoryPathSql('expense.categoryId')} AS reimbursementCategoryPath,
   (SELECT SUM(s.leftMinor) FROM split_share_progress s WHERE s.expenseId = t.id) AS owedMinor`,
     joins: `JOIN accounts a ON a.id = t.accountId
   LEFT JOIN accounts destination ON destination.id = t.transferAccountId

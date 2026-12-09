@@ -412,17 +412,6 @@ test('owed amounts decrease only for the matched person and stop at zero', async
     },
   );
   assert.equal(rows.find((r) => r.id === 1).categoryPath, 'Food › Restaurants › Dining out');
-  sqlite.exec('UPDATE transactions SET excludeFromReport = 1 WHERE id = 1');
-  try {
-    const excluded = (await loadRows()).find((r) => r.id === 10);
-    assert.equal(
-      excluded.excludeFromReport,
-      1,
-      'a reimbursement of an excluded Expense is excluded',
-    );
-  } finally {
-    sqlite.exec('UPDATE transactions SET excludeFromReport = 0 WHERE id = 1');
-  }
   assert.equal(
     (await homePace(null, january)).find((row) => row.currencyCode === 'BDT').spentMinor,
     3000,

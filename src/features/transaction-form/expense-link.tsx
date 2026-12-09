@@ -168,20 +168,19 @@ function ExpensePickerResults({
             section.date !== null && <DayHeader date={section.date} now={new Date()} />
           )
         }
-        renderItem={({ item, section }) => (
-          <TransactionRow.Layout
-            query={query}
-            view={{
-              ...rowView(item, scope),
-              title: categoryPath(item),
-              detail: [item.note, item.accountName, section.key === 'owed' && shortDay(item.date)]
-                .filter(Boolean)
-                .join(' · '),
-            }}
-            disabled={selecting}
-            onPress={() => onSelect(item)}
-          />
-        )}
+        renderItem={({ item, section }) => {
+          const view = rowView(item, scope);
+          // The rows that are still owed have no day header, so their detail names the day.
+          const day = section.key === 'owed' && shortDay(item.date);
+          return (
+            <TransactionRow.Layout
+              query={query}
+              view={{ ...view, detail: [view.detail, day].filter(Boolean).join(' · ') }}
+              disabled={selecting}
+              onPress={() => onSelect(item)}
+            />
+          );
+        }}
         ListFooterComponent={
           !other.length ? (
             <Text style={{ color: c.muted, padding: listGutter }}>

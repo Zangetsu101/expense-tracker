@@ -66,7 +66,7 @@ const row = (id: number, note: string, patch: Partial<ListRecord> = {}): ListRec
   reimbursementExpenseId: null,
   reimbursementExpenseDate: null,
   reimbursementPerson: null,
-  reimbursementCategory: null,
+  reimbursementCategoryPath: null,
   currencyCode: 'USD',
   ...patch,
 });
@@ -409,48 +409,60 @@ describe('the filter modal', () => {
 });
 
 describe('the shared row', () => {
-  test('shows the note first, day headers, and the cues of Home', async () => {
+  /** Renders the results with a fixed today, so that day headers name the year. */
+  async function renderResults(results: ListRecord[]) {
     jest.useFakeTimers({ now: new Date(2026, 11, 9), doNotFake: ['setImmediate', 'nextTick'] });
-    jest.mocked(searchTransactions).mockResolvedValue([
-      row(1, 'Monitor', { excludeFromReport: 1, owedMinor: 500 }),
+    jest.mocked(searchTransactions).mockResolvedValue(results);
+    await renderScreen();
+  }
+  afterEach(() => jest.useRealTimers());
+
+  test('an excluded Expense leads with its note and shows what is owed and Excluded', async () => {
+    await renderResults([row(1, 'Monitor', { excludeFromReport: 1, owedMinor: 500 })]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Monitor, Food · Cash, −$12.50, $5.00 owed, Excluded',
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  test('a reimbursement names the payer and the Expense it pays back', async () => {
+    await renderResults([
       row(2, '', {
         type: 'INCOME',
         amountMinor: 300,
         reimbursementExpenseId: 1,
         reimbursementExpenseDate: 20398,
         reimbursementPerson: 'Rafi',
-        reimbursementCategory: 'Food › Coffee',
-        date: 20399,
+        reimbursementCategoryPath: 'Food › Coffee',
       }),
+    ]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Reimbursement from Rafi, for Food › Coffee · 6 Nov · Cash, +$3.00',
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  test('a Transfer on All accounts shows its route', async () => {
+    await renderResults([
       row(3, '', {
         type: 'TRANSFER',
         transferAccountId: 2,
         transferAccountName: 'Bank',
         categoryName: null,
         categoryPath: null,
-        date: 20399,
       }),
     ]);
-    try {
-      await renderScreen();
-      expect(
-        await screen.findByRole('button', {
-          name: 'Monitor, Food · Cash, −$12.50, $5.00 owed, Excluded',
-        }),
-      ).toBeOnTheScreen();
-      expect(
-        screen.getByRole('button', {
-          name: 'Reimbursement from Rafi, for Food › Coffee · 6 Nov · Cash, +$3.00',
-        }),
-      ).toBeOnTheScreen();
-      expect(
-        screen.getByRole('button', { name: 'Cash → Bank, Transfer, $12.50' }),
-      ).toBeOnTheScreen();
-      expect(screen.getByRole('header', { name: '8 Nov 2025 · Sat' })).toBeOnTheScreen();
-      expect(screen.getByRole('header', { name: '7 Nov 2025 · Fri' })).toBeOnTheScreen();
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(
+      await screen.findByRole('button', { name: 'Cash → Bank, Transfer, $12.50' }),
+    ).toBeOnTheScreen();
+  });
+
+  test('day headers name the weekday, and the year of another year', async () => {
+    await renderResults([row(1, 'Lunch'), row(2, 'Tea', { date: 20399 })]);
+    expect(await screen.findByRole('header', { name: '8 Nov 2025 · Sat' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: '7 Nov 2025 · Fri' })).toBeOnTheScreen();
   });
 
   test('on one Account leaves out its name and gives a Transfer its direction', async () => {

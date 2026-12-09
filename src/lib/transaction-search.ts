@@ -82,7 +82,11 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
       `${categoryPathSql(category)} LIKE ? ESCAPE '\\' COLLATE NOCASE`,
       "a.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
       "destination.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
+      "person.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
+      "payer.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
+      `${categoryPathSql('expense.categoryId')} LIKE ? ESCAPE '\\' COLLATE NOCASE`,
     ];
+    const textParams = text.map(() => pattern);
     const compact = query.toLowerCase().replace(/[\s,]/g, '');
     const currency = queryCurrency(compact);
     const amountText = compact.replace(/^(?:৳|bdt|\$|usd)/, '');
@@ -97,10 +101,10 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
       text.push(
         `(${expression} LIKE ?${currency ? ' AND a.currencyCode = ?' : ''}${sign ? ' AND t.type = ?' : ''})`,
       );
-      params.push(pattern, pattern, pattern, pattern, `%${normalized}%`);
+      params.push(...textParams, `%${normalized}%`);
       if (currency) params.push(currency);
       if (sign) params.push(sign === '+' ? 'INCOME' : 'EXPENSE');
-    } else params.push(pattern, pattern, pattern, pattern);
+    } else params.push(...textParams);
     clauses.push(`(${text.join(' OR ')})`);
   }
   if (!spending && filters.type !== 'ALL') {

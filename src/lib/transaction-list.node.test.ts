@@ -12,7 +12,7 @@ const card = 2;
 const pace = { face: 'pace', accountId: null };
 const onePace = { face: 'pace', accountId: cash };
 const trend = (accountId) => ({ face: 'trend', accountId });
-const search = { face: 'plain', accountId: null };
+const plain = { face: 'plain', accountId: null };
 const row = (patch = {}) => ({
   id: 1,
   type: 'EXPENSE',
@@ -51,7 +51,7 @@ const reimbursement = (patch = {}) =>
       expenseId: 9,
       expenseDate: today - 2,
       personName: 'Rafi',
-      categoryName: 'Food › Coffee',
+      categoryPath: 'Food › Coffee',
     },
     ...patch,
   });
@@ -102,8 +102,8 @@ test('an excluded row is marked, and its amount is grey only on a Pace card', ()
   assert.equal(rowView(excluded, pace).tone, 'muted');
   assert.equal(rowView(excluded, pace).amount, '−৳450.00', 'the sign stays');
   assert.equal(rowView(excluded, trend(cash)).tone, 'normal');
-  assert.equal(rowView(excluded, search).tone, 'normal');
-  assert.equal(rowView(row({ type: 'INCOME', excludeFromReport: 1 }), search).tone, 'income');
+  assert.equal(rowView(excluded, plain).tone, 'normal');
+  assert.equal(rowView(row({ type: 'INCOME', excludeFromReport: 1 }), plain).tone, 'income');
 });
 
 test('a lending row names the person, is grey on Pace, and is not marked excluded', () => {
@@ -123,10 +123,10 @@ test('a lending row names the person, is grey on Pace, and is not marked exclude
   assert.equal(view.excluded, false);
   assert.deepEqual(view.icon, { kind: 'category', text: 'L' });
   assert.equal(rowView(lent, onePace).detail, 'Concert ticket');
-  assert.equal(rowView(lent, search).tone, 'normal');
+  assert.equal(rowView(lent, plain).tone, 'normal');
   const repaid = rowView(
     row({ type: 'INCOME', lendingKind: 'RECEIVE_REPAYMENT', personName: 'Rafi' }),
-    search,
+    plain,
   );
   assert.equal(repaid.title, 'Repayment from Rafi');
 });
@@ -151,7 +151,7 @@ test('a reimbursement of an excluded Expense is marked excluded and grey on Pace
   const view = rowView(reimbursement({ excludeFromReport: 1 }), pace);
   assert.equal(view.excluded, true);
   assert.equal(view.tone, 'muted');
-  assert.equal(rowView(reimbursement({ excludeFromReport: 1 }), search).tone, 'income');
+  assert.equal(rowView(reimbursement({ excludeFromReport: 1 }), plain).tone, 'income');
 });
 
 test('a Transfer on All accounts shows its route and a grey amount with no sign', () => {
@@ -163,7 +163,7 @@ test('a Transfer on All accounts shows its route and a grey amount with no sign'
     icon: { kind: 'transfer' },
     excluded: false,
   });
-  assert.equal(rowView(transfer({ note: 'Bill' }), search).detail, 'Bill');
+  assert.equal(rowView(transfer({ note: 'Bill' }), plain).detail, 'Bill');
 });
 
 test('a Transfer on one Account says where the money went or came from', () => {
@@ -183,8 +183,8 @@ test('a two-Currency Transfer shows the other amount below', () => {
     receivedAmountMinor: 10000,
     destinationCurrencyCode: 'USD',
   });
-  assert.equal(rowView(movement, search).amount, '৳12,200.00');
-  assert.equal(rowView(movement, search).otherAmount, '$100.00');
+  assert.equal(rowView(movement, plain).amount, '৳12,200.00');
+  assert.equal(rowView(movement, plain).otherAmount, '$100.00');
 });
 
 test('listRow gathers the reimbursement columns, and leaves them out for other rows', () => {
@@ -192,7 +192,7 @@ test('listRow gathers the reimbursement columns, and leaves them out for other r
     reimbursementExpenseId: null,
     reimbursementExpenseDate: null,
     reimbursementPerson: null,
-    reimbursementCategory: null,
+    reimbursementCategoryPath: null,
   };
   assert.deepEqual(listRow({ ...row(), ...columns }), row());
   assert.deepEqual(
@@ -201,7 +201,7 @@ test('listRow gathers the reimbursement columns, and leaves them out for other r
       reimbursementExpenseId: 9,
       reimbursementExpenseDate: today - 2,
       reimbursementPerson: null,
-      reimbursementCategory: 'Food',
+      reimbursementCategoryPath: 'Food',
     }),
     row({
       type: 'INCOME',
@@ -209,7 +209,7 @@ test('listRow gathers the reimbursement columns, and leaves them out for other r
         expenseId: 9,
         expenseDate: today - 2,
         personName: null,
-        categoryName: 'Food',
+        categoryPath: 'Food',
       },
     }),
   );
