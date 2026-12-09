@@ -1,8 +1,6 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
-import { Link } from 'expo-router';
+import { useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
 import {
-  ActivityIndicator,
-  FlatList,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -13,27 +11,29 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Skeleton } from '@/components/loading';
+import {
+  EmptyState,
+  ListEnd,
+  ListError,
+  RefreshNotice,
+  SearchField,
+  TransactionList,
+  TransactionListSkeleton,
+} from '@/components/transaction-list';
+import { listGutter } from '@/components/transaction-row';
 import type { ManagedCategory } from '@/lib/categories';
-import { reimbursementTitle } from '@/lib/reimbursements';
 import type { Account } from '@/lib/database';
+import { listRow, searchSections } from '@/lib/transaction-list';
 import {
   parseAmountMinor,
   validDate,
   type SearchFilters,
   type SearchRow,
 } from '@/lib/transaction-search';
-import {
-  countLabel,
-  formatEpochDay,
-  formatTransactionAmount,
-  transactionTitle,
-  transferAmounts,
-} from '@/lib/transaction-format';
+import { countLabel } from '@/lib/transaction-format';
+import { theme } from '@/theme';
 
-const ink = '#edf1f4';
-const muted = '#a2acb5';
-const accent = '#88d7bc';
-const danger = '#ffb5a8';
+const colors = theme.colors;
 export const initialFilters: SearchFilters = {
   query: '',
   type: 'ALL',
@@ -62,10 +62,10 @@ const modes: { value: SearchFilters['amountMode']; label: string }[] = [
 ];
 const types: SearchFilters['type'][] = ['ALL', 'EXPENSE', 'INCOME', 'TRANSFER'];
 const inputStyle = {
-  backgroundColor: '#303c44',
-  color: ink,
+  backgroundColor: colors.raised,
+  color: colors.text,
   padding: 12,
-  borderRadius: 12,
+  borderRadius: theme.radius.control,
 } as const;
 
 function Choice({
@@ -86,11 +86,11 @@ function Choice({
       style={{
         paddingHorizontal: 13,
         paddingVertical: 10,
-        borderRadius: 12,
-        backgroundColor: selected ? '#52766c' : '#29343a',
+        borderRadius: theme.radius.control,
+        backgroundColor: selected ? colors.selected : colors.raised,
       }}
     >
-      <Text style={{ color: ink }}>{label}</Text>
+      <Text style={{ color: selected ? colors.onSelected : colors.text }}>{label}</Text>
     </Pressable>
   );
 }
@@ -106,7 +106,7 @@ function RetryRow({
 }) {
   return (
     <View style={{ gap: 8 }}>
-      <Text accessibilityRole="alert" selectable style={{ color: danger }}>
+      <Text accessibilityRole="alert" selectable style={{ color: colors.warning }}>
         {message}
       </Text>
       <View style={{ flexDirection: 'row' }}>
@@ -117,36 +117,33 @@ function RetryRow({
 }
 
 export function SearchLayout({ children }: { children: ReactNode }) {
-  return <View style={{ flex: 1, backgroundColor: '#10181d' }}>{children}</View>;
+  return <View style={{ flex: 1, backgroundColor: colors.background }}>{children}</View>;
 }
 
 /** The fixed header above the results. It stays mounted while the results load or fail. */
 export function SearchHeader({
   query,
+  filterCount,
   onQuery,
   onEditFilters,
   chips,
 }: {
   query: string;
+  filterCount: number;
   onQuery: (query: string) => void;
   onEditFilters: () => void;
   chips: ReactNode;
 }) {
   return (
-    <View style={{ gap: 14, padding: 16, paddingBottom: 4 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Text style={{ color: ink, fontSize: 21, fontWeight: '700', flex: 1 }}>
-          Find a transaction
-        </Text>
-        <Choice label="Edit filters" selected={false} onPress={onEditFilters} />
-      </View>
-      <TextInput
-        accessibilityLabel="Search transactions"
-        placeholder="Search note, category or account"
-        placeholderTextColor={muted}
+    <View style={{ gap: 10, paddingHorizontal: listGutter, paddingTop: 12, paddingBottom: 4 }}>
+      <SearchField
         value={query}
-        onChangeText={onQuery}
-        style={inputStyle}
+        label="Search transactions"
+        placeholder="Search note, category or account"
+        filterLabel="Edit filters"
+        filterCount={filterCount}
+        onChange={onQuery}
+        onOpenFilters={onEditFilters}
       />
       {chips}
     </View>
@@ -166,18 +163,15 @@ function pathOf(categories: ManagedCategory[], category: ManagedCategory) {
   return names.join(' › ');
 }
 
-/** A category or account chip shows "Selected" until its list is ready. */
-export function ActiveFilterChips({
-  filters,
-  accounts,
-  categories,
-  onClear,
-}: {
-  filters: SearchFilters;
-  accounts?: Account[];
-  categories?: ManagedCategory[];
-  onClear: (clear: Partial<SearchFilters>) => void;
-}) {
+/**
+ * The filters in use, apart from the search text. A category or account shows "Selected"
+ * until its list is ready.
+ */
+export function activeFilters(
+  filters: SearchFilters,
+  accounts?: Account[],
+  categories?: ManagedCategory[],
+): { label: string; clear: Partial<SearchFilters> }[] {
   const active: { label: string; clear: Partial<SearchFilters> }[] = [];
   if (filters.datePreset !== 'ANY')
     active.push({
@@ -203,6 +197,17 @@ export function ActiveFilterChips({
       label: `Amount: ${modes.find((m) => m.value === filters.amountMode)?.label} ${filters.amount}${filters.amountMode === 'BETWEEN' ? `–${filters.maximum}` : ''}`,
       clear: { amountMode: 'ANY', amount: '', maximum: '' },
     });
+  return active;
+}
+
+/** Each chip removes its filter. */
+export function ActiveFilterChips({
+  active,
+  onClear,
+}: {
+  active: ReturnType<typeof activeFilters>;
+  onClear: (clear: Partial<SearchFilters>) => void;
+}) {
   if (active.length === 0) return null;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
@@ -213,101 +218,25 @@ export function ActiveFilterChips({
   );
 }
 
-function CountLine({ rows, hasMore }: { rows: SearchRow[]; hasMore: boolean }) {
-  return (
-    <Text style={{ color: muted }}>
-      {countLabel(rows.length, 'result', 'results', hasMore)}
-      {rows.length > 0
-        ? ` · ${[...new Set(rows.map((r) => r.currencyCode))].map((currency) => `${rows.filter((r) => r.currencyCode === currency).length} ${currency}`).join(' · ')}${hasMore ? ' loaded' : ''}`
-        : ''}
-    </Text>
+function countText(rows: SearchRow[], hasMore: boolean) {
+  const count = countLabel(rows.length, 'result', 'results', hasMore);
+  if (rows.length === 0) return count;
+  const currencies = [...new Set(rows.map((r) => r.currencyCode))].map(
+    (currency) => `${rows.filter((r) => r.currencyCode === currency).length} ${currency}`,
   );
+  return `${count} · ${currencies.join(' · ')}${hasMore ? ' loaded' : ''}`;
 }
 
-function ResultRow({
-  item,
-  showDate,
-  accountId,
-}: {
-  item: SearchRow;
-  showDate: boolean;
-  accountId: number | null;
-}) {
-  const transfer =
-    item.type === 'TRANSFER' ? transferAmounts(item, accountId, formatTransactionAmount) : null;
-  const main =
-    transfer?.amount ?? formatTransactionAmount(item.type, item.amountMinor, item.currencyCode);
-  const other = transfer?.otherAmount;
-  const linked = item.reimbursementExpenseId != null;
-  let title = transactionTitle(item);
-  if (linked) title = reimbursementTitle(item.reimbursementPerson);
-  else if (!item.lendingKind && item.note?.trim()) title = item.note.trim();
-  const detail =
-    item.type === 'TRANSFER'
-      ? `${item.accountName} → ${item.transferAccountName ?? 'Account'} · ${item.currencyCode}`
-      : [linked ? item.categoryPath : transactionTitle(item), item.accountName]
-          .filter(Boolean)
-          .join(' · ');
-  return (
-    <View style={{ gap: 8, paddingBottom: 9 }}>
-      {showDate && (
-        <Text style={{ color: '#f4d79a', fontWeight: '700', paddingTop: 12 }}>
-          {formatEpochDay(item.date)}
-        </Text>
-      )}
-      <Link href={{ pathname: '/transaction/[id]', params: { id: String(item.id) } }} asChild>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`View receipt for ${linked ? 'reimbursement' : item.type.toLowerCase()} transaction, ${title}`}
-        >
-          <RowCard transfer={item.type === 'TRANSFER'}>
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
-              }}
-            >
-              <Text
-                numberOfLines={2}
-                style={{ color: ink, fontSize: 15, fontWeight: '600', flex: 1 }}
-              >
-                {item.type === 'TRANSFER' ? '⇄  ' : ''}
-                {title}
-              </Text>
-              <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                <Text
-                  selectable
-                  style={{
-                    color: item.type === 'INCOME' ? accent : ink,
-                    fontWeight: '700',
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {main}
-                </Text>
-                {other && <Text style={{ color: muted, fontSize: 12.5 }}>{other}</Text>}
-              </View>
-            </View>
-            <Text style={{ color: muted, fontSize: 12 }}>{detail}</Text>
-          </RowCard>
-        </Pressable>
-      </Link>
-    </View>
-  );
-}
-
-function RowCard({ transfer = false, children }: { transfer?: boolean; children: ReactNode }) {
+function CountBar({ children }: { children: ReactNode }) {
   return (
     <View
       style={{
-        padding: 16,
-        backgroundColor: transfer ? '#222c38' : '#1c242a',
-        borderRadius: 4,
-        gap: 6,
-        borderLeftWidth: transfer ? 3 : 0,
-        borderLeftColor: '#8da8dc',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        minHeight: 44,
+        paddingHorizontal: listGutter,
       }}
     >
       {children}
@@ -315,122 +244,125 @@ function RowCard({ transfer = false, children }: { transfer?: boolean; children:
   );
 }
 
-const listContent = { padding: 16, paddingTop: 14, paddingBottom: 24 };
+const openReceipt = (id: number) =>
+  router.push({ pathname: '/transaction/[id]', params: { id: String(id) } });
 
+/**
+ * The results under day headers with no totals, because a page or a filter holds only part
+ * of a day. The next page loads when the list nears its end.
+ */
 export function ResultsList({
   rows,
-  accountId = null,
+  filters,
+  filtered,
   hasMore,
-  muted: stale,
-  alert,
-  footer,
-  onEndReached,
+  stale,
+  refreshFailed,
+  loadingMore,
+  moreFailed,
+  onRefresh,
+  onMore,
+  onClearFilters,
 }: {
   rows: SearchRow[];
-  accountId?: number | null;
+  filters: SearchFilters;
+  /** Filters apart from the search text are in use. */
+  filtered: boolean;
   hasMore: boolean;
-  muted: boolean;
-  alert: ReactNode;
-  footer: ReactElement;
-  onEndReached: () => void;
-}) {
-  return (
-    <View
-      pointerEvents={stale ? 'none' : 'auto'}
-      accessibilityElementsHidden={stale}
-      importantForAccessibility={stale ? 'no-hide-descendants' : 'auto'}
-      style={{ flex: 1, opacity: stale ? 0.4 : 1 }}
-    >
-      <FlatList
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        style={{ flex: 1 }}
-        contentContainerStyle={listContent}
-        data={rows}
-        keyExtractor={(item) => String(item.id)}
-        ListHeaderComponent={
-          <View style={{ gap: 14, paddingBottom: 18 }}>
-            <CountLine rows={rows} hasMore={hasMore} />
-            {alert}
-          </View>
-        }
-        ListEmptyComponent={
-          <Text style={{ color: ink, padding: 20 }}>
-            No transactions match. Try clearing a filter.
-          </Text>
-        }
-        renderItem={({ item, index }) => (
-          <ResultRow
-            item={item}
-            accountId={accountId}
-            showDate={index === 0 || rows[index - 1].date !== item.date}
-          />
-        )}
-        onEndReached={onEndReached}
-        onEndReachedThreshold={0.5}
-        ListFooterComponent={footer}
-      />
-    </View>
-  );
-}
-
-export function ResultsFooter({
-  fetchingNext,
-  failed,
-  hasMore,
-  onMore,
-}: {
-  fetchingNext: boolean;
-  failed: boolean;
-  hasMore: boolean;
+  stale: boolean;
+  refreshFailed: boolean;
+  loadingMore: boolean;
+  moreFailed: boolean;
+  onRefresh: () => void;
   onMore: () => void;
+  onClearFilters: () => void;
 }) {
-  if (fetchingNext) return <ActivityIndicator color={accent} />;
-  if (failed) return <RetryRow message="Could not load more results." retry={onMore} />;
-  if (hasMore) return <Choice label="Load more" selected={false} onPress={onMore} />;
-  return null;
-}
-
-export function RefreshAlert({ retry }: { retry: () => void }) {
-  return <RetryRow message="Could not refresh results." retry={retry} />;
+  let footer: ReactNode = null;
+  if (rows.length === 0)
+    footer = (
+      <EmptyState
+        title="No transactions match"
+        body={filtered ? 'Try clearing a filter.' : 'Try another search.'}
+        action={
+          filtered ? { label: 'Clear filters', primary: false, onPress: onClearFilters } : null
+        }
+      />
+    );
+  else if (hasMore || loadingMore || moreFailed)
+    footer = (
+      <ListEnd
+        text={`Showing ${rows.length} loaded results`}
+        action={hasMore ? 'Load more' : null}
+        loading={loadingMore}
+        failed={moreFailed ? 'Couldn’t load more results' : null}
+        onAction={onMore}
+      />
+    );
+  return (
+    <TransactionList
+      sections={searchSections(rows.map(listRow))}
+      scope={{ face: 'search', accountId: filters.accountId }}
+      now={new Date()}
+      query={filters.query}
+      stale={stale}
+      onOpen={openReceipt}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{ paddingBottom: 32 }}
+      onEndReached={() => {
+        if (hasMore && !moreFailed && !refreshFailed) onMore();
+      }}
+      onEndReachedThreshold={0.5}
+      header={
+        <>
+          <RefreshNotice
+            failed={refreshFailed}
+            onRetry={onRefresh}
+            message="Couldn’t refresh results"
+          />
+          <CountBar>
+            <Text style={{ color: colors.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+              {countText(rows, hasMore)}
+            </Text>
+            {filtered && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear all filters"
+                onPress={onClearFilters}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 13 }}>
+                  Clear all
+                </Text>
+              </Pressable>
+            )}
+          </CountBar>
+        </>
+      }
+      footer={footer}
+    />
+  );
 }
 
 export function ResultsSkeleton() {
   return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel="Loading results"
-      style={[listContent, { gap: 9 }]}
-    >
-      <View style={{ paddingBottom: 18 }}>
-        <Skeleton width="40%" />
-      </View>
-      <Skeleton width={110} height={16} />
-      {[0, 1, 2, 3, 4].map((key) => (
-        <RowCard key={key}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
-            <Skeleton width="55%" height={18} />
-            <Skeleton width={72} height={18} />
-          </View>
-          <Skeleton width="40%" height={12} />
-        </RowCard>
-      ))}
+    <View>
+      <CountBar>
+        <Skeleton width={140} height={12} />
+      </CountBar>
+      <TransactionListSkeleton label="Loading results" />
     </View>
   );
 }
 
 export function ResultsError({ retry }: { retry: () => void }) {
-  return (
-    <View style={listContent}>
-      <RetryRow message="Could not load results." retry={retry} />
-    </View>
-  );
+  return <ListError message="Couldn’t load results" retry={retry} />;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={{ gap: 8, marginBottom: 16 }}>
-      <Text style={{ color: muted, fontWeight: '700' }}>{title}</Text>
+      <Text style={{ color: colors.muted, fontWeight: '700' }}>{title}</Text>
       {children}
     </View>
   );
@@ -490,7 +422,7 @@ export function CategoryChoices({
       <TextInput
         accessibilityLabel="Search categories"
         placeholder="Search categories"
-        placeholderTextColor={muted}
+        placeholderTextColor={colors.muted}
         value={query}
         onChangeText={onQuery}
         style={inputStyle}
@@ -522,10 +454,10 @@ export function CategoryChoices({
           ))}
         </View>
         {choices.length === 0 && (
-          <Text style={{ color: muted, padding: 12 }}>No matching categories</Text>
+          <Text style={{ color: colors.muted, padding: 12 }}>No matching categories</Text>
         )}
         {overflow && (
-          <Text style={{ color: muted, fontSize: 12, paddingTop: 4 }}>
+          <Text style={{ color: colors.muted, fontSize: 12, paddingTop: 4 }}>
             Refine search to see more
           </Text>
         )}
@@ -578,7 +510,7 @@ export function OptionsSkeleton() {
           editable={false}
           accessible={false}
           placeholder="Search categories"
-          placeholderTextColor={muted}
+          placeholderTextColor={colors.muted}
           style={[inputStyle, { opacity: 0.55 }]}
         />
         <ChipSkeletons count={6} />
@@ -651,7 +583,7 @@ export function FilterModal({
         />
         <View
           style={{
-            backgroundColor: '#202a32',
+            backgroundColor: colors.surface,
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             maxHeight: '85%',
@@ -662,7 +594,7 @@ export function FilterModal({
             keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 20, paddingBottom: Math.max(insets.bottom, 16) }}
           >
-            <Text style={{ color: ink, fontSize: 20, fontWeight: '700', marginBottom: 16 }}>
+            <Text style={{ color: colors.text, fontSize: 20, fontWeight: '700', marginBottom: 16 }}>
               Filter transactions
             </Text>
             <Section title="Date">
@@ -678,12 +610,12 @@ export function FilterModal({
               </View>
               {draft.datePreset === 'CUSTOM' && (
                 <>
-                  <Text style={{ color: muted }}>YYYY-MM-DD</Text>
+                  <Text style={{ color: colors.muted }}>YYYY-MM-DD</Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TextInput
                       accessibilityLabel="Start date"
                       placeholder="Start YYYY-MM-DD"
-                      placeholderTextColor={muted}
+                      placeholderTextColor={colors.muted}
                       value={draft.startDate}
                       onChangeText={(startDate) => changeDraft({ startDate })}
                       style={[inputStyle, { flex: 1, minWidth: 0 }]}
@@ -691,14 +623,14 @@ export function FilterModal({
                     <TextInput
                       accessibilityLabel="End date"
                       placeholder="End YYYY-MM-DD"
-                      placeholderTextColor={muted}
+                      placeholderTextColor={colors.muted}
                       value={draft.endDate}
                       onChangeText={(endDate) => changeDraft({ endDate })}
                       style={[inputStyle, { flex: 1, minWidth: 0 }]}
                     />
                   </View>
                   {!dateValid && (
-                    <Text style={{ color: danger }}>
+                    <Text style={{ color: colors.warning }}>
                       Enter valid dates with start on or before end.
                     </Text>
                   )}
@@ -729,7 +661,7 @@ export function FilterModal({
                   />
                 ))}
               </View>
-              <Text style={{ color: muted, fontSize: 12 }}>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
                 Compared in each account&apos;s currency
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -738,7 +670,7 @@ export function FilterModal({
                   accessibilityState={{ disabled: draft.amountMode === 'ANY' }}
                   editable={draft.amountMode !== 'ANY'}
                   placeholder={draft.amountMode === 'BETWEEN' ? 'Minimum' : 'Amount'}
-                  placeholderTextColor={muted}
+                  placeholderTextColor={colors.muted}
                   keyboardType="decimal-pad"
                   value={draft.amount}
                   onChangeText={(amount) => changeDraft({ amount })}
@@ -751,7 +683,7 @@ export function FilterModal({
                   <TextInput
                     accessibilityLabel="Maximum"
                     placeholder="Maximum"
-                    placeholderTextColor={muted}
+                    placeholderTextColor={colors.muted}
                     keyboardType="decimal-pad"
                     value={draft.maximum}
                     onChangeText={(value) => changeDraft({ maximum: value })}
@@ -762,14 +694,16 @@ export function FilterModal({
                 )}
               </View>
               {!amountValid && (
-                <Text style={{ color: danger }}>
+                <Text style={{ color: colors.warning }}>
                   {draft.amountMode === 'BETWEEN' && firstAmount !== null && maximum !== null
                     ? 'Minimum must not exceed maximum.'
                     : 'Enter an amount (up to 2 decimals).'}
                 </Text>
               )}
             </Section>
-            <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#41505a' }}>
+            <View
+              style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line }}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Show results"
@@ -780,10 +714,12 @@ export function FilterModal({
                   alignItems: 'center',
                   padding: 14,
                   borderRadius: 12,
-                  backgroundColor: valid ? accent : '#495259',
+                  backgroundColor: valid ? colors.accent : colors.raised,
                 }}
               >
-                <Text style={{ color: valid ? '#10241e' : ink, fontWeight: '700' }}>
+                <Text
+                  style={{ color: valid ? colors.background : colors.muted, fontWeight: '700' }}
+                >
                   Show results
                 </Text>
               </Pressable>
@@ -797,10 +733,10 @@ export function FilterModal({
                     padding: 12,
                     borderRadius: 12,
                     borderWidth: 1,
-                    borderColor: '#75828a',
+                    borderColor: colors.line,
                   }}
                 >
-                  <Text style={{ color: ink }}>Cancel</Text>
+                  <Text style={{ color: colors.text }}>Cancel</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -811,10 +747,10 @@ export function FilterModal({
                     padding: 12,
                     borderRadius: 12,
                     borderWidth: 1,
-                    borderColor: '#a66666',
+                    borderColor: colors.warning,
                   }}
                 >
-                  <Text style={{ color: danger }}>Clear all</Text>
+                  <Text style={{ color: colors.warning }}>Clear all</Text>
                 </Pressable>
               </View>
             </View>

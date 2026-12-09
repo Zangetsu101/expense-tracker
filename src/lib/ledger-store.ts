@@ -56,6 +56,43 @@ export const accountTransactions = `(SELECT t.id, t.kind, t.date, t.categoryId, 
     AND person.personId IS NOT NULL
   WHERE t.kind <> 'VALUATION')`;
 
+/** SQL for the full path of the Category with the id `id`, such as "Food › Coffee". A loop stops the walk. */
+export const categoryPathSql = (id: string) => `(WITH RECURSIVE path(id, parentId, label, seen) AS (
+  SELECT node.id, node.parentId, node.name, ',' || node.id || ',' FROM categories node WHERE node.id = ${id}
+  UNION ALL SELECT p.id, p.parentId, p.name || ' › ' || path.label, path.seen || p.id || ','
+  FROM categories p JOIN path ON path.parentId = p.id
+  WHERE instr(path.seen, ',' || p.id || ',') = 0
+) SELECT label FROM path WHERE parentId IS NULL)`;
+
+/**
+ * The columns and joins of a row in a list of Transactions (a `ListRecord`). `t` is a row of
+ * `accountTransactions`. `category` is the id of the Category that the row shows. A
+ * reimbursement of an Expense that reports leave out is also left out.
+ */
+export function listRecordSql(category = 't.categoryId') {
+  return {
+    columns: `t.id, t.type, t.amountMinor, t.receivedAmountMinor,
+  destination.currencyCode AS destinationCurrencyCode, t.date, t.accountId, t.transferAccountId,
+  a.name AS accountName, destination.name AS transferAccountName, a.currencyCode,
+  c.name AS categoryName, parent.name AS parentCategoryName, ${categoryPathSql(category)} AS categoryPath,
+  COALESCE(NULLIF(c.iconKey, ''), NULLIF(parent.iconKey, '')) AS categoryEmoji, t.note,
+  CASE WHEN expense.excludeFromReport = 1 THEN 1 ELSE t.excludeFromReport END AS excludeFromReport,
+  t.lendingKind, person.name AS personName,
+  r.expenseId AS reimbursementExpenseId, payer.name AS reimbursementPerson,
+  expense.date AS reimbursementExpenseDate,
+  ${categoryPathSql('expense.categoryId')} AS reimbursementCategory,
+  (SELECT SUM(s.leftMinor) FROM split_share_progress s WHERE s.expenseId = t.id) AS owedMinor`,
+    joins: `JOIN accounts a ON a.id = t.accountId
+  LEFT JOIN accounts destination ON destination.id = t.transferAccountId
+  LEFT JOIN categories c ON c.id = ${category}
+  LEFT JOIN categories parent ON parent.id = c.parentId
+  LEFT JOIN people person ON person.id = t.personId
+  LEFT JOIN reimbursements r ON r.transactionId = t.id
+  LEFT JOIN people payer ON payer.id = r.personId
+  LEFT JOIN transactions expense ON expense.id = r.expenseId`,
+  };
+}
+
 /**
  * SQL for the lending entries: one row for each lending Transaction and each Write-off.
  * The id of an entry is the id of its Transaction. `transactionId` is null for a

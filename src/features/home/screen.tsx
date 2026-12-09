@@ -34,7 +34,8 @@ import { homePeriod, periodKey, type PeriodSetting } from './period.ts';
 import { cachePeriodSetting, homeDeckQuery, homeListQuery } from './queries.ts';
 import { savePeriodSetting } from './read-home.ts';
 import { HomeActivity } from './home-activity.tsx';
-import { ActivitySkeleton, HomeLayout, RefreshNotice } from './view.tsx';
+import { HomeLayout } from './view.tsx';
+import { RefreshNotice, TransactionListSkeleton } from '@/components/transaction-list';
 import { theme } from '@/theme';
 
 const pageGutter = 20;
@@ -136,7 +137,13 @@ function Home({ reset }: { reset: () => void }) {
   return (
     <HomeLayout
       title={<AccountTitle name={name} onPress={() => setSheet('accounts')} />}
-      notice={<RefreshNotice failed={!!error} onRetry={() => void refetch()} />}
+      notice={
+        <RefreshNotice
+          failed={!!error}
+          onRetry={() => void refetch()}
+          message="Couldn’t refresh accounts"
+        />
+      }
       quickAddAccountId={quickAddAccountId}
       accountsReady
     >
@@ -222,8 +229,8 @@ function HomeScreenFallback({ children }: { children?: ReactNode }) {
         <DeckSkeleton width={width - pageGutter - cardPeek}>{children}</DeckSkeleton>
         <View style={{ paddingHorizontal: pageGutter, paddingTop: 20 }}>
           <View style={{ height: 48, borderRadius: 24, backgroundColor: theme.colors.surface }} />
-          {!children && <ActivitySkeleton />}
         </View>
+        {!children && <TransactionListSkeleton label="Loading activity" />}
       </View>
     </HomeLayout>
   );

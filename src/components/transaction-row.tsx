@@ -1,0 +1,353 @@
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
+import {
+  dayLabel,
+  markMatches,
+  rowView,
+  type ListRow,
+  type RowIcon,
+  type RowScope,
+  type RowView,
+  type TotalPart,
+} from '@/lib/transaction-list';
+import { theme } from '@/theme';
+
+const colors = theme.colors;
+/** The space between the edge of the screen and the content of a row or a header. */
+export const listGutter = 20;
+const toneColor = { normal: colors.text, income: colors.accent, muted: colors.muted } as const;
+const matchTint = 'rgba(139,224,190,0.28)';
+type Entering = ComponentProps<typeof Animated.View>['entering'];
+/** How a saved row moves: `hidden` until it is in view and its screen has focus, then `play`. */
+export type SlidePhase = 'hidden' | 'play';
+
+/** Text with each match of `query` tinted. */
+function Marked({
+  text,
+  query,
+  lines,
+  style,
+}: {
+  text: string;
+  query: string;
+  lines: number;
+  style: ComponentProps<typeof Text>['style'];
+}) {
+  return (
+    <Text numberOfLines={lines} style={style}>
+      {markMatches(text, query).map((part, index) =>
+        part.match ? (
+          <Text key={index} style={{ color: colors.text, backgroundColor: matchTint }}>
+            {part.text}
+          </Text>
+        ) : (
+          part.text
+        ),
+      )}
+    </Text>
+  );
+}
+
+const iconSize = 40;
+
+/** A dashed outline marks a row that reports leave out. */
+function Icon({ icon, excluded }: { icon: RowIcon; excluded: boolean }) {
+  if (icon.kind === 'transfer')
+    return (
+      <View
+        style={{
+          width: iconSize,
+          height: iconSize,
+          borderRadius: iconSize / 2,
+          borderWidth: 1.5,
+          borderColor: colors.line,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Svg width={18} height={18} viewBox="0 0 18 18" accessible={false}>
+          <Path
+            d="M3 6h12 M12 3l3 3-3 3 M15 12H3 M6 9l-3 3 3 3"
+            fill="none"
+            stroke={colors.muted}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      </View>
+    );
+  return (
+    <View
+      style={{
+        width: iconSize,
+        height: iconSize,
+        borderRadius: 12,
+        backgroundColor: excluded ? 'transparent' : colors.raised,
+        borderWidth: excluded ? 1.5 : 0,
+        borderStyle: 'dashed',
+        borderColor: colors.excludedBorder,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text
+        style={{
+          color: colors.text,
+          fontSize: 18,
+          fontWeight: '700',
+          opacity: excluded ? 0.78 : 1,
+        }}
+      >
+        {icon.text}
+      </Text>
+    </View>
+  );
+}
+
+const slideIn = { duration: 250, easing: Easing.out(Easing.cubic) };
+
+/**
+ * A hidden row keeps its place but sits beyond the right edge. On `play` it
+ * slides in. With reduce motion on, it fades in instead.
+ */
+function useSlide(phase: SlidePhase | undefined) {
+  const { width } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
+  const away = useSharedValue(phase === 'hidden' ? 1 : 0);
+  useEffect(() => {
+    if (phase === 'hidden') away.set(1);
+    else away.set(withTiming(0, slideIn));
+  }, [phase, away]);
+  return useAnimatedStyle(() =>
+    reduceMotion
+      ? { opacity: 1 - away.get() }
+      : { transform: [{ translateX: away.get() * width }] },
+  );
+}
+
+type RowInteraction = {
+  query: string;
+  disabled: boolean;
+  slide?: SlidePhase;
+  /** The line under the row. A list leaves it out above and on a Transfer band. */
+  hairline?: boolean;
+  onPress: () => void;
+};
+
+export function TransactionRow({
+  row,
+  scope,
+  ...interaction
+}: RowInteraction & {
+  row: ListRow;
+  scope: RowScope;
+}) {
+  return <TransactionRowLayout view={rowView(row, scope)} {...interaction} />;
+}
+
+/**
+ * A row spans the full width so that its icon lines up with the icons of the other rows.
+ * A Transfer is a band with a bar at its left edge.
+ */
+function TransactionRowLayout({
+  view,
+  query,
+  disabled,
+  slide,
+  hairline = true,
+  onPress,
+  children,
+}: RowInteraction & { view: RowView; children?: ReactNode }) {
+  const { title, detail, owed, excluded } = view;
+  const transfer = view.icon.kind === 'transfer';
+  const slideStyle = useSlide(slide);
+  return (
+    <Animated.View style={slideStyle}>
+      <Pressable
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[
+          title,
+          detail,
+          view.amount,
+          view.otherAmount,
+          owed,
+          excluded && 'Excluded',
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          minHeight: 68,
+          paddingVertical: 10,
+          paddingHorizontal: listGutter,
+          backgroundColor: transfer ? colors.transferBg : undefined,
+          opacity: pressed ? 0.6 : 1,
+        })}
+      >
+        {transfer && (
+          <View
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              backgroundColor: colors.transferBar,
+            }}
+          />
+        )}
+        <Icon icon={view.icon} excluded={excluded} />
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Marked
+            text={title}
+            query={query}
+            lines={2}
+            style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}
+          />
+          {detail && (
+            <Marked text={detail} query={query} lines={1} style={{ color: colors.muted }} />
+          )}
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+          <Text
+            selectable={false}
+            style={{
+              color: toneColor[view.tone],
+              fontWeight: view.tone === 'muted' ? '600' : '700',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {view.amount}
+          </Text>
+          {owed && (
+            <Text style={{ color: colors.warning, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+              {owed}
+            </Text>
+          )}
+          {excluded && (
+            <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600' }}>Excluded</Text>
+          )}
+          {view.otherAmount && (
+            <Text style={{ color: colors.muted, fontSize: 12.5, fontVariant: ['tabular-nums'] }}>
+              {view.otherAmount}
+            </Text>
+          )}
+        </View>
+        {children}
+        {hairline && (
+          <View
+            style={{
+              position: 'absolute',
+              left: listGutter,
+              right: listGutter,
+              bottom: 0,
+              height: 1,
+              backgroundColor: colors.line,
+            }}
+          />
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+TransactionRow.Layout = TransactionRowLayout;
+TransactionRow.Chevron = function TransactionRowChevron() {
+  return <Text style={{ color: colors.accent }}>›</Text>;
+};
+
+function Totals({ totals }: { totals: TotalPart[] }) {
+  return (
+    <View
+      style={{
+        flexShrink: 1,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        columnGap: 10,
+      }}
+    >
+      {totals.map((part) => (
+        <Text
+          key={part.text}
+          style={{ color: toneColor[part.tone], fontSize: 12, fontVariant: ['tabular-nums'] }}
+        >
+          {part.text}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The header of a day. It spans the full width and has a background, so that it covers
+ * the rows while it sticks to the top.
+ */
+export function DayHeader({
+  date,
+  totals = [],
+  now,
+  entering,
+}: {
+  date: number;
+  totals?: TotalPart[];
+  now: Date;
+  entering?: Entering;
+}) {
+  return (
+    <Animated.View
+      entering={entering}
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: 8,
+        paddingTop: 16,
+        paddingBottom: 6,
+        paddingHorizontal: listGutter,
+        backgroundColor: colors.background,
+      }}
+    >
+      <Text accessibilityRole="header" style={{ color: colors.warning, fontWeight: '700' }}>
+        {dayLabel(date, now)}
+      </Text>
+      <Totals totals={totals} />
+    </Animated.View>
+  );
+}
+
+/** Marks where an older period starts, with its totals. */
+export function PeriodDivider({ label, totals }: { label: string; totals: TotalPart[] }) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: 8,
+        marginTop: 24,
+        marginHorizontal: listGutter,
+        paddingTop: 12,
+        borderTopWidth: 2,
+        borderTopColor: colors.line,
+      }}
+    >
+      <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
+      <Totals totals={totals} />
+    </View>
+  );
+}

@@ -4,10 +4,8 @@ import { type ReactNode } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, Text, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutUp, LinearTransition } from 'react-native-reanimated';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { SymbolView } from 'expo-symbols';
-import { Skeleton } from '@/components/loading';
-import { RetryButton } from './cards.tsx';
 import { theme } from '@/theme';
 
 const colors = theme.colors;
@@ -93,84 +91,35 @@ export function HomeLayout({
   );
 }
 
-export function RefreshNotice({
-  failed,
-  onRetry,
-  message = 'Couldn’t refresh accounts',
-}: {
-  failed: boolean;
-  onRetry: () => void;
-  message?: string;
-}) {
-  if (!failed) return null;
+/** A short message above the `+` button, with one action. */
+export function Snackbar({ text, onShow }: { text: string; onShow: () => void }) {
   return (
-    <Animated.View
-      entering={FadeInDown}
-      exiting={FadeOutUp}
+    <View
+      accessibilityLiveRegion="polite"
       style={{
-        marginHorizontal: 20,
-        marginVertical: 8,
-        paddingLeft: 14,
-        paddingRight: 6,
+        position: 'absolute',
+        left: 20,
+        right: 20,
+        bottom: 88,
+        minHeight: 48,
         borderRadius: 12,
-        backgroundColor: 'rgba(244,201,152,0.12)',
+        paddingLeft: 16,
+        backgroundColor: colors.raised,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
       }}
     >
-      <Text accessibilityRole="alert" style={{ color: colors.warning, flex: 1 }}>
-        {message}
-      </Text>
+      <Text style={{ color: colors.text, flex: 1 }}>{text}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Retry refresh"
-        onPress={onRetry}
-        style={{ minHeight: 48, paddingHorizontal: 12, justifyContent: 'center' }}
+        accessibilityLabel="Show"
+        onPress={onShow}
+        style={{ minHeight: 48, paddingHorizontal: 16, justifyContent: 'center' }}
       >
-        <Text style={{ color: colors.accent, fontWeight: '700' }}>Retry</Text>
+        <Text style={{ color: colors.accent, fontWeight: '700' }}>Show</Text>
       </Pressable>
-    </Animated.View>
-  );
-}
-
-export function ActivitySkeleton() {
-  return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel="Loading activity"
-      style={{ paddingTop: 12 }}
-    >
-      {[0, 1, 2, 3].map((key) => (
-        <View
-          key={key}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 20,
-            paddingVertical: 16,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.line,
-          }}
-        >
-          <View style={{ flex: 1, gap: 8 }}>
-            <Skeleton width="65%" height={18} />
-            <Skeleton width="45%" />
-          </View>
-          <Skeleton width={68} height={18} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-export function ActivityError({ retry }: { retry: () => void }) {
-  return (
-    <View style={{ minHeight: 160, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-      <Text accessibilityRole="alert" style={{ color: colors.muted }}>
-        Couldn’t load account activity
-      </Text>
-      <RetryButton onPress={retry} />
     </View>
   );
 }

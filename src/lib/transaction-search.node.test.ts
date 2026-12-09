@@ -191,3 +191,51 @@ test('signed numeric amounts match only their transaction direction', () => {
   assert.deepEqual(search({ query: 'BDT+8' }), [3]);
   assert.deepEqual(search({ query: '5' }), [2]);
 });
+
+test('every search gives the columns of a list row', () => {
+  db.exec(
+    `INSERT INTO people VALUES (2, 'Rafi'); UPDATE categories SET iconKey = '🍔' WHERE id = 2;`,
+  );
+  addTransaction(db, {
+    id: 60,
+    type: 'EXPENSE',
+    amountMinor: 1000,
+    date: 20010,
+    accountId: 1,
+    categoryId: 3,
+    excludeFromReport: 1,
+  });
+  db.exec('INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (60, 2, 500)');
+  addTransaction(db, {
+    id: 61,
+    type: 'INCOME',
+    amountMinor: 200,
+    date: 20011,
+    accountId: 2,
+    reimburses: { expenseId: 60, personId: 2 },
+  });
+  try {
+    const { sql, params } = searchStatement({ query: '', type: 'ALL', accountId: null });
+    const rows = db.prepare(sql).all(...params);
+    const expense = rows.find((row) => row.id === 60);
+    assert.deepEqual(
+      [expense.categoryPath, expense.categoryEmoji, expense.excludeFromReport, expense.owedMinor],
+      ['Food › Lunch › Snacks', '🍔', 1, 300],
+    );
+    const payment = rows.find((row) => row.id === 61);
+    assert.deepEqual(
+      [
+        payment.reimbursementExpenseId,
+        payment.reimbursementExpenseDate,
+        payment.reimbursementPerson,
+        payment.reimbursementCategory,
+        payment.excludeFromReport,
+      ],
+      [60, 20010, 'Rafi', 'Food › Lunch › Snacks', 1],
+    );
+  } finally {
+    db.exec(`DELETE FROM transactions WHERE id = 61; DELETE FROM transactions WHERE id = 60;
+      DELETE FROM split_shares;
+      DELETE FROM people; UPDATE categories SET iconKey = NULL`);
+  }
+});

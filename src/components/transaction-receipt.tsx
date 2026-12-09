@@ -15,7 +15,7 @@ import {
   transactionTitle,
 } from '@/lib/transaction-format';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
-import { categoryPath, type ListRow } from '@/features/home/list';
+import { categoryPath, type ListRow } from '@/lib/transaction-list';
 import { reimbursementTitle } from '@/lib/reimbursements';
 import { type ReimbursementDetails } from './reimbursement-receipt';
 import { theme } from '@/theme';

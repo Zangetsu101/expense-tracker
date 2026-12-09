@@ -15,14 +15,13 @@ import { searchResultsQuery } from './queries.ts';
 import {
   AccountChoices,
   ActiveFilterChips,
+  activeFilters,
   CategoryChoices,
   FilterModal,
   initialFilters,
   OptionsError,
   OptionsSkeleton,
-  RefreshAlert,
   ResultsError,
-  ResultsFooter,
   ResultsList,
   ResultsSkeleton,
   SearchHeader,
@@ -56,7 +55,15 @@ function routeFilters(params: RouteFilters): SearchFilters {
   };
 }
 
-function Results({ filters, muted }: { filters: SearchFilters; muted: boolean }) {
+function Results({
+  filters,
+  muted,
+  onClearFilters,
+}: {
+  filters: SearchFilters;
+  muted: boolean;
+  onClearFilters: () => void;
+}) {
   const {
     data,
     error,
@@ -72,25 +79,16 @@ function Results({ filters, muted }: { filters: SearchFilters; muted: boolean })
   return (
     <ResultsList
       rows={rows}
-      accountId={filters.accountId}
+      filters={filters}
+      filtered={activeFilters(filters).length > 0}
       hasMore={hasNextPage}
-      muted={muted}
-      alert={
-        !!error &&
-        !isFetching &&
-        !isFetchNextPageError && <RefreshAlert retry={() => void refetch()} />
-      }
-      footer={
-        <ResultsFooter
-          fetchingNext={isFetchingNextPage}
-          failed={isFetchNextPageError && !isFetching}
-          hasMore={hasNextPage}
-          onMore={more}
-        />
-      }
-      onEndReached={() => {
-        if (hasNextPage && !error) more();
-      }}
+      stale={muted}
+      refreshFailed={!!error && !isFetching && !isFetchNextPageError}
+      loadingMore={isFetchingNextPage}
+      moreFailed={isFetchNextPageError && !isFetching}
+      onRefresh={() => void refetch()}
+      onMore={more}
+      onClearFilters={onClearFilters}
     />
   );
 }
@@ -145,24 +143,20 @@ function TransactionSearch({ reset }: { reset: () => void }) {
   });
   const changeDraft = (patch: Partial<SearchFilters>) => setDraft((old) => applyPatch(old, patch));
   const clearFilter: ClearFilter = (clear) => updateFilters((old) => applyPatch(old, clear));
+  const clearAll = () => updateFilters((old) => ({ ...initialFilters, query: old.query }));
+  const active = activeFilters(filters, accounts, categories);
   return (
     <SearchLayout>
       <SearchHeader
         query={filters.query}
+        filterCount={active.length}
         onQuery={(query) => updateFilters((old) => ({ ...old, query }))}
         onEditFilters={() => {
           setDraft({ ...filters });
           setCategoryQuery('');
           setOpen(true);
         }}
-        chips={
-          <ActiveFilterChips
-            filters={filters}
-            accounts={accounts}
-            categories={categories}
-            onClear={clearFilter}
-          />
-        }
+        chips={<ActiveFilterChips active={active} onClear={clearFilter} />}
       />
       <QueryBoundary
         reset={reset}
@@ -170,7 +164,12 @@ function TransactionSearch({ reset }: { reset: () => void }) {
         pending={<ResultsSkeleton />}
         error={(retry) => <ResultsError retry={retry} />}
       >
-        <Results key={deferredKey} filters={deferred} muted={deferredKey !== filterKey} />
+        <Results
+          key={deferredKey}
+          filters={deferred}
+          muted={deferredKey !== filterKey}
+          onClearFilters={clearAll}
+        />
       </QueryBoundary>
       <FilterModal
         open={open}

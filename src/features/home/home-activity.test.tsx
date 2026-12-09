@@ -11,7 +11,8 @@ import {
 import { notifyDataChanged } from '@/lib/data-changes';
 import { createQueryClient } from '@/lib/query-client';
 import type { DeckAccount } from './deck.ts';
-import type { ListPeriod, ListRow, ListScope } from './list.ts';
+import type { ListRow } from '@/lib/transaction-list';
+import type { ListPeriod, ListScope } from './list.ts';
 import { homeListPage, homeSearch, type HomeListPage } from './read-home.ts';
 import { HomeActivity } from './home-activity.tsx';
 import { homeListQuery } from './queries.ts';
@@ -330,12 +331,12 @@ test('search filters the range of the cards in place and can widen to all dates'
   const view = await render(list(allAccounts));
   const user = userEvent.setup();
   await user.press(await screen.findByRole('button', { name: 'Show October' }));
-  await screen.findByText('Lunch 4');
+  await screen.findByText('rahim in October');
   const field = screen.getByRole('search', { name: 'Search transactions from November' });
   await user.type(field, 'rahim');
   expect(await screen.findByText('1 result')).toBeOnTheScreen();
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
-  expect(screen.queryByText('Lunch 4')).not.toBeOnTheScreen();
+  expect(screen.queryByText('rahim in October')).not.toBeOnTheScreen();
   expect(screen.getByText('Showing matches in November.')).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'More filters' }));
   expect(router.push).toHaveBeenCalledWith({
@@ -447,7 +448,8 @@ test('the only Account counts spending like All accounts but does not repeat its
   const only: ListScope = { face: 'pace', accountId: 1 };
   await render(list(only));
   expect(await screen.findByText('Spent ৳5.00')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Lunch 1, with Rahim, −৳5.00' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'with Rahim, Lunch 1, −৳5.00' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Lunch 2, −৳9.00, Excluded' })).toBeOnTheScreen();
   expect(homeListPage).toHaveBeenCalledWith(1, expect.anything(), today, 0);
 });
 

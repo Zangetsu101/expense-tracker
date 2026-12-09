@@ -1,6 +1,6 @@
 import { database } from './database';
-import { accountTransactions } from './ledger-store.ts';
-import type { LendingLabel } from './transaction-format';
+import { accountTransactions, listRecordSql } from './ledger-store.ts';
+import type { ListRecord } from './transaction-list.ts';
 
 export type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
 export type DatePreset = 'ANY' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CUSTOM';
@@ -18,23 +18,8 @@ export type SearchFilters = {
   reportSpending?: boolean;
   month?: string; // Legacy callers.
 };
-export type SearchRow = LendingLabel & {
-  id: number;
-  type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
-  receivedAmountMinor?: number | null;
-  destinationCurrencyCode?: string | null;
-  transferAccountId?: number | null;
-  amountMinor: number;
-  date: number;
-  note: string | null;
-  accountName: string;
-  transferAccountName: string | null;
-  categoryName: string | null;
-  categoryPath: string | null;
-  reimbursementExpenseId?: number | null;
-  reimbursementPerson?: string | null;
-  currencyCode: string;
-};
+/** A search result has the shape of a row in any list of Transactions. */
+export type SearchRow = ListRecord;
 export const PAGE_SIZE = 50;
 
 export function validDate(value: string): boolean {
@@ -98,7 +83,7 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
       "t.note LIKE ? ESCAPE '\\' COLLATE NOCASE",
       `EXISTS (WITH RECURSIVE ancestors(id, parentId, name) AS (SELECT id, parentId, name FROM categories WHERE id = ${category} UNION ALL SELECT p.id, p.parentId, p.name FROM categories p JOIN ancestors child ON child.parentId = p.id) SELECT 1 FROM ancestors WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE)`,
       "a.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
-      "dest.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
+      "destination.name LIKE ? ESCAPE '\\' COLLATE NOCASE",
     ];
     const compact = query.toLowerCase().replace(/[\s,]/g, '');
     const currency = queryCurrency(compact);
@@ -158,18 +143,12 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
     }
   }
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid offset');
+  const list = listRecordSql(category);
   return {
-    sql: `SELECT t.id, t.type, t.amountMinor, t.receivedAmountMinor, t.transferAccountId, dest.currencyCode AS destinationCurrencyCode, t.date, t.note, a.name AS accountName, a.currencyCode, dest.name AS transferAccountName, c.name AS categoryName, (WITH RECURSIVE path(id, parentId, label) AS (
-        SELECT id, parentId, name FROM categories WHERE id = ${category}
-        UNION ALL SELECT p.id, p.parentId, p.name || ' › ' || path.label FROM categories p JOIN path ON path.parentId = p.id
-      ) SELECT label FROM path WHERE parentId IS NULL) AS categoryPath, t.lendingKind, person.name AS personName
-      ${spending ? ', r.expenseId AS reimbursementExpenseId, payer.name AS reimbursementPerson' : ''}
-      FROM ${accountTransactions} t JOIN accounts a ON a.id = t.accountId
+    sql: `SELECT ${list.columns}
+      FROM ${accountTransactions} t
       ${spending ? 'JOIN report_transactions report ON report.id = t.id AND report.spendingMinor IS NOT NULL' : ''}
-      LEFT JOIN accounts dest ON dest.id = t.transferAccountId
-      LEFT JOIN categories c ON c.id = ${category}
-      LEFT JOIN people person ON person.id = t.personId
-      ${spending ? 'LEFT JOIN reimbursements r ON r.transactionId = t.id LEFT JOIN people payer ON payer.id = r.personId' : ''}
+      ${list.joins}
       ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?`,
     params: [...params, PAGE_SIZE, offset],

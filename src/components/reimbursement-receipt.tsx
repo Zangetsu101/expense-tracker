@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { categoryPath, expenseDetail, rowView, type ListRow } from '@/features/home/list';
-import { TransactionRow } from '@/features/home/list-view';
+import { categoryPath, expenseDetail, rowView, type ListRow } from '@/lib/transaction-list';
+import { TransactionRow } from '@/components/transaction-row';
 import { shortDay } from '@/lib/periods';
 import type { reimbursementReceipt } from '@/features/home/read-home';
 import { formatMoney } from '@/lib/transaction-format';
@@ -194,8 +194,9 @@ export function ReimbursedExpense({ expense }: { expense: ListRow }) {
   return (
     <View style={{ gap: 8 }}>
       <Caption>Reimbursement for</Caption>
-      <View style={{ backgroundColor: c.surface, borderRadius: 16, paddingHorizontal: 14 }}>
+      <View style={{ backgroundColor: c.surface, borderRadius: 16, overflow: 'hidden' }}>
         <TransactionRow.Layout
+          hairline={false}
           view={{
             ...rowView(expense, scope),
             detail: expenseDetail(expense),

@@ -13,10 +13,11 @@ import {
   rowView,
   searchSections,
   type ListRow,
-} from '@/features/home/list';
-import { DayHeader, TransactionRow } from '@/features/home/list-view';
+} from '@/lib/transaction-list';
+import { DayHeader, TransactionRow, listGutter } from '@/components/transaction-row';
 import { shortDay } from '@/lib/periods';
 import { expenseReimbursements, expensesForReimbursement } from '@/features/home/read-home';
+import { RefreshNotice, TransactionListSkeleton } from '@/components/transaction-list';
 import { theme } from '@/theme';
 
 const c = theme.colors;
@@ -54,41 +55,44 @@ function ExpensePicker({
         if (!selecting) onClose();
       }}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.background, paddingHorizontal: 20 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-          }}
-        >
-          <FormButton label="Cancel" variant="secondary" disabled={selecting} onPress={onClose} />
-          <Text
-            accessibilityRole="header"
-            style={{ color: c.text, fontSize: 18, fontWeight: '700' }}
+      <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
+        <View style={{ paddingHorizontal: listGutter, gap: 12 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
           >
-            Link to expense
-          </Text>
-          <View style={{ width: 72 }} />
+            <FormButton label="Cancel" variant="secondary" disabled={selecting} onPress={onClose} />
+            <Text
+              accessibilityRole="header"
+              style={{ color: c.text, fontSize: 18, fontWeight: '700' }}
+            >
+              Link to expense
+            </Text>
+            <View style={{ width: 72 }} />
+          </View>
+          <FormInput
+            accessibilityLabel="Search expenses"
+            placeholder="Search by name, date or amount"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+          />
         </View>
-        <FormInput
-          accessibilityLabel="Search expenses"
-          placeholder="Search by name, date or amount"
-          value={query}
-          onChangeText={setQuery}
-          autoCorrect={false}
-        />
         <QueryBoundary
-          pending={<Text style={{ color: c.muted, paddingVertical: 12 }}>Loading expenses…</Text>}
+          pending={<TransactionListSkeleton label="Loading expenses" />}
           error={(retry) => (
-            <FormButton label="Retry loading expenses" variant="secondary" onPress={retry} />
+            <View style={{ padding: listGutter }}>
+              <FormButton label="Retry loading expenses" variant="secondary" onPress={retry} />
+            </View>
           )}
         >
           <ExpensePickerResults query={query} selecting={selecting} onSelect={select} />
         </QueryBoundary>
         {!!selectionError && (
-          <Text accessibilityRole="alert" style={{ color: c.warning }}>
+          <Text accessibilityRole="alert" style={{ color: c.warning, padding: listGutter }}>
             {selectionError}
           </Text>
         )}
@@ -136,25 +140,31 @@ function ExpensePickerResults({
   ];
   return (
     <>
-      {error && !isFetching && (
-        <FormButton
-          label="Retry refreshing expenses"
-          variant="secondary"
-          onPress={() => void refetch()}
-        />
-      )}
+      <RefreshNotice
+        failed={!!error && !isFetching}
+        onRetry={() => void refetch()}
+        message="Couldn’t refresh expenses"
+      />
       <SectionList
         keyboardShouldPersistTaps="handled"
         sections={sections}
-        stickySectionHeadersEnabled={false}
+        stickySectionHeadersEnabled
         keyExtractor={(row) => String(row.id)}
         renderSectionHeader={({ section }) =>
           section.label ? (
-            <Text accessibilityRole="header" style={{ color: c.muted, marginTop: 18 }}>
+            <Text
+              accessibilityRole="header"
+              style={{
+                color: c.muted,
+                paddingTop: 18,
+                paddingHorizontal: listGutter,
+                backgroundColor: c.background,
+              }}
+            >
               {section.label}
             </Text>
           ) : (
-            section.date !== null && <DayHeader date={section.date} totals={[]} now={new Date()} />
+            section.date !== null && <DayHeader date={section.date} now={new Date()} />
           )
         }
         renderItem={({ item, section }) => (
@@ -173,7 +183,7 @@ function ExpensePickerResults({
         )}
         ListFooterComponent={
           !other.length ? (
-            <Text style={{ color: c.muted, paddingVertical: 12 }}>
+            <Text style={{ color: c.muted, padding: listGutter }}>
               {owed.length ? 'No other matching expenses.' : 'No matching expenses.'}
             </Text>
           ) : undefined

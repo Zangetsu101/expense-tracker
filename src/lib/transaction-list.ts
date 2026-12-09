@@ -1,0 +1,250 @@
+import { shortDay } from './periods.ts';
+import { reimbursementTitle } from './reimbursements.ts';
+import {
+  formatMoney,
+  transactionTitle,
+  transferAmounts,
+  type LendingLabel,
+} from './transaction-format.ts';
+
+/**
+ * A Transaction in a list of Transactions. `categoryEmoji` is the emoji of its Category, or of
+ * the parent Category. `excludeFromReport` is 1 for a lending Transaction, and for a
+ * reimbursement of an Expense that reports leave out.
+ */
+export type ListRow = LendingLabel & {
+  id: number;
+  type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+  receivedAmountMinor?: number | null;
+  destinationCurrencyCode?: string | null;
+  amountMinor: number;
+  date: number;
+  accountId: number;
+  transferAccountId: number | null;
+  accountName: string;
+  transferAccountName: string | null;
+  currencyCode: string;
+  categoryName: string | null;
+  categoryPath?: string | null;
+  parentCategoryName: string | null;
+  categoryEmoji: string | null;
+  note: string | null;
+  excludeFromReport: number;
+  owedMinor?: number | null;
+  reimbursement?: {
+    expenseId: number;
+    expenseDate: number;
+    personName: string | null;
+    /** The Category path of the Expense. */
+    categoryName: string | null;
+  };
+};
+
+/** A ListRow as SQL reads it, with the reimbursement in flat columns. */
+export type ListRecord = Omit<ListRow, 'reimbursement'> & {
+  reimbursementExpenseId: number | null;
+  reimbursementExpenseDate: number | null;
+  reimbursementPerson: string | null;
+  reimbursementCategory: string | null;
+};
+
+export function listRow({
+  reimbursementExpenseId: expenseId,
+  reimbursementExpenseDate: expenseDate,
+  reimbursementPerson: personName,
+  reimbursementCategory: categoryName,
+  ...row
+}: ListRecord): ListRow {
+  return expenseId !== null && expenseDate !== null
+    ? { ...row, reimbursement: { expenseId, expenseDate, personName, categoryName } }
+    : row;
+}
+
+/**
+ * Where a list shows. `accountId` is the one Account in view, or `null` for All accounts.
+ * Only a Pace card greys the amounts of rows that its totals leave out.
+ */
+export type RowScope = { face: 'pace' | 'trend' | 'search'; accountId: number | null };
+export type Tone = 'normal' | 'income' | 'muted';
+export type TotalPart = { text: string; tone: Tone };
+export type RowIcon = { kind: 'transfer' } | { kind: 'category'; text: string };
+export type RowView = {
+  title: string;
+  /** `null` when the row has no second line. */
+  detail: string | null;
+  amount: string;
+  otherAmount?: string;
+  owed?: string;
+  tone: Tone;
+  icon: RowIcon;
+  /** Reports leave out the row by choice. Lending rows are always left out, so they are not marked. */
+  excluded: boolean;
+};
+
+export type ListItem =
+  | { kind: 'row'; row: ListRow }
+  | { kind: 'divider'; label: string; totals: TotalPart[] }
+  | { kind: 'message'; text: string };
+/** A day has a header that sticks while it scrolls. Other sections have no header. */
+export type ListSection = {
+  key: string;
+  date: number | null;
+  totals: TotalPart[];
+  data: ListItem[];
+};
+
+export function categoryPath(row: ListRow) {
+  return (
+    row.categoryPath ||
+    [row.parentCategoryName, row.categoryName].filter(Boolean).join(' › ') ||
+    (row.type === 'INCOME' ? 'Income' : 'Expense')
+  );
+}
+
+export function expenseDetail(row: ListRow) {
+  return [row.note, shortDay(row.date), row.accountName].filter(Boolean).join(' · ');
+}
+
+const joinDetail = (parts: (string | null | undefined | false)[]) =>
+  parts.filter(Boolean).join(' · ') || null;
+
+/** On All accounts a Transfer shows its route. On one Account it says where the money went. */
+function transferFace(
+  row: ListRow,
+  accountId: number | null,
+): Pick<RowView, 'title' | 'amount' | 'otherAmount' | 'tone'> {
+  const amounts = transferAmounts(row, accountId);
+  if (accountId === null)
+    return { ...amounts, title: `${row.accountName} → ${row.transferAccountName}`, tone: 'muted' };
+  if (row.transferAccountId === accountId)
+    return { ...amounts, title: `From ${row.accountName}`, tone: 'income' };
+  return { ...amounts, title: `To ${row.transferAccountName}`, tone: 'normal' };
+}
+
+function amountTone(row: ListRow, scope: RowScope): Tone {
+  if (scope.face === 'pace' && row.excludeFromReport) return 'muted';
+  return row.type === 'INCOME' ? 'income' : 'normal';
+}
+
+/** The title leads with the note when there is one. One Account in view does not repeat its name. */
+export function rowView(row: ListRow, scope: RowScope): RowView {
+  const account = scope.accountId === null ? row.accountName : null;
+  const excluded = !!row.excludeFromReport && !row.lendingKind;
+  const { reimbursement } = row;
+  if (reimbursement)
+    return {
+      title: reimbursementTitle(reimbursement.personName),
+      detail: joinDetail([
+        `for ${reimbursement.categoryName ?? 'Expense'}`,
+        shortDay(reimbursement.expenseDate),
+        account,
+      ]),
+      amount: formatMoney('INCOME', row.amountMinor, row.currencyCode),
+      tone: amountTone(row, scope),
+      icon: { kind: 'category', text: '↩' },
+      excluded,
+    };
+  if (row.type === 'TRANSFER')
+    return {
+      ...transferFace(row, scope.accountId),
+      detail: row.note || 'Transfer',
+      icon: { kind: 'transfer' },
+      excluded: false,
+    };
+  const note = row.note?.trim();
+  let title: string;
+  let detail: string | null;
+  if (row.lendingKind) {
+    title = transactionTitle(row);
+    detail = joinDetail([account, note]);
+  } else {
+    const path = categoryPath(row);
+    title = note || path;
+    detail = joinDetail([note && path, account]);
+  }
+  return {
+    title,
+    detail,
+    amount: formatMoney(row.type, row.amountMinor, row.currencyCode),
+    ...(row.owedMinor
+      ? { owed: `${formatMoney('TRANSFER', row.owedMinor, row.currencyCode)} owed` }
+      : {}),
+    tone: amountTone(row, scope),
+    icon: {
+      kind: 'category',
+      text:
+        row.categoryEmoji ||
+        [...(row.categoryName ?? transactionTitle(row))][0].toLocaleUpperCase(),
+    },
+    excluded,
+  };
+}
+
+const dayMs = 86400000;
+
+/** "Today · Tue", "4 Dec · Fri", or "14 Nov 2025 · Fri" for a day in another year. */
+export function dayLabel(day: number, now: Date): string {
+  const today = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / dayMs);
+  const date = new Date(day * dayMs);
+  const weekday = date.toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' });
+  let name = shortDay(day);
+  if (day === today) name = 'Today';
+  else if (day === today - 1) name = 'Yesterday';
+  else if (date.getUTCFullYear() !== now.getFullYear()) name = `${name} ${date.getUTCFullYear()}`;
+  return `${name} · ${weekday}`;
+}
+
+/** One section for each day, newest day first. In a day, the rows keep their order. */
+export function daySections(
+  rows: readonly ListRow[],
+  totals: (rows: ListRow[]) => TotalPart[],
+): ListSection[] {
+  const days = new Map<number, ListRow[]>();
+  for (const row of rows) days.set(row.date, [...(days.get(row.date) ?? []), row]);
+  return [...days]
+    .sort(([a], [b]) => b - a)
+    .map(([date, dayRows]) => ({
+      key: `d${date}`,
+      date,
+      totals: totals(dayRows),
+      data: dayRows.map((row) => ({ kind: 'row', row })),
+    }));
+}
+
+/** Search results have day headers with no totals. A sum of part of a day would mislead. */
+export function searchSections(rows: readonly ListRow[]): ListSection[] {
+  return daySections(rows, () => []);
+}
+
+const searchFields = (row: ListRow) => [
+  row.note,
+  row.categoryName,
+  row.parentCategoryName,
+  row.categoryPath,
+  row.accountName,
+  row.transferAccountName,
+  row.personName,
+  row.reimbursement?.personName,
+  row.reimbursement?.categoryName,
+];
+
+export function matchesSearch(row: ListRow, query: string): boolean {
+  const needle = query.trim().toLocaleLowerCase();
+  return searchFields(row).some((field) => field?.toLocaleLowerCase().includes(needle));
+}
+
+/** Splits `text` into the parts that match `query` and the parts that do not. */
+export function markMatches(text: string, query: string): { text: string; match: boolean }[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [{ text, match: false }];
+  const lower = text.toLocaleLowerCase();
+  const parts: { text: string; match: boolean }[] = [];
+  let from = 0;
+  for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, from)) {
+    if (at > from) parts.push({ text: text.slice(from, at), match: false });
+    parts.push({ text: text.slice(at, at + needle.length), match: true });
+    from = at + needle.length;
+  }
+  if (from < text.length) parts.push({ text: text.slice(from), match: false });
+  return parts;
+}

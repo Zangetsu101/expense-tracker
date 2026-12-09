@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { accountParams } from '@/lib/account-selection';
 import { epochDay } from '@/lib/database';
-import { SearchField } from './list-view.tsx';
+import { SearchField } from '@/components/transaction-list';
 import { searchPlaceholder } from './list.ts';
 import { homePeriod, type PeriodSetting } from './period.ts';
 
