@@ -1,18 +1,13 @@
 import type { ReactNode } from 'react';
 import { act, screen, userEvent } from '@testing-library/react-native';
-import { archiveAccount, setFavoriteAccount, type AccountInput } from '@/lib/accounts';
+import { archiveAccount, setFavoriteAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { recordValuation } from '@/lib/investments';
 import { createQueryClient } from '@/lib/query-client';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
-import { replaceAccounts, storedAccount } from '@/test/app-data';
-import {
-  failReadsAfterNextCommit,
-  holdQueries,
-  resetQueryFaults,
-  sqlite,
-} from '@/test/expo-sqlite-stand-in';
+import { investment, liquid, replaceAccounts, storedAccount } from '@/test/app-data';
+import { failReadsAfterNextCommit, holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
 import { renderWithQueries } from '@/test/render-with-queries';
@@ -44,18 +39,8 @@ jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-s
 
 const pastDay = new Date(2026, 10, 9, 12);
 
-const fund = (openingBalance: string): AccountInput => ({
-  name: 'Fund',
-  currencyCode: 'USD',
-  openingBalance,
-  kind: 'INVESTMENT',
-});
-const bank: AccountInput = {
-  name: 'Bank',
-  currencyCode: 'USD',
-  openingBalance: '500',
-  kind: 'LIQUID',
-};
+const fund = (openingBalance: string) => investment('Fund', openingBalance);
+const bank = liquid('Bank', '500');
 
 function payDividend(investmentAccountId: number, accountId: number, amountMinor: number) {
   return addQuickTransaction(
@@ -249,7 +234,7 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(await screen.findByText('+$20.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
 
-  failReadsAfterNextCommit(new Error('Balance unavailable'));
+  const recover = failReadsAfterNextCommit(new Error('Balance unavailable'));
   await act(() =>
     addTransfer({ amountMinor: 1000, fromAccountId: bankId, toAccountId: fundId, note: null }),
   );
@@ -258,7 +243,7 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(screen.getByLabelText('New total')).toHaveDisplayValue('120');
   expect(screen.getByRole('button', { name: 'Yesterday' })).toBeEnabled();
 
-  resetQueryFaults();
+  recover();
   await user.press(screen.getByRole('button', { name: 'Retry balance' }));
   expect(await screen.findByText('+$10.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
@@ -326,7 +311,8 @@ test('a failed Investment delete keeps the confirmation sheet open with Close an
 
   await user.press(await screen.findByRole('button', { name: 'Edit' }));
   await user.press(screen.getByRole('button', { name: 'Delete investment' }));
-  // Another write uses the Investment after the screen read it.
+  // A Transaction uses the Investment after the screen read it. A public write would refresh
+  // the screen, so the test writes to the store directly.
   addTransaction(sqlite, { type: 'INCOME', amountMinor: 100, date: 20000, accountId: fundId });
   await user.press(screen.getByRole('button', { name: 'Delete' }));
 

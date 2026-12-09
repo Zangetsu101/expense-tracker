@@ -4,6 +4,33 @@ import {
   listManagedAccounts,
   type AccountInput,
 } from '@/lib/accounts';
+import { emptyCardSettings } from '@/lib/account-kind';
+
+export const liquid = (name: string, openingBalance = '0', currencyCode = 'USD'): AccountInput => ({
+  name,
+  currencyCode,
+  openingBalance,
+  kind: 'LIQUID',
+});
+
+export const creditCard = (
+  name: string,
+  parentAccountId: number | null,
+  openingBalance = '0',
+): AccountInput => ({
+  name,
+  currencyCode: 'USD',
+  openingBalance,
+  kind: 'CREDIT_CARD',
+  card: { ...emptyCardSettings, parentAccountId },
+});
+
+export const investment = (name: string, openingBalance = '0'): AccountInput => ({
+  name,
+  currencyCode: 'USD',
+  openingBalance,
+  kind: 'INVESTMENT',
+});
 
 /** Creates the Accounts in order, and returns the id of each one. */
 export async function addAccounts(...inputs: AccountInput[]) {

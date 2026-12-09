@@ -17,7 +17,7 @@ export const sqlite = new DatabaseSync(':memory:');
 const faults = new Set<Fault>();
 const omissions = new Set<(source: string) => boolean>();
 let hold: PromiseWithResolvers<void> | null = null;
-let afterCommit: Error | null = null;
+let afterCommit: (() => void) | null = null;
 let transactions: Promise<unknown> = Promise.resolve();
 
 /** Takes the parameters of expo-sqlite: one array, one object of named values, or a list. */
@@ -76,8 +76,9 @@ const database = {
         const value = await task(database);
         await enter('COMMIT', 'commit');
         sqlite.exec('COMMIT');
-        if (afterCommit) failQueries(afterCommit);
+        const arm = afterCommit;
         afterCommit = null;
+        arm?.();
         return value;
       } catch (error) {
         if (sqlite.isTransaction) sqlite.exec('ROLLBACK');
@@ -109,10 +110,18 @@ export function failQueries(
 
 /**
  * Makes every read fail after the next commit, so that a write succeeds and the refresh after it
- * fails. Stop it with `resetQueryFaults()` or `freshDatabase()`.
+ * fails. Call the returned function to stop.
  */
-export function failReadsAfterNextCommit(error: Error) {
-  afterCommit = error;
+export function failReadsAfterNextCommit(error: Error): () => void {
+  let stop = () => {};
+  const arm = () => {
+    stop = failQueries(error);
+  };
+  afterCommit = arm;
+  return () => {
+    if (afterCommit === arm) afterCommit = null;
+    stop();
+  };
 }
 
 /** Makes each commit of a transaction reject with `error`, so the transaction rolls back. */

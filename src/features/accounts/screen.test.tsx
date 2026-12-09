@@ -1,22 +1,22 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable } from 'react-native';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
-import {
-  archiveAccount,
-  createAccount,
-  setFavoriteAccount,
-  type AccountInput,
-} from '@/lib/accounts';
-import { emptyCardSettings } from '@/lib/account-kind';
+import { archiveAccount, createAccount, setFavoriteAccount } from '@/lib/accounts';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
-import { addAccounts, replaceAccounts, storedAccount } from '@/test/app-data';
+import {
+  addAccounts,
+  creditCard,
+  investment,
+  liquid,
+  replaceAccounts,
+  storedAccount,
+} from '@/test/app-data';
 import {
   failQueries,
   failReadsAfterNextCommit,
   holdQueries,
-  resetQueryFaults,
   sqlite,
 } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
@@ -40,24 +40,6 @@ jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
-
-const liquid = (name: string, openingBalance = '0', currencyCode = 'USD'): AccountInput => ({
-  name,
-  currencyCode,
-  openingBalance,
-  kind: 'LIQUID',
-});
-const creditCard = (
-  name: string,
-  parentAccountId: number | null,
-  openingBalance = '0',
-): AccountInput => ({
-  name,
-  currencyCode: 'USD',
-  openingBalance,
-  kind: 'CREDIT_CARD',
-  card: { ...emptyCardSettings, parentAccountId },
-});
 
 const day1 = new Date(2026, 10, 9, 12);
 const day2 = new Date(2026, 10, 10, 12);
@@ -96,6 +78,9 @@ test('first load shows a skeleton and then the accounts with balances', async ()
   expect(screen.getByText('Cash & banks')).toBeOnTheScreen();
   expect(screen.getByText('★ Default')).toBeOnTheScreen();
   expect(screen.getAllByText('$15.00')).toHaveLength(2);
+  expect(
+    within(screen.getByRole('button', { name: 'Cash' })).getByText('$15.00'),
+  ).toBeOnTheScreen();
 });
 
 test('no accounts shows the empty text', async () => {
@@ -300,7 +285,7 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   await renderWithQueries(<AccountsScreen />);
   await screen.findByText('1 account');
 
-  failReadsAfterNextCommit(new Error('Disk error'));
+  const recover = failReadsAfterNextCommit(new Error('Disk error'));
   await act(() => createAccount(liquid('Bank', '7')));
 
   expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
@@ -308,7 +293,7 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   expect(screen.getByText('Cash')).toBeOnTheScreen();
   expect(screen.getByText('1 account')).toBeOnTheScreen();
 
-  resetQueryFaults();
+  recover();
   for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await user.press(retry);
 
   expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
@@ -342,6 +327,9 @@ describe('a change of day', () => {
 
     await act(async () => read.release());
     await waitFor(() => expect(screen.getAllByText('$25.00')).toHaveLength(2));
+    expect(
+      within(screen.getByRole('button', { name: 'Cash' })).getByText('$25.00'),
+    ).toBeOnTheScreen();
   });
 });
 
@@ -385,10 +373,7 @@ test('Cash & banks lists only active Liquid Accounts', async () => {
 });
 
 test('Investments lists only active Investments', async () => {
-  const [, fund] = await replaceAccounts(liquid('Cash'), {
-    ...liquid('Fund'),
-    kind: 'INVESTMENT',
-  });
+  const [, fund] = await replaceAccounts(liquid('Cash'), investment('Fund'));
   await archiveAccount(fund);
   await renderWithQueries(<AccountsScreen />);
   expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
@@ -579,7 +564,8 @@ test('a failed delete hides warnings and bullets, shows the error, and offers on
 
   await user.press(await screen.findByRole('button', { name: 'Bank' }));
   await user.press(screen.getByRole('button', { name: 'Delete account' }));
-  // Another write uses the Account after the screen read it.
+  // A Transaction uses the Account after the screen read it. A public write would refresh the
+  // screen, so the test writes to the store directly.
   addTransaction(sqlite, { type: 'INCOME', amountMinor: 100, date: 20000, accountId: bank });
   await user.press(screen.getByRole('button', { name: 'Delete' }));
 

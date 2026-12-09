@@ -416,7 +416,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
   );
 });
 
-test('deleteAccount notifies listeners after commit and clears favoriteAccountId when no active account remains', async () => {
+test('deleteAccount notifies listeners after commit, and a restored Account becomes the favorite when none is saved', async () => {
   for (const a of (await listManagedAccounts()).filter((x) => !x.archived))
     await archiveAccount(a.id);
   await createAccount({ name: 'Solo Favorite', currencyCode: 'BDT', openingBalance: '0' });

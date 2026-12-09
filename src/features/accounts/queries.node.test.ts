@@ -1,51 +1,29 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import type { AccountInput } from '../../lib/accounts.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
 
 registerSqliteStandIn();
 const { omitRows } = await import('../../test/expo-sqlite-stand-in.ts');
 const { freshDatabase } = await import('../../test/fresh-database.ts');
-const { addAccounts, replaceAccounts } = await import('../../test/app-data.ts');
+const { addAccounts, creditCard, investment, liquid, replaceAccounts } =
+  await import('../../test/app-data.ts');
 const { archiveAccount } = await import('../../lib/accounts.ts');
 const { epochDay } = await import('../../lib/database.ts');
 const { recordValuation } = await import('../../lib/investments.ts');
 const { readAccountsOverview } = await import('./queries.ts');
 
 const today = epochDay(new Date(2026, 10, 10));
-const account = (
-  name: string,
-  openingBalance: string,
-  kind: 'LIQUID' | 'INVESTMENT' = 'LIQUID',
-): AccountInput => ({
-  name,
-  currencyCode: 'USD',
-  openingBalance,
-  kind,
-});
-const card = (
-  name: string,
-  openingBalance: string,
-  parentAccountId: number | null = null,
-): AccountInput => ({
-  name,
-  currencyCode: 'USD',
-  openingBalance,
-  kind: 'CREDIT_CARD',
-  card: { parentAccountId, statementDay: null, dueDay: null },
-});
-
 beforeEach(async () => {
   await freshDatabase();
   const [cash, oldCash, , oldCard, stocks, oldStocks] = await replaceAccounts(
-    account('Cash', '50'),
-    account('Old cash', '12'),
-    card('Card', '-30'),
-    card('Old card', '-8'),
-    account('Stocks', '100', 'INVESTMENT'),
-    account('Old stocks', '40', 'INVESTMENT'),
+    liquid('Cash', '50'),
+    liquid('Old cash', '12'),
+    creditCard('Card', null, '-30'),
+    creditCard('Old card', null, '-8'),
+    investment('Stocks', '100'),
+    investment('Old stocks', '40'),
   );
-  await addAccounts(card('Paid card', '0', cash));
+  await addAccounts(creditCard('Paid card', cash));
   await recordValuation(stocks, 12500, today);
   await recordValuation(oldStocks, 4500, today);
   for (const id of [oldCash, oldCard, oldStocks]) await archiveAccount(id);
