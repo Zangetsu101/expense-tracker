@@ -553,6 +553,8 @@ describe('Transaction edit', () => {
     jest.mocked(saveTransactionEdit).mockResolvedValue(undefined);
     jest.mocked(loadEditableTransaction).mockReturnValue(reload.promise);
     await user.press(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeOnTheScreen();
     await pressHardwareBack();
     expect(alert).not.toHaveBeenCalled();
 
