@@ -16,7 +16,7 @@ export const sqlite = new DatabaseSync(':memory:');
 
 const faults = new Set<Fault>();
 const omissions = new Set<(source: string) => boolean>();
-let hold: PromiseWithResolvers<void> | null = null;
+let hold: { pending: PromiseWithResolvers<void>; table: string | null } | null = null;
 let afterCommit: (() => void) | null = null;
 let transactions: Promise<unknown> = Promise.resolve();
 
@@ -32,7 +32,7 @@ function usesTable(source: string, table: string) {
 }
 
 async function enter(source: string, statement: Statement) {
-  if (hold) await hold.promise;
+  if (hold && (hold.table === null || usesTable(source, hold.table))) await hold.pending.promise;
   for (const fault of faults)
     if (fault.statement === statement && (fault.table === null || usesTable(source, fault.table)))
       throw fault.error;
@@ -158,12 +158,14 @@ export function omitRows(match: (source: string) => boolean): () => void {
 
 /**
  * Holds every statement until `release()`, or rejects the held queries with `fail(error)`.
+ * With `table`, it holds only the statements that use that table.
  * Use it to assert what a screen shows while a read or a write is pending.
  */
-export function holdQueries() {
-  const current = Promise.withResolvers<void>();
+export function holdQueries(options: { table?: string } = {}) {
+  const pending = Promise.withResolvers<void>();
   // A held statement handles the rejection. This handler covers a hold with no queries.
-  current.promise.catch(() => {});
+  pending.promise.catch(() => {});
+  const current = { pending, table: options.table ?? null };
   hold = current;
   const stop = () => {
     if (hold === current) hold = null;
@@ -171,11 +173,11 @@ export function holdQueries() {
   return {
     release() {
       stop();
-      current.resolve();
+      pending.resolve();
     },
     fail(error: Error) {
       stop();
-      current.reject(error);
+      pending.reject(error);
     },
   };
 }
@@ -185,6 +187,6 @@ export function resetQueryFaults() {
   faults.clear();
   omissions.clear();
   afterCommit = null;
-  hold?.resolve();
+  hold?.pending.resolve();
   hold = null;
 }

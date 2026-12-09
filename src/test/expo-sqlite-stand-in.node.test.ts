@@ -96,6 +96,19 @@ test('a hold keeps statements pending until it is released or failed', async () 
   assert.deepEqual(await db.getAllAsync('SELECT * FROM items'), []);
 });
 
+test('a hold on a table keeps only the statements that use that table pending', async () => {
+  sqlite.exec('CREATE TABLE IF NOT EXISTS other (id INTEGER)');
+  const hold = holdQueries({ table: 'items' });
+  let done = false;
+  const read = db.getAllAsync('SELECT * FROM other JOIN items ON 1').then(() => (done = true));
+  const write = db.runAsync('INSERT INTO items (name) VALUES (?)', ['held']);
+  assert.deepEqual(await db.getAllAsync('SELECT * FROM other'), []);
+  assert.equal(done, false);
+  hold.release();
+  await Promise.all([read, write]);
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items'), [{ name: 'held' }]);
+});
+
 test('a read fault after a commit lets the write succeed and fails the next read', async () => {
   failReadsAfterNextCommit(new Error('refresh failed'));
   await db.getAllAsync('SELECT * FROM items');

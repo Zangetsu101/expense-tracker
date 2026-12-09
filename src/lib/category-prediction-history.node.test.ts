@@ -1,73 +1,113 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks } from 'node:module';
-const db = new DatabaseSync(':memory:');
-const previousDb = globalThis.__predictionDb;
-const hadDb = Object.hasOwn(globalThis, '__predictionDb');
-globalThis.__predictionDb = { getAllAsync: async (sql, params) => db.prepare(sql).all(...params) };
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === './database') return { url: 'test:prediction-db', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:prediction-db')
-      return {
-        format: 'module',
-        source: 'export const database=async()=>globalThis.__predictionDb;',
-        shortCircuit: true,
-      };
-    return next(url, context);
-  },
-});
-after(() => {
-  hooks.deregister();
-  db.close();
-  if (hadDb) globalThis.__predictionDb = previousDb;
-  else delete globalThis.__predictionDb;
-});
+import { beforeEach, test } from 'node:test';
+import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+
+registerSqliteStandIn();
+const { freshDatabase } = await import('../test/fresh-database.ts');
+const { addCategory, addedId, addLending, liquid, replaceAccounts } =
+  await import('../test/app-data.ts');
+const { dateFromEpochDay } = await import('./database.ts');
+const { createPerson } = await import('./lending.ts');
+const { addQuickTransaction } = await import('./quick-add-tags.ts');
+const { addTransfer } = await import('./transfers.ts');
 const { listCategoryEvidence } = await import('./category-prediction-history.ts');
-test('history isolates type and Currency and excludes linked lending', async () => {
-  db.exec(`CREATE TABLE categories(id, type, name);
-    CREATE TABLE transactions(id, kind, categoryId, date, note);
-    CREATE TABLE legs(transactionId, accountId, personId, currencyCode, amountMinor);
-    INSERT INTO categories VALUES(1,'EXPENSE','Food'),(2,'EXPENSE','Transport'),(3,'INCOME','Salary');
-    INSERT INTO transactions VALUES
-    (1,'EXPENSE',1,1,NULL),
-    (2,'EXPENSE',1,1,NULL),
-    (3,'LENDING',1,1,NULL),
-    (5,'EXPENSE',2,1,NULL),
-    (6,'INCOME',3,1,NULL);
-    INSERT INTO legs VALUES
-    (1,1,NULL,'BDT',-100),
-    (2,2,NULL,'USD',-100),
-    (3,1,NULL,'BDT',-100),
-    (3,NULL,1,'BDT',100),
-    (5,1,NULL,'BDT',-100),
-    (6,1,NULL,'BDT',100);`);
-  const rows = await listCategoryEvidence('EXPENSE', 'BDT');
-  assert.deepEqual(
-    rows.map((r) => [r.categoryId, r.accountId, r.amountMinor]),
-    [
-      [1, 1, 100],
-      [2, 1, 100],
-    ],
+
+const day = 20000;
+let taka;
+let dollars;
+let food;
+let transport;
+let salary;
+
+beforeEach(async () => {
+  await freshDatabase();
+  [taka, dollars] = await replaceAccounts(
+    liquid('Taka', '0', 'BDT'),
+    liquid('Dollars', '0', 'USD'),
   );
+  food = await addCategory('Food', 'EXPENSE');
+  transport = await addCategory('Transport', 'EXPENSE');
+  salary = await addCategory('Salary', 'INCOME');
 });
-test('history includes the note of each Transaction', async () => {
-  db.exec(`INSERT INTO transactions VALUES
-    (7,'EXPENSE',1,2,'Shwapno'),
-    (8,'EXPENSE',1,3,NULL);
-    INSERT INTO legs VALUES
-    (7,1,NULL,'EUR',-500),
-    (8,1,NULL,'EUR',-700);`);
-  const rows = await listCategoryEvidence('EXPENSE', 'EUR');
-  assert.deepEqual(
-    rows.map((r) => [r.amountMinor, r.day, r.note]),
-    [
-      [500, 2, 'Shwapno'],
-      [700, 3, null],
-    ],
+
+/** Saves an Expense or Income, from Taka on `day` unless the input says otherwise. */
+function add(input) {
+  return addQuickTransaction(
+    {
+      type: 'EXPENSE',
+      accountId: taka,
+      date: dateFromEpochDay(day),
+      note: null,
+      ...input,
+    },
+    '',
   );
+}
+
+test('history isolates type and Currency and leaves out lending and Transfers', async () => {
+  await add({ categoryId: food, amountMinor: 100 });
+  await add({ categoryId: food, amountMinor: 200, accountId: dollars });
+  await add({ categoryId: transport, amountMinor: 300 });
+  await add({ type: 'INCOME', categoryId: salary, amountMinor: 400 });
+  const person = await createPerson('Rafi');
+  await addLending({
+    date: day,
+    personId: person.id,
+    kind: 'LEND',
+    amountMinor: 500,
+    accountId: taka,
+  });
+  await addTransfer({
+    amountMinor: 600,
+    fromAccountId: taka,
+    toAccountId: dollars,
+    receivedAmountMinor: 6,
+    note: null,
+    date: dateFromEpochDay(day),
+  });
+
+  assert.deepEqual(await listCategoryEvidence('EXPENSE', 'BDT'), [
+    { categoryId: food, accountId: taka, amountMinor: 100, day, note: null },
+    { categoryId: transport, accountId: taka, amountMinor: 300, day, note: null },
+  ]);
+  assert.deepEqual(await listCategoryEvidence('INCOME', 'BDT'), [
+    { categoryId: salary, accountId: taka, amountMinor: 400, day, note: null },
+  ]);
+  assert.deepEqual(await listCategoryEvidence('EXPENSE', 'USD'), [
+    { categoryId: food, accountId: dollars, amountMinor: 200, day, note: null },
+  ]);
+});
+
+test('history includes the day and note of each Transaction', async () => {
+  await add({
+    categoryId: food,
+    amountMinor: 500,
+    date: dateFromEpochDay(day - 2),
+    note: 'Shwapno',
+  });
+  await add({ categoryId: food, amountMinor: 700, date: dateFromEpochDay(day - 1) });
+
+  assert.deepEqual(await listCategoryEvidence('EXPENSE', 'BDT'), [
+    { categoryId: food, accountId: taka, amountMinor: 500, day: day - 2, note: 'Shwapno' },
+    { categoryId: food, accountId: taka, amountMinor: 700, day: day - 1, note: null },
+  ]);
+});
+
+test('an Income without a Category, such as a reimbursement, gives no history', async () => {
+  const person = await createPerson('Rafi');
+  const expenseId = await addedId(() =>
+    add({
+      categoryId: food,
+      amountMinor: 1000,
+      shares: [{ personId: person.id, amountMinor: 500 }],
+    }),
+  );
+  await add({
+    type: 'INCOME',
+    categoryId: null,
+    amountMinor: 500,
+    reimbursement: { expenseId, personId: person.id },
+  });
+
+  assert.deepEqual(await listCategoryEvidence('INCOME', 'BDT'), []);
 });

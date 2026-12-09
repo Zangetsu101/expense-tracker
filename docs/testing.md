@@ -51,23 +51,31 @@ functions, such as `createAccount`. Assert the result on the screen or with a pu
 
 The stand-in also gives the tests control of the store:
 
-- `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`.
+- `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`. With
+  `{ table }`, it holds only the statements that use that table, so the other reads finish.
 - `failQueries(error, { table, writes })` makes reads or writes fail, as a failing disk does.
   `failCommits(error)` makes transactions roll back.
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
 - `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
-- `sqlite` is the store itself. Use it only for rows that no public read returns, for state at
-  the moment of a data change, or for a write that the screen must not see.
+- `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.
+  Use `sqlite` only for rows that no public read returns, for state at the moment of a data
+  change, or for a write that the screen must not see.
+
+A write tells the screen about the change when it returns. The refresh after it starts on the
+next tick, so the screen does not show it at the end of `act`. After `await act(() => write())`,
+use `waitFor` or `findBy*` to assert the pending refresh or its result.
 
 Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
 replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that
-a write adds.
+a write adds. To read what a screen saved, call `recordAddedIds()` before the screen opens,
+and read each id with a public read.
 
 For examples, see [`screen.test.tsx`](../src/features/accounts/screen.test.tsx),
-[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx) and the
-receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx).
+[`investment-screen.test.tsx`](../src/features/accounts/investment-screen.test.tsx), the
+receipt [`screen.test.tsx`](../src/features/receipt/screen.test.tsx) and the Quick Add
+[`screen.test.tsx`](../src/features/quick-add/screen.test.tsx).
 
 ## Queries and interactions
 
