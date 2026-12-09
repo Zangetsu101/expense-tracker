@@ -1,19 +1,13 @@
 import type { ReactNode } from 'react';
 import { act, screen, userEvent } from '@testing-library/react-native';
-import {
-  archiveAccount,
-  createAccount,
-  deleteAccount,
-  listManagedAccounts,
-  setFavoriteAccount,
-  type AccountInput,
-} from '@/lib/accounts';
+import { archiveAccount, setFavoriteAccount, type AccountInput } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { recordValuation } from '@/lib/investments';
 import { createQueryClient } from '@/lib/query-client';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
-import { failQueries, holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
+import { failReadsAfterNextChange, replaceAccounts, storedAccount } from '@/test/app-data';
+import { holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
 import { renderWithQueries } from '@/test/render-with-queries';
@@ -57,18 +51,6 @@ const bank: AccountInput = {
   openingBalance: '500',
   kind: 'LIQUID',
 };
-
-/** Replaces the Cash Account of a new install with these Accounts, and returns the new ids. */
-async function replaceAccounts(...inputs: AccountInput[]) {
-  for (const { id } of await listManagedAccounts()) await deleteAccount(id);
-  for (const input of inputs) await createAccount(input);
-  const accounts = await listManagedAccounts();
-  return inputs.map((input) => accounts.find((account) => account.name === input.name)!.id);
-}
-
-async function storedAccount(name: string) {
-  return (await listManagedAccounts()).find((account) => account.name === name);
-}
 
 function payDividend(investmentAccountId: number, accountId: number, amountMinor: number) {
   return addQuickTransaction(
@@ -262,8 +244,7 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(await screen.findByText('+$20.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
 
-  // The Transfer writes legs without reading them, so only the refresh after it fails.
-  const recover = failQueries(new Error('Balance unavailable'), { table: 'legs' });
+  const recover = failReadsAfterNextChange(new Error('Balance unavailable'));
   await act(() =>
     addTransfer({ amountMinor: 1000, fromAccountId: bankId, toAccountId: fundId, note: null }),
   );

@@ -5,7 +5,8 @@ import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
 
 registerSqliteStandIn();
-const { failQueries, sqlite } = await import('../test/expo-sqlite-stand-in.ts');
+const { failCommits, sqlite } = await import('../test/expo-sqlite-stand-in.ts');
+const { storedAccount } = await import('../test/app-data.ts');
 const { freshDatabase } = await import('../test/fresh-database.ts');
 const { subscribeDataChanges } = await import('./data-changes.ts');
 const { recordValuation } = await import('./investments.ts');
@@ -25,7 +26,6 @@ const {
 
 beforeEach(freshDatabase);
 
-const named = async (name) => (await listManagedAccounts()).find((a) => a.name === name);
 const favorite = async () => (await listManagedAccounts()).find((a) => a.isFavorite === 1);
 
 test('opening balance parses exact minor units, including negative and zero', () => {
@@ -63,10 +63,10 @@ test('creation validates before writing, parameterizes names and stores currency
     createAccount({ name: ' savings ', currencyCode: 'EUR', openingBalance: '0', kind: 'LIQUID' }),
     /already exists/,
   );
-  const obrien = await named("O'Brien; DROP TABLE accounts; --");
+  const obrien = await storedAccount("O'Brien; DROP TABLE accounts; --");
   assert.equal(obrien.currencyCode, 'BDT');
   assert.equal(obrien.openingBalanceMinor, -1001);
-  const savings = await named('Savings');
+  const savings = await storedAccount('Savings');
   assert.equal(savings.openingBalanceMinor, 2500);
   await setFavoriteAccount(savings.id);
   assert.equal((await listManagedAccounts())[0].name, 'Savings');
@@ -90,8 +90,7 @@ test('Account cache notification follows commit and excludes failed writes', asy
     assert.equal(events.length, 1);
     assert.equal(events[0].inTransaction, false, 'observers must only see committed writes');
     assert.ok(events[0].found);
-    // The Account row is written first, so the rollback must remove it.
-    const recover = failQueries(new Error('Disk full'), { table: 'credit_cards', writes: true });
+    const recover = failCommits(new Error('Disk full'));
     await assert.rejects(
       createAccount({
         name: 'Rolled back notification',
@@ -102,7 +101,7 @@ test('Account cache notification follows commit and excludes failed writes', asy
       /Disk full/,
     );
     recover();
-    assert.equal(await named('Rolled back notification'), undefined);
+    assert.equal(await storedAccount('Rolled back notification'), undefined);
     assert.equal(events.length, 1, 'rollback must not refresh the cache');
     await assert.rejects(
       createAccount({
@@ -309,7 +308,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
   assert.equal(afterParentDelete.find((a) => a.id === card.id).card.parentAccountId, null);
   assert.equal(
     (await favorite()).id,
-    (await named('Cash')).id,
+    (await storedAccount('Cash')).id,
     'favorite moves to the first active Liquid Account or Credit Card by name',
   );
 
@@ -431,12 +430,15 @@ test('deleteAccount notifies listeners after commit and clears favoriteAccountId
   try {
     await deleteAccount(solo.id);
     assert.equal(notifications, 1);
-    assert.equal(
-      sqlite.prepare("SELECT value FROM app_settings WHERE key = 'favoriteAccountId'").get(),
-      undefined,
-    );
     await assert.rejects(deleteAccount(999999), /Account not found/);
     assert.equal(notifications, 1, 'failed delete must not notify');
+    const cash = await storedAccount('Cash');
+    await restoreAccount(cash.id);
+    assert.equal(
+      (await favorite())?.id,
+      cash.id,
+      'a restored Account becomes the favorite only when no favorite is saved',
+    );
   } finally {
     unsubscribe();
   }

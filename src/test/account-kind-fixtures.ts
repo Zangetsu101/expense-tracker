@@ -13,12 +13,6 @@ export type FixtureAccount = { id: number; name: string } & ArchivableAccount;
 export function accountFixtureDb(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   db.exec(legsSchema);
-  addAccountFixtures(db);
-  return db;
-}
-
-/** Adds the fixture Accounts of `accountFixtureDb()` to a database that has no Accounts. */
-export function addAccountFixtures(db: DatabaseSync) {
   db.exec(`INSERT INTO accounts (id, name, currencyCode, archived) VALUES
     (1, 'Cash', 'USD', 0), (2, 'Old cash', 'USD', 1),
     (3, 'Card', 'USD', 0), (4, 'Old card', 'USD', 1),
@@ -26,6 +20,7 @@ export function addAccountFixtures(db: DatabaseSync) {
     (7, 'Paid card', 'USD', 0);
     INSERT INTO credit_cards (accountId, parentAccountId) VALUES (3, NULL), (4, NULL), (7, 1);
     INSERT INTO investments (accountId) VALUES (5), (6);`);
+  return db;
 }
 
 /**

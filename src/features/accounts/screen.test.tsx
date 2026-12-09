@@ -4,8 +4,6 @@ import { act, screen, userEvent, waitFor, within } from '@testing-library/react-
 import {
   archiveAccount,
   createAccount,
-  deleteAccount,
-  listManagedAccounts,
   setFavoriteAccount,
   type AccountInput,
 } from '@/lib/accounts';
@@ -13,6 +11,12 @@ import { emptyCardSettings } from '@/lib/account-kind';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
+import {
+  addAccounts,
+  failReadsAfterNextChange,
+  replaceAccounts,
+  storedAccount,
+} from '@/test/app-data';
 import { failQueries, holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
@@ -53,23 +57,6 @@ const creditCard = (
   kind: 'CREDIT_CARD',
   card: { ...emptyCardSettings, parentAccountId },
 });
-
-/** Replaces the Cash Account of a new install with these Accounts, and returns the new ids. */
-async function replaceAccounts(...inputs: AccountInput[]) {
-  for (const { id } of await listManagedAccounts()) await deleteAccount(id);
-  return addAccounts(...inputs);
-}
-
-/** Creates the Accounts in order, and returns the id of each one. */
-async function addAccounts(...inputs: AccountInput[]) {
-  for (const input of inputs) await createAccount(input);
-  const accounts = await listManagedAccounts();
-  return inputs.map((input) => accounts.find((account) => account.name === input.name)!.id);
-}
-
-async function storedAccount(name: string) {
-  return (await listManagedAccounts()).find((account) => account.name === name);
-}
 
 const day1 = new Date(2026, 10, 9, 12);
 const day2 = new Date(2026, 10, 10, 12);
@@ -312,19 +299,21 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   await renderWithQueries(<AccountsScreen />);
   await screen.findByText('1 account');
 
-  // Only the Account reads use Credit Cards, so the Lending refresh and the write succeed.
-  const recover = failQueries(new Error('Disk error'), { table: 'credit_cards' });
+  const recover = failReadsAfterNextChange(new Error('Disk error'));
   await act(() => createAccount(liquid('Bank', '7')));
 
   expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
+  expect(screen.getByText('Could not refresh lending')).toBeOnTheScreen();
   expect(screen.getByText('Cash')).toBeOnTheScreen();
   expect(screen.getByText('1 account')).toBeOnTheScreen();
 
   recover();
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
+  const [retryAccounts] = screen.getAllByRole('button', { name: 'Retry' });
+  await user.press(retryAccounts);
 
   expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh accounts.')).not.toBeOnTheScreen();
+  expect(screen.getByText('Could not refresh lending')).toBeOnTheScreen();
 });
 
 describe('a change of day', () => {

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import {
+  failCommits,
+  failQueries,
+  holdQueries,
+  openDatabaseAsync,
+  resetQueryFaults,
+  sqlite,
+} from './expo-sqlite-stand-in.ts';
+
+// These tests check the parts of the expo-sqlite contract that the app uses.
+const db = await openDatabaseAsync('test.db');
+
+beforeEach(() => {
+  resetQueryFaults();
+  sqlite.exec('DROP TABLE IF EXISTS items; CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');
+});
+
+test('statements take an array, a list, or named values', async () => {
+  await db.runAsync('INSERT INTO items (name) VALUES (?)', ['a']);
+  await db.runAsync('INSERT INTO items (name) VALUES (?)', 'b');
+  const result = await db.runAsync('INSERT INTO items (name) VALUES ($name)', { $name: 'c' });
+  assert.deepEqual(result, { lastInsertRowId: 3, changes: 1 });
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items ORDER BY id'), [
+    { name: 'a' },
+    { name: 'b' },
+    { name: 'c' },
+  ]);
+  assert.deepEqual(await db.getFirstAsync('SELECT name FROM items WHERE id = ?', [2]), {
+    name: 'b',
+  });
+  assert.equal(await db.getFirstAsync('SELECT name FROM items WHERE id = ?', [9]), null);
+});
+
+test('transactions run one at a time and roll back on an error or a failed commit', async () => {
+  await Promise.all([
+    db.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync('INSERT INTO items (name) VALUES (?)', ['first']);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(sqlite.isTransaction, true);
+    }),
+    db.withExclusiveTransactionAsync((tx) =>
+      tx.runAsync('INSERT INTO items (name) VALUES (?)', ['second']),
+    ),
+  ]);
+  await assert.rejects(
+    db.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync('INSERT INTO items (name) VALUES (?)', ['thrown']);
+      throw new Error('task failed');
+    }),
+    /task failed/,
+  );
+  failCommits(new Error('Disk full'));
+  await assert.rejects(
+    db.withExclusiveTransactionAsync((tx) =>
+      tx.runAsync('INSERT INTO items (name) VALUES (?)', ['uncommitted']),
+    ),
+    /Disk full/,
+  );
+  assert.equal(db.isInTransactionSync(), false);
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items ORDER BY id'), [
+    { name: 'first' },
+    { name: 'second' },
+  ]);
+});
+
+test('a fault on a table fails only the reads or writes that use the table', async () => {
+  sqlite.exec('CREATE TABLE IF NOT EXISTS other (id INTEGER)');
+  const recover = failQueries(new Error('read failed'), { table: 'items' });
+  await assert.rejects(db.getAllAsync('SELECT * FROM items'), /read failed/);
+  await assert.rejects(db.getAllAsync('SELECT * FROM other JOIN items ON 1'), /read failed/);
+  await db.getAllAsync('SELECT * FROM other');
+  await db.runAsync('INSERT INTO items (name) VALUES (?)', ['written']);
+  recover();
+  failQueries(new Error('write failed'), { table: 'items', writes: true });
+  await assert.rejects(db.runAsync('UPDATE items SET name = ?', ['x']), /write failed/);
+  await assert.rejects(db.runAsync('INSERT INTO items (name) VALUES (?)', ['y']), /write failed/);
+  assert.deepEqual(await db.getAllAsync('SELECT name FROM items'), [{ name: 'written' }]);
+});
+
+test('a hold keeps statements pending until it is released or failed', async () => {
+  const first = holdQueries();
+  let done = false;
+  const read = db.getAllAsync('SELECT * FROM items').then(() => (done = true));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(done, false);
+  first.release();
+  await read;
+  const second = holdQueries();
+  const write = db.runAsync('INSERT INTO items (name) VALUES (?)', ['held']);
+  second.fail(new Error('held write failed'));
+  await assert.rejects(write, /held write failed/);
+  assert.deepEqual(await db.getAllAsync('SELECT * FROM items'), []);
+});
