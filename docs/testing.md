@@ -60,9 +60,10 @@ The stand-in also gives the tests control of the store:
 
 In a Node suite that opens its own `node:sqlite` database, pass
 `expoQueries(db)` from [`expo-queries.ts`](../src/test/expo-queries.ts) to a data function
-that takes a connection. To read a value that can be `null` or `undefined`, such as the
-result of `find()`, use `required()` from [`required.ts`](../src/test/required.ts). It fails
-the test when the value is missing.
+that takes a connection. If the function also needs transactions, use `expoConnection(db)`.
+To read a value that can be `null` or `undefined`, such as the result of `find()`, use
+`required()` from [`required.ts`](../src/test/required.ts). It fails the test when the value
+is missing. To also check the kind of the value, use `requiredKind()`.
 
 Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
 replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that

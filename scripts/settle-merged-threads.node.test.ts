@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { required } from '../src/test/required.ts';
 import {
   mergedBranches,
   selectMergedThreads,
@@ -183,12 +184,14 @@ function harness() {
 test('merge hook sends guarded automatic settlement and revokes credentials', async () => {
   const h = harness();
   assert.match(await settleMergedThreads(h.options), /Settled 1 thread/);
-  assert.equal(h.frames[0]?.tag, 'orchestration.dispatchCommand');
-  assert.deepEqual(h.frames[0]?.payload, {
+  const frame = required(h.frames[0]);
+  assert.equal(frame.tag, 'orchestration.dispatchCommand');
+  const payload = required(frame.payload);
+  assert.deepEqual(payload, {
     type: 'thread.auto-settle',
     threadId: thread.id,
     snapshotAt: thread.updatedAt,
-    commandId: h.frames[0]?.payload?.commandId,
+    commandId: payload.commandId,
   });
   assert.deepEqual(h.commands.at(-1), ['auth', 'session', 'revoke', 'credential']);
 });
@@ -285,10 +288,8 @@ test('running merged threads defer until the same run completes', async () => {
     h.frames.filter((f) => f._tag === 'Request').map((f) => f.tag),
     ['orchestration.subscribeShell', 'orchestration.dispatchCommand'],
   );
-  assert.equal(
-    h.frames.find((f) => f.tag === 'orchestration.dispatchCommand')?.payload?.threadId,
-    'thread',
-  );
+  const dispatch = required(h.frames.find((f) => f.tag === 'orchestration.dispatchCommand'));
+  assert.equal(required(dispatch.payload).threadId, 'thread');
   assert.deepEqual(h.commands.at(-1), ['auth', 'session', 'revoke', 'credential']);
 });
 
@@ -392,10 +393,10 @@ test('worker logs exact skip reasons with thread and run identity', async () => 
       { threadId: 'thread', runId: 'run', branch: 'feature', tip: 'tip', projectRoot: '/project' },
       h.options,
     );
-    const skipped = h.logs.find((log) => log.event === 'settlement-skipped');
-    assert.equal(skipped?.reason, reason);
-    assert.equal(skipped?.threadId, 'thread');
-    assert.equal(skipped?.runId, 'run');
+    const skipped = required(h.logs.find((log) => log.event === 'settlement-skipped'));
+    assert.equal(skipped.reason, reason);
+    assert.equal(skipped.threadId, 'thread');
+    assert.equal(skipped.runId, 'run');
     assert.ok(!JSON.stringify(h.logs).includes('sensitive command'));
     assert.ok(!JSON.stringify(h.logs).includes('secret'));
   }
@@ -448,7 +449,7 @@ test('snapshot omission keeps the subscription open until the same run completes
     },
   );
   assert.equal(h.frames.filter((f) => f.tag === 'orchestration.dispatchCommand').length, 1);
-  assert.equal(h.logs.at(-1)?.event, 'settlement-succeeded');
+  assert.equal(required(h.logs.at(-1)).event, 'settlement-succeeded');
 });
 
 test('an omitted thread waits for timeout rather than fetching premature state', async () => {

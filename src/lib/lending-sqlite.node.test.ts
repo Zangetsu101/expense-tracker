@@ -180,7 +180,10 @@ test('quick lending tags follow the linked Transaction and confirmation writes n
   );
   assert.equal(pending.status, 'confirmation_required');
   assert.equal((await api.listLendingEntries(p.id)).length, 1);
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Not yet'").get()?.n, 0);
+  assert.equal(
+    required(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Not yet'").get()).n,
+    0,
+  );
   await api.saveLendingEntry(
     input(p.id, 'RECEIVE_REPAYMENT', 200, { tagText: 'Confirmed', confirmOverpayment: true }),
   );
@@ -196,14 +199,18 @@ test('quick lending tags follow the linked Transaction and confirmation writes n
   sqlite.exec('DROP TRIGGER fail_lending_tags');
   assert.equal((await api.listLendingEntries(p.id)).length, 2);
   assert.equal(
-    sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Rollback lending'").get()?.n,
+    required(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Rollback lending'").get())
+      .n,
     0,
   );
 });
 
 test('create stores the ID that the caller chose and rejects an ID that is in use', async () => {
   assert.deepEqual(await api.createPerson(' Chosen ', 41), { id: 41, name: 'Chosen' });
-  assert.equal(sqlite.prepare('SELECT name FROM people WHERE id=41').get()?.name, 'Chosen');
+  assert.equal(
+    required(sqlite.prepare('SELECT name FROM people WHERE id=41').get()).name,
+    'Chosen',
+  );
   await assert.rejects(api.createPerson('Other', 41));
   await assert.rejects(api.createPerson('Zero', 0), /positive integer/);
 });

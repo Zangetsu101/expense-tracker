@@ -5,7 +5,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import { decodeV1 } from '../test/decode-v1.ts';
 import { required } from '../test/required.ts';
-import { expoQueries, type ExpoQueries } from '../test/expo-queries.ts';
+import { expoConnection } from '../test/expo-queries.ts';
 import { resolveSource } from '../test/node-source-resolve.ts';
 import { type AccountKind, emptyCardSettings } from './account-kind.ts';
 import type { AccountInput } from './accounts.ts';
@@ -13,24 +13,8 @@ import type { BackupV1 } from './backup-v1.ts';
 import type { BackupV2 } from './backup-v2.ts';
 import type { Backup, LegsBackup } from './backup.ts';
 
-type BackupTestDb = ExpoQueries & {
-  withExclusiveTransactionAsync(task: (tx: BackupTestDb) => Promise<void>): Promise<void>;
-};
-
 const sql = new DatabaseSync(':memory:');
-const adapter: BackupTestDb = {
-  ...expoQueries(sql),
-  async withExclusiveTransactionAsync(task) {
-    sql.exec('SAVEPOINT backup_test');
-    try {
-      await task(adapter);
-      sql.exec('RELEASE backup_test');
-    } catch (error) {
-      sql.exec('ROLLBACK TO backup_test; RELEASE backup_test');
-      throw error;
-    }
-  },
-};
+const adapter = expoConnection(sql);
 registerHooks({
   resolve: resolveSource({
     'expo-sqlite': 'test:sqlite',
@@ -603,15 +587,20 @@ test('snapshot reads every table in one transaction and restore preserves device
     "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('driveBackups', ?)",
     [schedule],
   );
-  // Each query of the adapter prepares a statement, so this checks every snapshot read.
-  const prepare = sql.prepare;
-  sql.prepare = (...args) => {
-    assert.equal(sql.isTransaction, true, 'snapshot read must share the database transaction');
-    return prepare.apply(sql, args);
-  };
-  const snapshot = await backupStore.snapshot().finally(() => {
-    sql.prepare = prepare;
+  const { getAllAsync, getFirstAsync } = adapter;
+  Object.assign(adapter, {
+    getAllAsync: async (...args: Parameters<typeof getAllAsync>) => {
+      assert.equal(sql.isTransaction, true, 'snapshot read must share the database transaction');
+      return getAllAsync(...args);
+    },
+    getFirstAsync: async (...args: Parameters<typeof getFirstAsync>) => {
+      assert.equal(sql.isTransaction, true, 'settings read must share the database transaction');
+      return getFirstAsync(...args);
+    },
   });
+  const snapshot = await backupStore
+    .snapshot()
+    .finally(() => Object.assign(adapter, { getAllAsync, getFirstAsync }));
   assert.ok(!encodeBackup(snapshot).includes('private@example.com'));
   await backupStore.replace(snapshot);
   assert.equal(

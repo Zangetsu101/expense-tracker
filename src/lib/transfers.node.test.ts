@@ -88,7 +88,7 @@ test('saves one same-currency transfer with a local date and no category', async
   assert.deepEqual(await balancesByName(), { ...noBalances, Cash: -1234, Bank: 1234 });
   // No read returns the category of a Transfer.
   assert.equal(
-    sqlite.prepare('SELECT categoryId FROM transactions WHERE id = ?').get(id)?.categoryId,
+    required(sqlite.prepare('SELECT categoryId FROM transactions WHERE id = ?').get(id)).categoryId,
     null,
   );
 });
@@ -106,7 +106,7 @@ test('a new Transfer tells listeners its id, date and both Accounts', async (t) 
 
   assert.deepEqual(saved, [
     // 2 January 2026 is epoch day 20455.
-    { id: saved[0]?.id, date: 20455, accountIds: [cash, bank] },
+    { id: required(saved[0]).id, date: 20455, accountIds: [cash, bank] },
   ]);
   assert.equal(required(await loadTransfer(required(saved[0]).id)).amountMinor, 100);
 });

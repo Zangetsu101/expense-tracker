@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { registerHooks } from 'node:module';
-import { type ExpoQueries, expoQueries } from '../test/expo-queries.ts';
+import { expoConnection } from '../test/expo-queries.ts';
 import { required } from '../test/required.ts';
 import type { CreateCategoryInput } from './categories.ts';
 
@@ -11,20 +11,7 @@ db.exec(
   'CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, parentId INTEGER REFERENCES categories(id), iconKey TEXT)',
 );
 db.exec('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-const adapter = {
-  ...expoQueries(db),
-  async withExclusiveTransactionAsync<T>(callback: (tx: ExpoQueries) => Promise<T>) {
-    db.exec('SAVEPOINT create_category');
-    try {
-      const result = await callback(adapter);
-      db.exec('RELEASE create_category');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK TO create_category; RELEASE create_category');
-      throw error;
-    }
-  },
-};
+const adapter = expoConnection(db);
 Object.assign(globalThis, { __categoriesTestDb: adapter });
 registerHooks({
   resolve(specifier, context, next) {

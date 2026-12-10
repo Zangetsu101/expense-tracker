@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { required } from '../src/test/required.ts';
 import { releaseThreadDevices, selectSettledThread } from './release-thread-devices.mjs';
 
 type Thread = {
@@ -122,12 +123,12 @@ test('settlement hook releases only the settled worktree thread and leaves devic
       headers: [],
     },
   ]);
-  assert.deepEqual(h.commands.at(-1)?.args, ['auth', 'session', 'revoke', 'credential']);
+  assert.deepEqual(required(h.commands.at(-1)).args, ['auth', 'session', 'revoke', 'credential']);
   assert.deepEqual(
-    h.commands[0]?.args.filter((_, i, a) => a[i - 1] === '--scope'),
+    required(h.commands[0]).args.filter((_, i, a) => a[i - 1] === '--scope'),
     ['orchestration:read', 'orchestration:operate'],
   );
-  assert.ok(h.commands[0]?.args.includes('1m'));
+  assert.ok(required(h.commands[0]).args.includes('1m'));
 });
 
 test('selection rejects active, running, foreign, absent, and ambiguous threads', () => {
@@ -160,14 +161,14 @@ test('invalid selection never closes a device and still revokes the credential',
   const h = harness([{ ...settled, settledOverride: null }]);
   await assert.rejects(releaseThreadDevices(h.options), /settled/);
   assert.equal(h.frames.length, 0);
-  assert.equal(h.commands.at(-1)?.args[2], 'revoke');
+  assert.equal(required(h.commands.at(-1)).args[2], 'revoke');
 });
 
 test('RPC failures fail the hook and revoke the credential', async () => {
   const h = harness();
   h.failRpc();
   await assert.rejects(releaseThreadDevices(h.options), /device.close failed/);
-  assert.equal(h.commands.at(-1)?.args[2], 'revoke');
+  assert.equal(required(h.commands.at(-1)).args[2], 'revoke');
 });
 
 test('dry run resolves the live thread without opening a device connection', async () => {
@@ -176,7 +177,7 @@ test('dry run resolves the live thread without opening a device connection', asy
   assert.equal(await releaseThreadDevices(h.options), 'Would release devices for thread settled.');
   assert.equal(h.frames.length, 0);
   assert.equal(h.requests.length, 1);
-  assert.equal(h.commands.at(-1)?.args[2], 'revoke');
+  assert.equal(required(h.commands.at(-1)).args[2], 'revoke');
 });
 
 test('missing hook environment fails before issuing credentials', async () => {
@@ -193,7 +194,7 @@ test('HTTP errors revoke credentials without exposing bearer tokens', async () =
     releaseThreadDevices(h.options),
     (error: Error) => /HTTP 500/.test(error.message) && !error.message.includes('bearer-secret'),
   );
-  assert.equal(h.commands.at(-1)?.args[2], 'revoke');
+  assert.equal(required(h.commands.at(-1)).args[2], 'revoke');
 });
 
 test('malformed or incomplete CLI credentials fail without revealing their contents', async () => {
@@ -221,6 +222,6 @@ test('an incomplete credential with a session id is revoked before failing', asy
       ? { stdout: JSON.stringify({ sessionId: 'credential' }) }
       : run(cli, args, options);
   await assert.rejects(releaseThreadDevices(h.options), /invalid credential response/);
-  assert.deepEqual(h.commands.at(-1)?.args, ['auth', 'session', 'revoke', 'credential']);
+  assert.deepEqual(required(h.commands.at(-1)).args, ['auth', 'session', 'revoke', 'credential']);
   assert.equal(h.requests.length, 0);
 });

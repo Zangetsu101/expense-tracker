@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { LendingKind, TestTransaction } from '../../test/ledger-rows.ts';
+import type { LendingAction } from '../../lib/ledger.ts';
+import type { TestTransaction } from '../../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
-import { required } from '../../test/required.ts';
+import { required, requiredKind } from '../../test/required.ts';
 import type { PeriodSetting } from './period.ts';
 
 registerSqliteStandIn();
@@ -47,11 +48,11 @@ const add = (
   });
 
 /** Reads the Credit Card with this id from the deck. */
-async function deckCard(id: number, today: number) {
-  const account = required((await homeDeckData(today)).accounts.find((a) => a.id === id));
-  assert.equal(account.kind, 'CREDIT_CARD');
-  return account;
-}
+const deckCard = async (id: number, today: number) =>
+  requiredKind(
+    (await homeDeckData(today)).accounts.find((a) => a.id === id),
+    'CREDIT_CARD',
+  );
 
 const month: PeriodSetting = { range: 'month', monthStart: 1 };
 type ListPage = Awaited<ReturnType<typeof homeListPage>>;
@@ -69,7 +70,7 @@ function seedList() {
   add(6, 'EXPENSE', 900, day(2025, 1, 21), 1);
 }
 /** Adds a lending Transaction for Sam. */
-function lend(id: number, kind: LendingKind, type: TestTransaction['type']) {
+function lend(id: number, kind: LendingAction, type: TestTransaction['type']) {
   sqlite.exec("INSERT OR IGNORE INTO people (id, name) VALUES (1, 'Sam')");
   add(id, type, 10000, day(2025, 1, 10), 1, 0, null, { lending: { personId: 1, kind } });
 }

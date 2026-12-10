@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardIndex, type DeckAccount, deckCards, pageDots } from './deck.ts';
+import { required } from '../../test/required.ts';
 
 const account = (
   id: number,
@@ -40,7 +41,7 @@ test('the deck starts with All accounts, then the favorite, then recent use, the
     ],
   );
   assert.equal(cards[0].account, null);
-  assert.equal(cards[1].account?.name, 'Cash');
+  assert.equal(required(cards[1].account).name, 'Cash');
 });
 
 test('one Account gets a single Pace card for that Account', () => {

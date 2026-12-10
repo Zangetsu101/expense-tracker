@@ -3,8 +3,8 @@ import { beforeEach, test } from 'node:test';
 import { emptyCardSettings } from './account-kind.ts';
 import { assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
-import { required } from '../test/required.ts';
-import type { AccountInput, ManagedAccount } from './accounts.ts';
+import { required, requiredKind } from '../test/required.ts';
+import type { AccountInput } from './accounts.ts';
 
 registerSqliteStandIn();
 const { failCommits, sqlite } = await import('../test/expo-sqlite-stand-in.ts');
@@ -28,12 +28,6 @@ const {
 
 beforeEach(freshDatabase);
 
-/** Returns the settings of a Credit Card, and fails the test for another kind of Account. */
-function cardOf(account: ManagedAccount | undefined) {
-  const found = required(account, 'Account');
-  assert.equal(found.kind, 'CREDIT_CARD');
-  return found.card;
-}
 const favorite = async () => (await listManagedAccounts()).find((a) => a.isFavorite === 1);
 
 test('opening balance parses exact minor units, including negative and zero', () => {
@@ -97,7 +91,10 @@ test('Account cache notification follows commit and excludes failed writes', asy
     });
     assert.equal(events.length, 1);
     assert.equal(events[0].inTransaction, false, 'observers must only see committed writes');
-    assert.equal(events[0].found?.id, required(await storedAccount('Cache notification')).id);
+    assert.equal(
+      required(events[0].found).id,
+      required(await storedAccount('Cache notification')).id,
+    );
     const recover = failCommits(new Error('Disk full'));
     await assert.rejects(
       createAccount({
@@ -198,7 +195,10 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     card: emptyCardSettings,
   });
   assert.equal(
-    cardOf((await listManagedAccounts()).find((a) => a.id === card.id)).parentAccountId,
+    requiredKind(
+      (await listManagedAccounts()).find((a) => a.id === card.id),
+      'CREDIT_CARD',
+    ).card.parentAccountId,
     null,
   );
   await updateAccount(card.id, {
@@ -244,11 +244,17 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
   assert.equal(required(afterArchive.find((a) => a.id === parent.id)).archived, true);
   assert.equal(required(afterArchive.find((a) => a.id === parent.id)).isFavorite, 0);
   assert.equal(
-    (await favorite())?.id,
+    required(await favorite()).id,
     card.id,
     'favorite moves to the first active Liquid Account or Credit Card by name',
   );
-  assert.equal(cardOf(afterArchive.find((a) => a.id === card.id)).parentAccountId, null);
+  assert.equal(
+    requiredKind(
+      afterArchive.find((a) => a.id === card.id),
+      'CREDIT_CARD',
+    ).card.parentAccountId,
+    null,
+  );
 
   await assert.rejects(
     createAccount({
@@ -264,7 +270,13 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
   await restoreAccount(parent.id);
   const afterRestore = await listManagedAccounts();
   assert.equal(required(afterRestore.find((a) => a.id === parent.id)).archived, false);
-  assert.equal(cardOf(afterRestore.find((a) => a.id === card.id)).parentAccountId, null);
+  assert.equal(
+    requiredKind(
+      afterRestore.find((a) => a.id === card.id),
+      'CREDIT_CARD',
+    ).card.parentAccountId,
+    null,
+  );
 
   for (const account of afterRestore.filter((a) => !a.archived)) await archiveAccount(account.id);
   assert.equal(
@@ -319,9 +331,15 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     afterParentDelete.some((a) => a.id === parent.id),
     false,
   );
-  assert.equal(cardOf(afterParentDelete.find((a) => a.id === card.id)).parentAccountId, null);
   assert.equal(
-    (await favorite())?.id,
+    requiredKind(
+      afterParentDelete.find((a) => a.id === card.id),
+      'CREDIT_CARD',
+    ).card.parentAccountId,
+    null,
+  );
+  assert.equal(
+    required(await favorite()).id,
     required(await storedAccount('Cash')).id,
     'favorite moves to the first active Liquid Account or Credit Card by name',
   );
@@ -415,7 +433,13 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
 
   const afterReject = await listManagedAccounts();
   assert.equal(required(afterReject.find((a) => a.id === usedBank.id)).isFavorite, 1);
-  assert.equal(cardOf(afterReject.find((a) => a.id === card.id)).parentAccountId, usedBank.id);
+  assert.equal(
+    requiredKind(
+      afterReject.find((a) => a.id === card.id),
+      'CREDIT_CARD',
+    ).card.parentAccountId,
+    usedBank.id,
+  );
 
   await createAccount({
     name: 'Valued Fund',
@@ -454,7 +478,7 @@ test('deleteAccount notifies listeners after commit, and a restored Account beco
     const cash = required(await storedAccount('Cash'));
     await restoreAccount(cash.id);
     assert.equal(
-      (await favorite())?.id,
+      required(await favorite()).id,
       cash.id,
       'a restored Account becomes the favorite only when no favorite is saved',
     );

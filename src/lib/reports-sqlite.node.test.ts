@@ -448,7 +448,8 @@ test('an expense with linked reimbursements cannot be deleted', async () => {
   sqlite.exec('DELETE FROM transactions WHERE id = 931');
   sqlite.exec('DELETE FROM transactions WHERE id = 930');
   assert.equal(
-    sqlite.prepare('SELECT COUNT(*) AS n FROM reimbursements WHERE expenseId = 930').get()?.n,
+    required(sqlite.prepare('SELECT COUNT(*) AS n FROM reimbursements WHERE expenseId = 930').get())
+      .n,
     0,
   );
 });

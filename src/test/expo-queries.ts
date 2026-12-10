@@ -13,6 +13,7 @@ function bind(params: unknown[]): SQLInputValue[] {
   return params as SQLInputValue[];
 }
 
+// node:sqlite returns rows without a prototype. Copy them, as expo-sqlite gives plain objects.
 const plain = <Row>(row: unknown) => ({ ...(row as object) }) as Row;
 
 /**
@@ -41,4 +42,29 @@ export function expoQueries(db: DatabaseSync): ExpoQueries {
     },
     isInTransactionSync: () => db.isTransaction,
   };
+}
+
+export type ExpoConnection = ExpoQueries & {
+  withExclusiveTransactionAsync(task: (tx: ExpoConnection) => Promise<void>): Promise<void>;
+};
+
+/**
+ * Gives `expoQueries(db)` and the transaction method of expo-sqlite. The transaction is a
+ * savepoint, so a task that fails changes nothing.
+ */
+export function expoConnection(db: DatabaseSync): ExpoConnection {
+  const connection: ExpoConnection = {
+    ...expoQueries(db),
+    async withExclusiveTransactionAsync(task) {
+      db.exec('SAVEPOINT test_transaction');
+      try {
+        await task(connection);
+        db.exec('RELEASE test_transaction');
+      } catch (error) {
+        db.exec('ROLLBACK TO test_transaction; RELEASE test_transaction');
+        throw error;
+      }
+    },
+  };
+  return connection;
 }

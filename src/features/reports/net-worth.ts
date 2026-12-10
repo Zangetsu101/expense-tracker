@@ -73,7 +73,10 @@ function owed(lending: LendingMove[], day: number) {
   return totals;
 }
 
-/** Net worth at each month end for the last `span` months, or from the first month with activity. */
+/**
+ * Net worth at each month end for the last `span` months, or from the first month with activity.
+ * The screen offers only the `NetWorthSpan` values, but the function works for any month count.
+ */
 export function netWorth(input: NetWorthInput, span: number | 'all'): NetWorth {
   const { accounts, rate, mainCurrency, today } = input;
   const ids = new Set(accounts.map((account) => account.id));

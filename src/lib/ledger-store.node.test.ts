@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accountFixtureDb } from '../test/account-kind-fixtures.ts';
 import { expoQueries } from '../test/expo-queries.ts';
-import { required } from '../test/required.ts';
+import { required, requiredKind } from '../test/required.ts';
 import type { Expense, NewTransaction } from './ledger.ts';
 import { insertTransaction, loadTransaction, updateTransaction } from './ledger-store.ts';
 
@@ -20,17 +20,10 @@ function ledger() {
     db.prepare('UPDATE accounts SET archived = 1 WHERE id = ?').run(accountId);
     return id;
   };
-  const count = () => db.prepare('SELECT count(*) AS n FROM transactions').get()?.n;
-  const loadExpense = async (id: number) => {
-    const transaction = required(await loadTransaction(tx, id));
-    assert.equal(transaction.kind, 'EXPENSE');
-    return transaction;
-  };
-  const loadTransfer = async (id: number) => {
-    const transaction = required(await loadTransaction(tx, id));
-    assert.equal(transaction.kind, 'TRANSFER');
-    return transaction;
-  };
+  const count = () => required(db.prepare('SELECT count(*) AS n FROM transactions').get()).n;
+  const loadExpense = async (id: number) => requiredKind(await loadTransaction(tx, id), 'EXPENSE');
+  const loadTransfer = async (id: number) =>
+    requiredKind(await loadTransaction(tx, id), 'TRANSFER');
   return { tx, saveThenArchive, count, loadExpense, loadTransfer };
 }
 const common = { date: 20000, note: null };
