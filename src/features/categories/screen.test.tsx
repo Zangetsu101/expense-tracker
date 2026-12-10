@@ -1,7 +1,7 @@
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import { createCategory, listManagedCategories, updateCategory } from '@/lib/categories';
-import { addCategory } from '@/test/app-data';
+import { createCategory, updateCategory } from '@/lib/categories';
+import { addCategory, storedCategory } from '@/test/app-data';
 import {
   failQueries,
   failReadsAfterNextCommit,
@@ -10,6 +10,7 @@ import {
 } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
+import { required } from '@/test/required';
 import { CategoriesScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -22,19 +23,10 @@ beforeEach(async () => {
 
 afterEach(() => jest.restoreAllMocks());
 
-async function renderScreen() {
-  const view = await renderWithQueries(<CategoriesScreen />);
-  return view;
-}
-
-/** Reads the saved Category with this name. */
-const storedCategory = async (name: string) =>
-  (await listManagedCategories()).find((category) => category.name === name);
-
 test('first load shows a skeleton and then the categories', async () => {
   await addCategory('Lunch', 'EXPENSE');
   const read = holdQueries();
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
 
   expect(screen.getByLabelText('Loading categories')).toBeOnTheScreen();
   await act(async () => read.release());
@@ -47,7 +39,7 @@ test('a failed first load shows an error, and Retry reads again', async () => {
   const user = userEvent.setup();
   await addCategory('Lunch', 'EXPENSE');
   const stopFailing = failQueries(new Error('Disk error'));
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
 
   expect(await screen.findByText('Could not load categories.')).toBeOnTheScreen();
   stopFailing();
@@ -61,7 +53,7 @@ test('a data change shows the new categories and keeps the search text', async (
   const user = userEvent.setup();
   await addCategory('Lunch', 'EXPENSE');
   await addCategory('Salary', 'INCOME');
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
   await user.type(await screen.findByLabelText('Search categories'), 'Lun');
 
   const refresh = holdQueriesAfterNextCommit();
@@ -81,7 +73,7 @@ test('a data change shows the new categories and keeps the search text', async (
 
 test('a data change replaces a renamed category', async () => {
   const lunch = await addCategory('Lunch', 'EXPENSE');
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
   await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
 
   await act(() => updateCategory(lunch, 'Brunch'));
@@ -93,7 +85,7 @@ test('a data change replaces a renamed category', async () => {
 test('a failed refresh keeps the categories and shows an alert with Retry', async () => {
   const user = userEvent.setup();
   await addCategory('Lunch', 'EXPENSE');
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
   await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
 
   const stopFailing = failReadsAfterNextCommit(new Error('Disk error'));
@@ -103,22 +95,29 @@ test('a failed refresh keeps the categories and shows an alert with Retry', asyn
   expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Salary, INCOME/ })).not.toBeOnTheScreen();
 
-  // A failing disk also fails the read of icon suggestions. Each alert has a Retry button.
+  // A failing disk also fails the read of icon suggestions. Its alert is above the other alert.
   expect(screen.getByText('Could not load icon suggestions.')).toBeOnTheScreen();
-
+  const retries = screen.getAllByRole('button', { name: 'Retry' });
+  expect(retries).toHaveLength(2);
+  const [retrySuggestions, retryCategories] = retries;
   stopFailing();
-  for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await user.press(retry);
 
+  await user.press(retrySuggestions);
+  await waitFor(() =>
+    expect(screen.queryByText('Could not load icon suggestions.')).not.toBeOnTheScreen(),
+  );
+  expect(screen.getByText('Could not refresh categories.')).toBeOnTheScreen();
+
+  await user.press(retryCategories);
   expect(await screen.findByRole('button', { name: /^Salary, INCOME/ })).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh categories.')).not.toBeOnTheScreen();
-  expect(screen.queryByText('Could not load icon suggestions.')).not.toBeOnTheScreen();
 });
 
 test('batch review starts checked and applies only the categories still selected', async () => {
   const user = userEvent.setup();
   await addCategory('Salary', 'INCOME');
   await addCategory('Deposit', 'INCOME');
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
 
   await user.press(await screen.findByRole('button', { name: 'Review suggested icons' }));
   const salaryRow = screen.getByRole('checkbox', { name: /^Salary, Income/, checked: true });
@@ -126,13 +125,13 @@ test('batch review starts checked and applies only the categories still selected
   await user.press(screen.getByRole('button', { name: 'Apply 1' }));
 
   expect(await screen.findByText('1 category icon applied.')).toBeOnTheScreen();
-  expect((await storedCategory('Salary'))?.emoji).toBeNull();
-  expect((await storedCategory('Deposit'))?.emoji).not.toBeNull();
+  expect(required(await storedCategory('Salary')).emoji).toBeNull();
+  expect(required(await storedCategory('Deposit')).emoji).toBe('➕');
 });
 
 test('choosing an editor suggestion fills the Emoji field and waits for Save', async () => {
   const user = userEvent.setup();
-  await renderScreen();
+  await renderWithQueries(<CategoriesScreen />);
 
   await user.press(await screen.findByRole('button', { name: 'Add' }));
   await user.type(screen.getByLabelText('New category name'), 'Supermarket');

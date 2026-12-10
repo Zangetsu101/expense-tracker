@@ -109,7 +109,7 @@ test('a failed load shows an error, and Retry shows the ledger', async () => {
 });
 
 test('an unknown person shows the error', async () => {
-  await renderScreen(sam.id + 1);
+  await renderScreen(9999);
 
   expect(await screen.findByText('Could not load this person')).toBeOnTheScreen();
 });
@@ -205,8 +205,7 @@ test('a balance offers its direction actions and a write-off starts at the open 
 
   expect(await screen.findByText('$0.00 repaid · $12.00 written off of $25.00')).toBeOnTheScreen();
   const { entries, totals } = await loadPersonLedger(rafi.id);
-  expect(entries[0]).toMatchObject({
-    kind: 'WRITE_OFF_LENT',
+  expect(entries.find((entry) => entry.kind === 'WRITE_OFF_LENT')).toMatchObject({
     currencyCode: 'USD',
     amountMinor: 1200,
   });

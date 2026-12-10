@@ -2,9 +2,15 @@ import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
 import { createPerson } from '@/lib/lending';
-import { addQuickTransaction, type QuickAddInput } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
-import { addCategory, addedId, liquid, replaceAccounts } from '@/test/app-data';
+import {
+  addCategory,
+  addExpense,
+  addIncome,
+  liquid,
+  replaceAccounts,
+  type QuickAddOptions,
+} from '@/test/app-data';
 import {
   failQueries,
   failReadsAfterNextCommit,
@@ -12,7 +18,7 @@ import {
   holdQueriesAfterNextCommit,
 } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
-import { renderWithQueries } from '@/test/render-with-queries';
+import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { TransactionSearchScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -52,35 +58,18 @@ beforeEach(async () => {
 });
 afterEach(() => jest.useRealTimers());
 
-/** Adds a $12.50 Expense for Food from Cash on `day`, unless `options` give other values. */
-const expense = (note: string, options: Partial<QuickAddInput> = {}) =>
-  addedId(() =>
-    addQuickTransaction(
-      {
-        type: 'EXPENSE',
-        amountMinor: 1250,
-        accountId: cash,
-        categoryId: food,
-        date: day,
-        note,
-        ...options,
-      },
-      '',
-    ),
-  );
+/** Where and when a Transaction is added, unless a test gives another Account or day. */
+type Placement = { accountId?: number; date?: Date };
 
-/** Adds an Income with no Category and no note on `day`, unless `options` give other values. */
-const income = (accountId: number, amountMinor: number, options: Partial<QuickAddInput> = {}) =>
-  expense('', { type: 'INCOME', accountId, amountMinor, categoryId: null, note: null, ...options });
+/** Adds a $12.50 Expense for Food, from Cash on `day` unless `options` say otherwise. */
+const expense = (
+  note: string,
+  { accountId = cash, date = day, ...options }: Placement & QuickAddOptions = {},
+) => addExpense(accountId, 1250, date, { categoryId: food, note, ...options });
 
 /** Adds the Expenses `Row <from>` to `Row <from + count - 1>`. */
 async function addRows(count: number, from = 1) {
   for (let index = from; index < from + count; index++) await expense(`Row ${index}`);
-}
-
-async function renderScreen() {
-  const view = await renderWithQueries(<TransactionSearchScreen />);
-  return view;
 }
 
 /** The accessible name of a result row starts with its note, then its Category. */
@@ -94,16 +83,11 @@ test.each([
   ['accounts', 'accounts'],
 ] as const)('only the %s read uses its table', async (read, key) => {
   await expense('Row 1');
-  const view = await renderScreen();
+  const view = await renderWithQueries(<TransactionSearchScreen />);
   await screen.findByRole('button', { name: receipt('Row 1') });
   const hold = holdQueries(searchReadTables[read]);
   await act(async () => void view.client.invalidateQueries());
-  const fetching = () =>
-    view.client
-      .getQueryCache()
-      .findAll({ fetchStatus: 'fetching' })
-      .map((query) => query.queryKey[0]);
-  await waitFor(() => expect(fetching()).toEqual([key]));
+  await waitFor(() => expect(fetchingReads(view.client, ([read]) => read)).toEqual([key]));
   await act(async () => hold.release());
 });
 
@@ -112,7 +96,7 @@ test('first load shows a skeleton and then the results, and the search field sta
   await expense('Row 1');
   await expense('Lunch');
   const read = holdQueries();
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
 
   expect(screen.getByLabelText('Loading results')).toBeOnTheScreen();
   await user.type(screen.getByLabelText('Search transactions'), 'Ro');
@@ -126,7 +110,7 @@ test('first load shows a skeleton and then the results, and the search field sta
 });
 
 test('no results shows the empty text', async () => {
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
 
   expect(await screen.findByText('No transactions match')).toBeOnTheScreen();
   expect(screen.getByText('0 results')).toBeOnTheScreen();
@@ -137,7 +121,7 @@ test('a failed search shows an error, and Retry reads again with the search text
   await expense('Row 1');
   await expense('Lunch');
   const stopFailing = failQueries(new Error('Disk error'), searchReadTables.results);
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
   expect(await screen.findByText('Couldn’t load results')).toBeOnTheScreen();
 
   await user.type(screen.getByLabelText('Search transactions'), 'Row');
@@ -152,7 +136,7 @@ test('a failed search shows an error, and Retry reads again with the search text
 
 test('a data change shows the new results', async () => {
   await expense('Row 1');
-  const view = await renderScreen();
+  const view = await renderWithQueries(<TransactionSearchScreen />);
   await screen.findByRole('button', { name: receipt('Row 1') });
 
   const refresh = holdQueriesAfterNextCommit();
@@ -171,7 +155,7 @@ test('a data change shows the new results', async () => {
 test('a failed refresh keeps the results and shows an alert with Retry', async () => {
   const user = userEvent.setup();
   await expense('Row 1');
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
   await screen.findByRole('button', { name: receipt('Row 1') });
 
   const stopFailing = failReadsAfterNextCommit(new Error('Disk error'));
@@ -190,7 +174,7 @@ test('a failed refresh keeps the results and shows an alert with Retry', async (
 test('Load more reads the next page, and a failed page shows an alert with Retry', async () => {
   const user = userEvent.setup();
   await addRows(53);
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
   expect(await screen.findByText('50+ results · 50 USD loaded')).toBeOnTheScreen();
 
   const stopFailing = failQueries(new Error('Disk error'), searchReadTables.results);
@@ -214,7 +198,7 @@ describe('a change of search text', () => {
 
   test('keeps the previous results visible and muted until the new results arrive', async () => {
     const user = userEvent.setup();
-    const view = await renderScreen();
+    const view = await renderWithQueries(<TransactionSearchScreen />);
     expect(await screen.findByRole('button', { name: receipt('Row 1') })).toBeOnTheScreen();
 
     const read = holdQueries(searchReadTables.results);
@@ -233,7 +217,7 @@ describe('a change of search text', () => {
   test('during a pending read shows only the results of the new text', async () => {
     const user = userEvent.setup();
     const read = holdQueries(searchReadTables.results);
-    const view = await renderScreen();
+    const view = await renderWithQueries(<TransactionSearchScreen />);
     await waitFor(() => expect(view.client.isFetching()).toBe(1));
 
     await user.type(screen.getByLabelText('Search transactions'), 'x');
@@ -247,7 +231,7 @@ describe('a change of search text', () => {
   test('a return to failed text reads again', async () => {
     const user = userEvent.setup();
     const stopFailing = failQueries(new Error('Disk error'), searchReadTables.results);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(await screen.findByText('Couldn’t load results')).toBeOnTheScreen();
     stopFailing();
 
@@ -267,7 +251,7 @@ test('opens with the search and the Account that Home passes', async () => {
   await expense('Lunch', { accountId: bank });
   mockParams.accountId = String(bank);
   mockParams.query = 'rahim';
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
 
   expect(await screen.findByRole('button', { name: /^Lunch with Rahim, Food/ })).toBeOnTheScreen();
   expect(screen.getByText('1 result · 1 USD')).toBeOnTheScreen();
@@ -285,7 +269,7 @@ test('opens with the Category, the dates and the type that a report row passes',
   mockParams.startDate = '2026-11-01';
   mockParams.endDate = '2026-11-30';
   mockParams.type = 'EXPENSE';
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
 
   expect(await screen.findByText('2 results · 2 USD')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: /^Latte, Coffee/ })).toBeOnTheScreen();
@@ -296,12 +280,12 @@ test('opens with the Category, the dates and the type that a report row passes',
 
 test('ignores route filters that are not valid', async () => {
   await expense('Lunch', { categoryId: null });
-  await income(cash, 500);
+  await addIncome(cash, 500, day);
   mockParams.categoryId = 'x';
   mockParams.startDate = '2026-11-31';
   mockParams.endDate = '2026-11-30';
   mockParams.type = 'LOAN';
-  await renderScreen();
+  await renderWithQueries(<TransactionSearchScreen />);
 
   expect(await screen.findByText('2 results · 2 USD')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Edit filters' })).toBeOnTheScreen();
@@ -317,7 +301,7 @@ describe('active filter chips', () => {
   test('show "Selected" until the names load, and a chip press clears its filter', async () => {
     const user = userEvent.setup();
     const accounts = holdQueries(searchReadTables.accounts);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
 
     expect(await screen.findByRole('button', { name: receipt('Groceries') })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: receipt('Lunch') })).not.toBeOnTheScreen();
@@ -333,7 +317,7 @@ describe('active filter chips', () => {
   test('show "Selected" when the names fail to load, and a chip press still clears its filter', async () => {
     const user = userEvent.setup();
     failQueries(new Error('Disk error'), searchReadTables.accounts);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     await screen.findByRole('button', { name: receipt('Groceries') });
 
     expect(screen.getByRole('button', { name: 'Account: Selected ×' })).toBeOnTheScreen();
@@ -349,8 +333,8 @@ describe('the filter modal', () => {
   test('applies the chosen account and type', async () => {
     const user = userEvent.setup();
     await expense('Groceries', { accountId: bank });
-    await income(bank, 500, { note: 'Pay' });
-    await renderScreen();
+    await addIncome(bank, 500, day, { note: 'Pay' });
+    await renderWithQueries(<TransactionSearchScreen />);
     await screen.findByRole('button', { name: receipt('Lunch') });
 
     await user.press(screen.getByRole('button', { name: 'Edit filters' }));
@@ -367,7 +351,7 @@ describe('the filter modal', () => {
   test('shows an error with Retry for the options, and the other filters stay usable', async () => {
     const user = userEvent.setup();
     const stopFailing = failQueries(new Error('Disk error'), searchReadTables.accounts);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     await screen.findByRole('button', { name: receipt('Lunch') });
 
     await user.press(screen.getByRole('button', { name: 'Edit filters' }));
@@ -385,7 +369,7 @@ describe('the filter modal', () => {
   test('shows a skeleton for the options while they load', async () => {
     const user = userEvent.setup();
     const options = holdQueries(searchReadTables.accounts);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     await screen.findByRole('button', { name: receipt('Lunch') });
 
     await user.press(screen.getByRole('button', { name: 'Edit filters' }));
@@ -405,7 +389,7 @@ describe('the shared row', () => {
       excludeFromReport: true,
       shares: [{ personId: rafi.id, amountMinor: 500 }],
     });
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(
       await screen.findByRole('button', {
         name: 'Monitor, Food · Cash, −$12.50, $5.00 owed, Excluded',
@@ -421,8 +405,10 @@ describe('the shared row', () => {
       date: new Date(2025, 10, 6, 12),
       shares: [{ personId: rafi.id, amountMinor: 300 }],
     });
-    await income(cash, 300, { reimbursement: { expenseId: coffeeId, personId: rafi.id } });
-    await renderScreen();
+    await addIncome(cash, 300, day, {
+      reimbursement: { expenseId: coffeeId, personId: rafi.id },
+    });
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(
       await screen.findByRole('button', {
         name: 'Reimbursement from Rafi, for Coffee · 6 Nov · Cash, +$3.00',
@@ -438,7 +424,7 @@ describe('the shared row', () => {
       note: null,
       date: day,
     });
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(
       await screen.findByRole('button', { name: 'Cash → Bank, Transfer, $12.50' }),
     ).toBeOnTheScreen();
@@ -447,7 +433,7 @@ describe('the shared row', () => {
   test('day headers name the weekday, and the year of another year', async () => {
     await expense('Lunch');
     await expense('Tea', { date: new Date(2025, 10, 7, 12) });
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(await screen.findByRole('header', { name: '8 Nov 2025 · Sat' })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: '7 Nov 2025 · Fri' })).toBeOnTheScreen();
   });
@@ -462,7 +448,7 @@ describe('the shared row', () => {
       date: day,
     });
     mockParams.accountId = String(cash);
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     expect(await screen.findByRole('button', { name: 'Lunch, Food, −$12.50' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'To Bank, Transfer, −$12.50' })).toBeOnTheScreen();
   });
@@ -470,7 +456,7 @@ describe('the shared row', () => {
   test('opens the receipt of the row', async () => {
     const user = userEvent.setup();
     const lunch = await expense('Lunch');
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     await user.press(await screen.findByRole('button', { name: receipt('Lunch') }));
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/transaction/[id]',
@@ -488,7 +474,7 @@ describe('clearing filters', () => {
     mockParams.accountId = String(bank);
     mockParams.type = 'EXPENSE';
     mockParams.query = 'lunch';
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
     await screen.findByRole('button', { name: receipt('Lunch at Bank') });
     expect(screen.queryByRole('button', { name: receipt('Lunch anywhere') })).not.toBeOnTheScreen();
 
@@ -509,7 +495,7 @@ describe('clearing filters', () => {
     const user = userEvent.setup();
     await expense('Lunch');
     mockParams.type = 'INCOME';
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
 
     expect(await screen.findByText('Try clearing a filter.')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Clear filters' }));
@@ -521,7 +507,7 @@ describe('clearing filters', () => {
     const user = userEvent.setup();
     await expense('Lunch');
     mockParams.query = 'zzz';
-    await renderScreen();
+    await renderWithQueries(<TransactionSearchScreen />);
 
     expect(await screen.findByText('Try another search.')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeOnTheScreen();

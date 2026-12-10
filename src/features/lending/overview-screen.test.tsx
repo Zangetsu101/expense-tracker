@@ -1,4 +1,4 @@
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { epochDay } from '@/lib/database';
 import { createPerson, type LendingInput } from '@/lib/lending';
@@ -70,6 +70,13 @@ test('open people sort by balance, followed by settled people', async () => {
     'Kai, Settled',
     'Add entry',
   ]);
+  expect(
+    within(screen.getByRole('button', { name: 'Rafi, Owes you · Today' })).getByText('$30.00'),
+  ).toBeOnTheScreen();
+  expect(
+    within(screen.getByRole('button', { name: 'Sam, You owe · Today' })).getByText('$80.00'),
+  ).toBeOnTheScreen();
+  // The summary shows each total once more.
   expect(screen.getAllByText('$30.00')).toHaveLength(2);
   expect(screen.getAllByText('$80.00')).toHaveLength(2);
   await user.press(screen.getByRole('button', { name: 'Rafi, Owes you · Today' }));

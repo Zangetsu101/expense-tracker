@@ -10,7 +10,7 @@ import { addCategory, addExpense, addIncome, liquid, replaceAccounts } from '@/t
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { homeReadTables } from '@/test/home-read-tables';
-import { renderWithQueries } from '@/test/render-with-queries';
+import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import HomeScreen from './screen';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -115,12 +115,7 @@ test.each([
   await screen.findByRole('button', { name: foodRow });
   const hold = holdQueries(homeReadTables[read]);
   await act(async () => void view.client.invalidateQueries());
-  const fetching = () =>
-    view.client
-      .getQueryCache()
-      .findAll({ fetchStatus: 'fetching' })
-      .map((query) => query.queryKey[1]);
-  await waitFor(() => expect(fetching()).toEqual([key]));
+  await waitFor(() => expect(fetchingReads(view.client, ([, read]) => read)).toEqual([key]));
   await act(async () => hold.release());
 });
 

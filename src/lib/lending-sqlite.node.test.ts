@@ -8,13 +8,17 @@ import type { LendingInput, LendingKind } from './lending.ts';
 registerSqliteStandIn();
 const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
 const { freshDatabase } = await import('../test/fresh-database.ts');
-const { addAccounts, liquid } = await import('../test/app-data.ts');
+const { addAccounts, liquid, storedAccount } = await import('../test/app-data.ts');
 const api = await import('./lending.ts');
 const { accountBalances, rangeReport } = await import('./reports.ts');
 const monthlyReport = (year: number, month: number) =>
   rangeReport(Date.UTC(year, month - 1, 1) / 86400000, Date.UTC(year, month, 1) / 86400000);
+let cash: number;
 /** Each test starts from a new install, which has only the Cash Account in BDT. */
-beforeEach(freshDatabase);
+beforeEach(async () => {
+  await freshDatabase();
+  cash = required(await storedAccount('Cash')).id;
+});
 /** Adds an Account in USD, and returns its id. */
 const addUsdAccount = async () => (await addAccounts(liquid('Wallet', '0', 'USD')))[0];
 /** Saves a lending entry that needs no confirmation, and returns the saved result. */
@@ -34,7 +38,7 @@ const input = (
   amountMinor,
   date: 20000,
   note: null,
-  accountId: 1,
+  accountId: cash,
   ...extra,
 });
 test('saved people and every money direction preserve balances but never enter reports', async () => {

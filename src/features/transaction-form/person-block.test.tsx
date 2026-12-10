@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { screen, userEvent, within } from '@testing-library/react-native';
-import { createPerson, listPeople, type Person } from '@/lib/lending';
-import { addLending } from '@/test/app-data';
+import { epochDay } from '@/lib/database';
+import { createPerson, type Person } from '@/lib/lending';
+import { addLending, storedAccount, storedPerson } from '@/test/app-data';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { required } from '@/test/required';
@@ -9,14 +10,14 @@ import { PersonBlock } from './person-block';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 
-/** Saves the people out of name order, so that the screen must sort them. */
+/**
+ * Saves the people out of name order, so that the screen must sort them. The lowercase name checks
+ * that the sort ignores case.
+ */
 beforeEach(async () => {
   await freshDatabase();
   for (const name of ['Eve', 'dan', 'Cara', 'Bob', 'Alice']) await createPerson(name);
 });
-
-const savedPerson = async (name: string) =>
-  required((await listPeople()).find((person) => person.name === name));
 
 function Harness({
   onSelect,
@@ -48,13 +49,12 @@ test('shows at most four people by name with their balances, and reveals others 
   const user = userEvent.setup();
   const onSelect = jest.fn();
   await addLending({
-    personId: (await savedPerson('Bob')).id,
+    personId: required(await storedPerson('Bob')).id,
     kind: 'LEND',
     amountMinor: 2500,
-    date: 20000,
+    date: epochDay(new Date(2026, 0, 5, 12)),
     note: null,
-    // The Cash Account of a new install, in BDT.
-    accountId: 1,
+    accountId: required(await storedAccount('Cash')).id,
   });
   await renderWithQueries(<Harness onSelect={onSelect} />);
 
@@ -75,7 +75,7 @@ test('shows at most four people by name with their balances, and reveals others 
 
   await user.type(screen.getByLabelText('Search people'), 'eve');
   await user.press(screen.getByRole('button', { name: 'Eve' }));
-  expect(onSelect).toHaveBeenCalledWith(await savedPerson('Eve'));
+  expect(onSelect).toHaveBeenCalledWith(await storedPerson('Eve'));
   expect(screen.getByText('With Eve')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Eve', selected: true })).toBeOnTheScreen();
 });

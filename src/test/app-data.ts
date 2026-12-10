@@ -13,7 +13,7 @@ import {
 } from '@/lib/categories';
 import { subscribeDataChanges } from '@/lib/data-changes';
 import { addQuickTransaction, type QuickAddInput } from '@/lib/quick-add-tags';
-import { saveLendingEntry, type LendingInput } from '@/lib/lending';
+import { listPeople, saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
 import { loadEditableTransaction } from '@/lib/transaction-edit';
 import { loadTransfer } from '@/lib/transfers';
@@ -69,6 +69,16 @@ export async function storedAccount(name: string) {
   return (await listManagedAccounts()).find((account) => account.name === name);
 }
 
+/** Reads the Category with this name through the app, or `undefined`. */
+export async function storedCategory(name: string) {
+  return (await listManagedCategories()).find((category) => category.name === name);
+}
+
+/** Reads the person with this name through the app, or `undefined`. */
+export async function storedPerson(name: string) {
+  return (await listPeople()).find((person) => person.name === name);
+}
+
 /** Runs a write that adds one Transaction, and returns the id that the write announces. */
 export async function addedId(write: () => Promise<unknown>) {
   let id: number | undefined;
@@ -94,7 +104,9 @@ export function recordAddedIds() {
   return { ids, stop };
 }
 
-type QuickAddOptions = Partial<Pick<QuickAddInput, 'categoryId' | 'note' | 'excludeFromReport'>>;
+export type QuickAddOptions = Partial<
+  Pick<QuickAddInput, 'categoryId' | 'note' | 'excludeFromReport' | 'shares' | 'reimbursement'>
+>;
 
 /** Adds an Expense or an Income with no Category and no note, unless `options` give them. */
 const addQuick = (
@@ -120,8 +132,12 @@ export const addExpense = (
 ) => addQuick('EXPENSE', accountId, amountMinor, date, options);
 
 /** Adds an Income, and returns its id. */
-export const addIncome = (accountId: number, amountMinor: number, date: Date) =>
-  addQuick('INCOME', accountId, amountMinor, date);
+export const addIncome = (
+  accountId: number,
+  amountMinor: number,
+  date: Date,
+  options?: QuickAddOptions,
+) => addQuick('INCOME', accountId, amountMinor, date, options);
 
 /** Saves a lending Transaction or a Write-off that needs no confirmation, and returns its id. */
 export async function addLending(input: LendingInput) {
