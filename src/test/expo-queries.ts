@@ -7,14 +7,14 @@ export type ExpoQueries = Pick<
 >;
 
 /** Takes the parameters of expo-sqlite: one array, one object of named values, or a list. */
-function bind(params: unknown[]): SQLInputValue[] {
+export function bind(params: unknown[]): SQLInputValue[] {
   const [first] = params;
   if (params.length === 1 && Array.isArray(first)) return first;
   return params as SQLInputValue[];
 }
 
 // node:sqlite returns rows without a prototype. Copy them, as expo-sqlite gives plain objects.
-const plain = <Row>(row: unknown) => ({ ...(row as object) }) as Row;
+export const plain = <Row>(row: unknown) => ({ ...(row as object) }) as Row;
 
 /**
  * Gives the async query methods of expo-sqlite over a `node:sqlite` database. Use it to pass a
@@ -49,19 +49,19 @@ export type ExpoConnection = ExpoQueries & {
 };
 
 /**
- * Gives `expoQueries(db)` and the transaction method of expo-sqlite. The transaction is a
- * savepoint, so a task that fails changes nothing.
+ * Gives `expoQueries(db)` and the transaction method of expo-sqlite. As in the stand-in, a task
+ * that fails rolls back the transaction.
  */
 export function expoConnection(db: DatabaseSync): ExpoConnection {
   const connection: ExpoConnection = {
     ...expoQueries(db),
     async withExclusiveTransactionAsync(task) {
-      db.exec('SAVEPOINT test_transaction');
+      db.exec('BEGIN');
       try {
         await task(connection);
-        db.exec('RELEASE test_transaction');
+        db.exec('COMMIT');
       } catch (error) {
-        db.exec('ROLLBACK TO test_transaction; RELEASE test_transaction');
+        if (db.isTransaction) db.exec('ROLLBACK');
         throw error;
       }
     },

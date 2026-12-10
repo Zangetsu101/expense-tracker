@@ -10,6 +10,7 @@ import { renderWithQueries } from '@/test/render-with-queries';
 import { MoversScreen, NetWorthScreen, PaceScreen } from './index';
 import type { LendingMove, NetWorthAccount } from './net-worth.ts';
 import { netWorthData, reportSettings } from './read-reports.ts';
+import { utcDay as day } from '@/test/days';
 
 const mockParams: Record<string, string | undefined> = {};
 jest.mock('expo-router', () => ({
@@ -70,7 +71,6 @@ const card: ManagedAccount = {
   kind: 'CREDIT_CARD',
   card: { parentAccountId: 7, statementDay: null, dueDay: null },
 };
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const spend = (date: number, amountMinor: number, category: Partial<Spend> = {}): Spend => ({
   currencyCode: 'USD',
   categoryId: 11,

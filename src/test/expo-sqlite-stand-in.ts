@@ -3,7 +3,8 @@
 // Use `freshDatabase()` from `./fresh-database` to give each test the database of a new install.
 // It follows the async API of expo-sqlite that the app uses:
 // https://docs.expo.dev/versions/latest/sdk/sqlite/#sqlitedatabase
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
+import { bind, plain } from './expo-queries.ts';
 
 type Statement = 'read' | 'write' | 'commit';
 type Fault = { error: Error; table: string | null; statement: Statement };
@@ -20,13 +21,6 @@ let hold: { pending: PromiseWithResolvers<void>; table: string | null } | null =
 let afterCommit: (() => void) | null = null;
 let transactions: Promise<unknown> = Promise.resolve();
 
-/** Takes the parameters of expo-sqlite: one array, one object of named values, or a list. */
-function bind(params: unknown[]): SQLInputValue[] {
-  const [first] = params;
-  if (params.length === 1 && Array.isArray(first)) return first;
-  return params as SQLInputValue[];
-}
-
 function usesTable(source: string, table: string) {
   return new RegExp(`\\b(FROM|JOIN|INTO|UPDATE)\\s+${table}\\b`, 'i').test(source);
 }
@@ -37,8 +31,6 @@ async function enter(source: string, statement: Statement) {
     if (fault.statement === statement && (fault.table === null || usesTable(source, fault.table)))
       throw fault.error;
 }
-
-const plain = <Row>(row: unknown) => ({ ...(row as object) }) as Row;
 
 const queries = {
   async execAsync(source: string) {

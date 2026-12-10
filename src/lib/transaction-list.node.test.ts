@@ -10,8 +10,8 @@ import {
   rowView,
   searchSections,
 } from './transaction-list.ts';
+import { utcDay as day } from '../test/days.ts';
 
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 12, 8);
 const now = new Date(2026, 11, 8, 15);
 const cash = 1;

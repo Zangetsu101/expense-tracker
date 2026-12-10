@@ -5,7 +5,6 @@ import { required } from '../test/required.ts';
 
 // The app_settings rows, by key.
 const settings = new Map<string, string>();
-/** Reads the setting key from the SQL text. */
 const settingKey = (pattern: RegExp, sql: string) => {
   const match = pattern.exec(sql);
   assert.ok(match, `no setting key in ${sql}`);

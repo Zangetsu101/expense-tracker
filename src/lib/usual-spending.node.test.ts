@@ -9,8 +9,8 @@ import {
   periodsBack,
 } from './usual-spending.ts';
 import type { SpendRow } from './reports.ts';
+import { utcDay as day } from '../test/days.ts';
 
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
 const months = periodsBack('month', today, 1, historyPeriods);

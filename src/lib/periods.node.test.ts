@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isoDay, monthCycle, monthEndDay, monthIndex, weekStart } from './periods.ts';
+import { utcDay as day } from '../test/days.ts';
 
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const span = (a: number, b: number) => ({ start: a, end: b });
 
 test('a month cycle starts on its day, in this month or the month before', () => {

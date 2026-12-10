@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { ListRow } from '../../lib/transaction-list.ts';
 import type { ListScope } from './list.ts';
 import type { PeriodSetting } from './period.ts';
+import { utcDay as day } from '../../test/days.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 registerHooks({
@@ -17,7 +18,6 @@ registerHooks({
 });
 const { listSections, listTotals, periodBack, searchPlaceholder } = await import('./list.ts');
 
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 11, 12);
 const cash = 1;
 const card = 2;

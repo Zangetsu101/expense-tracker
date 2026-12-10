@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestTransaction } from '../../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
+import { utcDay as day } from '../../test/days.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
@@ -10,7 +11,6 @@ const { addTransaction, addWriteOff } = await import('../../test/ledger-rows.ts'
 const { netWorthData, reportSettings, saveFiscalStart } = await import('./read-reports.ts');
 const { spendDays } = await import('../../lib/reports.ts');
 await database();
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 11, 13);
 sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
   DELETE FROM app_settings;

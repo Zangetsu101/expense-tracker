@@ -28,6 +28,12 @@ const {
 
 beforeEach(freshDatabase);
 
+/** Reads the Account with this id or name, and fails the test if it does not exist. */
+const managedAccount = async (key: number | string) =>
+  required(
+    (await listManagedAccounts()).find((a) => (typeof key === 'number' ? a.id : a.name) === key),
+    `Account ${key}`,
+  );
 const favorite = async () => (await listManagedAccounts()).find((a) => a.isFavorite === 1);
 
 test('opening balance parses exact minor units, including negative and zero', () => {
@@ -129,7 +135,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     openingBalance: '100',
     kind: 'LIQUID',
   });
-  const parent = required((await listManagedAccounts()).find((a) => a.name === 'Card parent'));
+  const parent = await managedAccount('Card parent');
   await createAccount({
     name: 'Credit card',
     currencyCode: 'USD',
@@ -137,7 +143,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     kind: 'CREDIT_CARD',
     card: { parentAccountId: parent.id, statementDay: 20, dueDay: 5 },
   });
-  const card = required((await listManagedAccounts()).find((a) => a.name === 'Credit card'));
+  const card = await managedAccount('Credit card');
   assert.equal(card.kind, 'CREDIT_CARD');
   assert.deepEqual(card.card, { parentAccountId: parent.id, statementDay: 20, dueDay: 5 });
   assert.equal(card.openingBalanceMinor, -2500);
@@ -195,10 +201,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     card: emptyCardSettings,
   });
   assert.equal(
-    requiredKind(
-      (await listManagedAccounts()).find((a) => a.id === card.id),
-      'CREDIT_CARD',
-    ).card.parentAccountId,
+    requiredKind(await managedAccount(card.id), 'CREDIT_CARD').card.parentAccountId,
     null,
   );
   await updateAccount(card.id, {
@@ -207,10 +210,7 @@ test('cards keep non-card parents across Currencies; imported Accounts can be re
     openingBalance: '25',
     kind: 'LIQUID',
   });
-  assert.deepEqual(
-    required((await listManagedAccounts()).find((a) => a.id === card.id)).kind,
-    'LIQUID',
-  );
+  assert.deepEqual((await managedAccount(card.id)).kind, 'LIQUID');
 });
 
 test('archiving hides an Account, reassigns Favorite, clears Card parent, and restores cleanly', async () => {
@@ -236,7 +236,7 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
     kind: 'CREDIT_CARD',
     card: { parentAccountId: parent.id, statementDay: null, dueDay: null },
   });
-  const card = required((await listManagedAccounts()).find((a) => a.name === 'Archive Card'));
+  const card = await managedAccount('Archive Card');
   await setFavoriteAccount(parent.id);
 
   await archiveAccount(parent.id);
@@ -289,7 +289,7 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
     openingBalance: '0',
     kind: 'INVESTMENT',
   });
-  const fund = required((await listManagedAccounts()).find((a) => a.name === 'Archive Fund'));
+  const fund = await managedAccount('Archive Fund');
   await archiveAccount(fund.id);
   await restoreAccount(fund.id);
   assert.equal(
@@ -298,10 +298,7 @@ test('archiving hides an Account, reassigns Favorite, clears Card parent, and re
     'a restored Investment does not become the Favorite',
   );
   await restoreAccount(fallback.id);
-  assert.equal(
-    required((await listManagedAccounts()).find((a) => a.id === fallback.id)).isFavorite,
-    1,
-  );
+  assert.equal((await managedAccount(fallback.id)).isFavorite, 1);
 
   await assert.rejects(archiveAccount(999999), /Account not found/);
   await assert.rejects(restoreAccount(999999), /Account not found/);
@@ -321,7 +318,7 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     kind: 'CREDIT_CARD',
     card: { ...emptyCardSettings, parentAccountId: parent.id },
   });
-  const card = required((await listManagedAccounts()).find((a) => a.name === 'Delete Card'));
+  const card = await managedAccount('Delete Card');
   assert.equal(card.isDeletable, 1);
   await setFavoriteAccount(parent.id);
 
@@ -360,13 +357,11 @@ test('listManagedAccounts reports isDeletable and deleteAccount cleans up links 
     openingBalance: '100',
     kind: 'INVESTMENT',
   });
-  const investment = required(
-    (await listManagedAccounts()).find((a) => a.name === 'Empty Investment'),
-  );
+  const investment = await managedAccount('Empty Investment');
   assert.equal(investment.isDeletable, 1);
   await archiveAccount(investment.id);
   assert.equal(
-    required((await listManagedAccounts()).find((a) => a.id === investment.id)).isDeletable,
+    (await managedAccount(investment.id)).isDeletable,
     1,
     'archived empty Investment stays deletable',
   );
@@ -402,7 +397,7 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     kind: 'CREDIT_CARD',
     card: { ...emptyCardSettings, parentAccountId: usedBank.id },
   });
-  const card = required((await listManagedAccounts()).find((a) => a.name === 'Used Bank Card'));
+  const card = await managedAccount('Used Bank Card');
   await setFavoriteAccount(usedBank.id);
 
   await addQuickTransaction(
@@ -447,12 +442,9 @@ test('deleteAccount rejects Accounts with Legs or Investments with linked Divide
     openingBalance: '0',
     kind: 'INVESTMENT',
   });
-  const valuedFund = required((await listManagedAccounts()).find((a) => a.name === 'Valued Fund'));
+  const valuedFund = await managedAccount('Valued Fund');
   await recordValuation(valuedFund.id, 200, 20001);
-  assert.equal(
-    required((await listManagedAccounts()).find((a) => a.id === valuedFund.id)).isDeletable,
-    0,
-  );
+  assert.equal((await managedAccount(valuedFund.id)).isDeletable, 0);
   await assert.rejects(
     deleteAccount(valuedFund.id),
     /A Transaction now uses this Investment, so it cannot be deleted\. Archive it instead\./,
@@ -463,7 +455,7 @@ test('deleteAccount notifies listeners after commit, and a restored Account beco
   for (const a of (await listManagedAccounts()).filter((x) => !x.archived))
     await archiveAccount(a.id);
   await createAccount(liquid('Solo Favorite', '0', 'BDT'));
-  const solo = required((await listManagedAccounts()).find((a) => a.name === 'Solo Favorite'));
+  const solo = await managedAccount('Solo Favorite');
   await setFavoriteAccount(solo.id);
 
   let notifications = 0;
