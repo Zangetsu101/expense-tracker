@@ -63,28 +63,29 @@ const reimbursement = (patch: Partial<ListRow> = {}) =>
     ...patch,
   });
 
-test('a row with a note leads with the note, then the Category path and the Account', () => {
+test('a row with a note leads with the note, then the Category and the Account', () => {
   assert.deepEqual(rowView(row({ note: ' Lunch with Rahim ' }), pace), {
     title: 'Lunch with Rahim',
-    detail: 'Food › Restaurants · Cash',
+    detail: 'Restaurants · Cash',
     amount: '−৳450.00',
     tone: 'normal',
     icon: { kind: 'category', text: '🍔' },
     excluded: false,
   });
-  assert.equal(rowView(row({ note: 'Lunch' }), trend(cash)).detail, 'Food › Restaurants');
+  assert.equal(rowView(row({ note: 'Lunch' }), trend(cash)).detail, 'Restaurants');
 });
 
-test('a row with no note leads with the Category path, then the Account', () => {
+test('a row with no note leads with the Category, then the Account', () => {
   const view = rowView(row(), pace);
-  assert.equal(view.title, 'Food › Restaurants');
+  assert.equal(view.title, 'Restaurants');
   assert.equal(view.detail, 'Cash');
   assert.equal(rowView(row(), onePace).detail, null, 'one Account does not repeat its name');
 });
 
-test('a full Category path wins over the parent and the leaf', () => {
+test('a row names only the child Category, not its parents', () => {
   const deep = row({ categoryPath: 'Food › Out › Restaurants' });
-  assert.equal(rowView(deep, pace).title, 'Food › Out › Restaurants');
+  assert.equal(rowView(deep, pace).title, 'Restaurants');
+  assert.equal(rowView({ ...deep, categoryName: null }, pace).title, 'Restaurants');
 });
 
 test('a row with no Category is named by its type', () => {
@@ -145,13 +146,13 @@ test('a split Expense shows what is still owed', () => {
 test('a reimbursement names the payer and the Expense it pays back', () => {
   assert.deepEqual(rowView(reimbursement(), pace), {
     title: 'Reimbursement from Rafi',
-    detail: 'for Food › Coffee · 6 Dec · Cash',
+    detail: 'for Coffee · 6 Dec · Cash',
     amount: '+৳240.00',
     tone: 'income',
     icon: { kind: 'category', text: '↩' },
     excluded: false,
   });
-  assert.equal(rowView(reimbursement(), onePace).detail, 'for Food › Coffee · 6 Dec');
+  assert.equal(rowView(reimbursement(), onePace).detail, 'for Coffee · 6 Dec');
 });
 
 test('a reimbursement of an excluded Expense is marked excluded and grey on Pace', () => {

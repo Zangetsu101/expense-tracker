@@ -373,7 +373,7 @@ test('owed amounts decrease only for the matched person and stop at zero', async
   assert.equal(rowView(required(rows.find((r) => r.id === 1)), scope).owed, '৳30.00 owed');
   assert.deepEqual(rowView(required(rows.find((r) => r.id === 10)), scope), {
     title: 'Reimbursement from Rafi',
-    detail: 'for Food › Restaurants › Dining out · 3 Jan · Cash',
+    detail: 'for Dining out · 3 Jan · Cash',
     amount: '+৳45.00',
     tone: 'income',
     icon: { kind: 'category', text: '↩' },

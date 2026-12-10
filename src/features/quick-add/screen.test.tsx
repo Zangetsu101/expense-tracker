@@ -858,7 +858,7 @@ test('links Income through the expense picker, fills the only outstanding share 
   await type('Search expenses', '19 Nov');
   await act(async () => expenses.release());
   expect(await screen.findByRole('header', { name: 'Still owed' })).toBeOnTheScreen();
-  await user.press(await screen.findByRole('button', { name: /^Dinner, Food › Dining out/ }));
+  await user.press(await screen.findByRole('button', { name: /^Dinner, Dining out/ }));
   expect(screen.queryByRole('button', { name: 'Salary' })).toBeNull();
   await waitFor(() => expect(button('Amount')).toHaveAccessibilityValue({ text: '6.00' }));
   await amount(['9']);

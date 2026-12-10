@@ -435,7 +435,7 @@ describe('the shared row', () => {
     ]);
     expect(
       await screen.findByRole('button', {
-        name: 'Reimbursement from Rafi, for Food › Coffee · 6 Nov · Cash, +$3.00',
+        name: 'Reimbursement from Rafi, for Coffee · 6 Nov · Cash, +$3.00',
       }),
     ).toBeOnTheScreen();
   });
