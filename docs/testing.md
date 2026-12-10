@@ -95,24 +95,17 @@ the screen. Do not replace `console.error` in a test, because that also hides
 
 ## Native interactions
 
-`src/test/setup.ts` holds the native shims that every UI test gets:
+`src/test/setup.ts` mocks native modules for every UI test. Read it before you mock a
+native module in a test file.
 
-- `react-native-reanimated` and `react-native-worklets` use their library mocks.
-- `react-native-gesture-handler` maps `Touchable` to `Pressable`.
-- `expo-symbols` renders no icon.
-- `react-native-safe-area-context` uses its library mock. Insets are zero unless a
-  `SafeAreaProvider` supplies metrics.
-- `@/components/app-sheet` maps to the shared `<Modal>` sheet in `app-sheet.tsx`.
-  Without this shim, Jest picks `app-sheet.ios.tsx`, which needs `@expo/ui`.
-
-Do not repeat these mocks in a test file. To change a shim for one test, write a
-local `jest.mock()` that overrides it. For example, a test that checks non-zero
+Use each shared shim as it is. When one test needs other behavior, override the shim
+with a local `jest.mock()` in that test file. For example, a test that checks non-zero
 insets mocks `react-native-safe-area-context`.
 
-Promote a mock to `src/test/setup.ts` only when it keeps no state, multiple tests
-need it, and each test needs the same version. Keep these mocks local to each test
-file: mocks that a test asserts on, such as navigation spies from `expo-router`, and
-opt-in stand-ins, such as the database from `expo-sqlite`.
+Move a mock to `src/test/setup.ts` when it keeps no state, multiple test files need
+it, and each file needs the same version. Keep a mock local to its test file when a
+test asserts on it, such as navigation spies from `expo-router`, or when a test opts
+in to it, such as the database stand-in for `expo-sqlite`.
 
 In each mock, preserve rendered children and public callback contracts. Exercise
 native dialog choices through the buttons supplied to the native alert function.
