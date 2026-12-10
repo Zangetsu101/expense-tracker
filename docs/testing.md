@@ -52,17 +52,19 @@ The stand-in also gives the tests control of the store:
   `failCommits(error)` makes transactions roll back.
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
-- To fail or hold one read of a screen, pass a `table` that only that read uses. To check
-  that a retry reads nothing else, hold a table that the other reads use, and expect
-  `client.isFetching()` to be `0` after the retry. The Home
-  [`screen.test.tsx`](../src/features/home/screen.test.tsx) does this with the tables in
-  [`home-read-tables.ts`](../src/test/home-read-tables.ts), and checks that only one read uses
-  each table.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
 - `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
 - `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.
   Use `sqlite` only for rows that no public read returns, for state at the moment of a data
   change, or for a write that the screen must not see.
+
+To block one read of a screen, give `holdQueries` or `failQueries` a `table` that only that
+read uses. The match is on the SQL text, so a view such as `report_transactions` is a table of
+its own. Name each of these tables once, and add a test that fails when another read starts to
+use it. For an example, see [`home-read-tables.ts`](../src/test/home-read-tables.ts) and its
+check in the Home [`screen.test.tsx`](../src/features/home/screen.test.tsx). To check that a
+retry reads nothing more, hold a table that the other reads use. Then expect
+`client.isFetching()` to be `0` after the retry.
 
 A data function that takes a connection can run on a `node:sqlite` database of its own.
 Pass it `expoQueries(db)`, or `expoConnection(db)` when it needs transactions, from
