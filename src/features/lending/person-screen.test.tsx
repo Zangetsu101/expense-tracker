@@ -58,7 +58,9 @@ afterEach(() => jest.useRealTimers());
 function Route({ initialId }: { initialId: number }) {
   const [id, setId] = useState(initialId);
   return (
-    <MockParamsContext value={{ id: String(id), name: [rafi, sam].find((p) => p.id === id)?.name }}>
+    <MockParamsContext
+      value={{ id: String(id), name: [rafi, sam].find((person) => person.id === id)?.name }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open Sam"

@@ -87,7 +87,7 @@ test.each([
   await screen.findByRole('button', { name: receipt('Row 1') });
   const hold = holdQueries(searchReadTables[read]);
   await act(async () => void view.client.invalidateQueries());
-  await waitFor(() => expect(fetchingReads(view.client, ([read]) => read)).toEqual([key]));
+  await waitFor(() => expect(fetchingReads(view.client, ([name]) => name)).toEqual([key]));
   await act(async () => hold.release());
 });
 
@@ -214,7 +214,7 @@ describe('a change of search text', () => {
     expect(anyReceipt('Row 1')).not.toBeOnTheScreen();
   });
 
-  test('during a pending read shows only the results of the new text', async () => {
+  test('during the pending first read shows only the results of the new text', async () => {
     const user = userEvent.setup();
     const read = holdQueries(searchReadTables.results);
     const view = await renderWithQueries(<TransactionSearchScreen />);
