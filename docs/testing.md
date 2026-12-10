@@ -5,11 +5,8 @@
 Write UI tests with Jest and React Native Testing Library (RNTL). Place each
 `.test.tsx` file beside the component or feature it exercises, outside Expo
 Router's route directory. For Node tests, use `.node.test.ts` and run
-`pnpm test:node`. Node strips TypeScript syntax at runtime, so a Node suite can
-use only syntax that Node can remove. For example, write `value as Type`, not
-`<Type>value`. `pnpm typecheck` checks the Node suites with
-[`tsconfig.node-tests.json`](../tsconfig.node-tests.json), and that config also
-rejects syntax that Node cannot remove.
+`pnpm test:node`. Node strips types at runtime, so Node suites use only erasable
+TypeScript syntax.
 
 Run a focused UI suite with `pnpm test:ui --runTestsByPath <path>`, or a Node
 suite with `node --test <path>`. Run `pnpm typecheck` separately, because Jest
@@ -24,6 +21,9 @@ changes to component structure and styling.
 Keep fixtures typed and scenarios independent. For controlled props, use a small
 stateful parent to exercise callbacks and the resulting UI together. Keep setup
 explicit. Extract shared render helpers when repeated provider setup justifies one.
+
+To read a value that can be missing, such as the result of `find()`, use `required()` or
+`requiredKind()` from [`required.ts`](../src/test/required.ts).
 
 When a saved choice should survive leaving a screen, unmount and reopen it
 with the same query client and check the choice. To test persistence across
@@ -58,12 +58,9 @@ The stand-in also gives the tests control of the store:
   Use `sqlite` only for rows that no public read returns, for state at the moment of a data
   change, or for a write that the screen must not see.
 
-In a Node suite that opens its own `node:sqlite` database, pass
-`expoQueries(db)` from [`expo-queries.ts`](../src/test/expo-queries.ts) to a data function
-that takes a connection. If the function also needs transactions, use `expoConnection(db)`.
-To read a value that can be `null` or `undefined`, such as the result of `find()`, use
-`required()` from [`required.ts`](../src/test/required.ts). It fails the test when the value
-is missing. To also check the kind of the value, use `requiredKind()`.
+A data function that takes a connection can run on a `node:sqlite` database of its own.
+Pass it `expoQueries(db)`, or `expoConnection(db)` when it needs transactions, from
+[`expo-queries.ts`](../src/test/expo-queries.ts).
 
 Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
 replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that
