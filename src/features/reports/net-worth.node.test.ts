@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { type AccountKind, emptyCardSettings } from '../../lib/account-kind.ts';
 import type { LendingKind } from '../../lib/lending.ts';
 import type { NetWorthAccount, NetWorthInput, WorthGroup } from './net-worth.ts';
-import { utcDay as day } from '../../test/days.ts';
+import { monthIndex as month, utcDay as day } from '../../test/days.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 const hooks = registerHooks({
@@ -19,7 +19,6 @@ const hooks = registerHooks({
 const { compositionBar, netWorth, worthGroups } = await import('./net-worth.ts');
 hooks.deregister();
 
-const month = (y: number, m: number) => y * 12 + m - 1;
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
 const cash = {

@@ -14,7 +14,10 @@ import {
 import { subscribeDataChanges } from '@/lib/data-changes';
 import { saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
+import { loadEditableTransaction } from '@/lib/transaction-edit';
+import { loadTransfer } from '@/lib/transfers';
 import { sqlite } from './expo-sqlite-stand-in';
+import { required } from './required';
 
 export const liquid = (name: string, openingBalance = '0', currencyCode = 'USD'): AccountInput => ({
   name,
@@ -114,3 +117,10 @@ export function storedTagNames() {
     .all()
     .map((tag) => String(tag.name));
 }
+
+/** Reads the Transaction for the edit screen, and fails the test if the app cannot edit it. */
+export const editableTransaction = async (id: number) =>
+  required(await loadEditableTransaction(id), 'editable Transaction');
+
+/** Reads the Transfer, and fails the test if it does not exist. */
+export const storedTransfer = async (id: number) => required(await loadTransfer(id), 'Transfer');

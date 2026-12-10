@@ -38,13 +38,17 @@ const {
   listCategoriesByRecentUse,
 } = await import('./categories.ts');
 
-/** Reads the Category with this id or name, and fails the test if it does not exist. */
-const managedCategory = async (key: number | string) =>
+/** Reads the Category with this name, and fails the test if it does not exist. */
+const categoryNamed = async (name: string) =>
   required(
-    (await listManagedCategories()).find(
-      (item) => (typeof key === 'number' ? item.id : item.name) === key,
-    ),
-    `Category ${key}`,
+    (await listManagedCategories()).find((item) => item.name === name),
+    name,
+  );
+/** Reads the Category with this id, and fails the test if it does not exist. */
+const categoryWithId = async (id: number) =>
+  required(
+    (await listManagedCategories()).find((item) => item.id === id),
+    `Category ${id}`,
   );
 
 test('creates typed categories with same-type parents and rejects duplicate names per type', async () => {
@@ -74,7 +78,7 @@ test('creates typed categories with same-type parents and rejects duplicate name
 
 test('creates descendants at any depth and validates failed writes without altering persistence', async () => {
   await createCategory({ name: 'Weekly groceries', type: 'EXPENSE', parentId: 2 });
-  const child = await managedCategory('Weekly groceries');
+  const child = await categoryNamed('Weekly groceries');
   await createCategory({ name: 'Vegetables', type: 'EXPENSE', parentId: child.id });
   const before = await listManagedCategories();
   assert.equal(
@@ -95,13 +99,13 @@ test('update changes only the name and preserves descendants and type', async ()
   const before = await listManagedCategories();
   const category = required(before.find((category) => category.name === 'Food'));
   await updateCategory(category.id, ' Dining ');
-  const renamed = await managedCategory(category.id);
+  const renamed = await categoryWithId(category.id);
   assert.deepEqual({ ...renamed }, { ...category, name: 'Dining' });
-  const child = await managedCategory('Weekly groceries');
+  const child = await categoryNamed('Weekly groceries');
   assert.equal(child.parentId, category.id);
   assert.equal(child.parentName, 'Dining');
   await updateCategory(category.id, 'DINING');
-  assert.equal((await managedCategory(category.id)).name, 'DINING');
+  assert.equal((await categoryWithId(category.id)).name, 'DINING');
   await updateCategory(category.id, 'Food');
 });
 
@@ -119,27 +123,27 @@ test('update validates names and IDs and rejects same-type duplicates without ch
     await assert.rejects(updateCategory(id, name));
   assert.deepEqual(await listManagedCategories(), before);
   await updateCategory(3, 'Food');
-  assert.equal((await managedCategory(3)).type, 'INCOME');
+  assert.equal((await categoryWithId(3)).type, 'INCOME');
   await updateCategory(3, "o'brien");
   await updateCategory(2, 'x'.repeat(100));
-  assert.equal((await managedCategory(2)).name.length, 100);
+  assert.equal((await categoryWithId(2)).name.length, 100);
   await updateCategory(2, 'Food');
 });
 
 test('a Category keeps an emoji that create and update set, and an empty emoji is none', async () => {
   await createCategory({ name: 'Coffee', type: 'EXPENSE', emoji: ' ☕ ' });
-  const coffee = await managedCategory('Coffee');
+  const coffee = await categoryNamed('Coffee');
   assert.equal(coffee.emoji, '☕');
   await updateCategory(coffee.id, 'Cafes');
   assert.equal(
-    (await managedCategory(coffee.id)).emoji,
+    (await categoryWithId(coffee.id)).emoji,
     '☕',
     'an update without an emoji keeps the emoji',
   );
   await updateCategory(coffee.id, 'Cafes', '👨‍👩‍👧‍👦');
-  assert.equal((await managedCategory(coffee.id)).emoji, '👨‍👩‍👧‍👦');
+  assert.equal((await categoryWithId(coffee.id)).emoji, '👨‍👩‍👧‍👦');
   await updateCategory(coffee.id, 'Cafes', '  ');
-  assert.equal((await managedCategory(coffee.id)).emoji, null);
+  assert.equal((await categoryWithId(coffee.id)).emoji, null);
   await assert.rejects(
     updateCategory(coffee.id, 'Cafes', 'x'.repeat(17)),
     /characters or fewer for the emoji/,
@@ -166,7 +170,7 @@ test('typed managed Categories retain metadata in recent-first order', async () 
 
 test('applies selected icons and remembers skips without replacing existing or inherited icons', async () => {
   await createCategory({ name: 'Home', type: 'EXPENSE', emoji: '🏠' });
-  const home = await managedCategory('Home');
+  const home = await categoryNamed('Home');
   await createCategory({ name: 'Groceries', type: 'EXPENSE', parentId: home.id });
   await createCategory({ name: 'Deposit', type: 'INCOME' });
   await createCategory({ name: 'Supermarket', type: 'EXPENSE' });

@@ -8,8 +8,15 @@ import type { QuickAddInput } from './quick-add-tags.ts';
 registerSqliteStandIn();
 const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
 const { freshDatabase } = await import('../test/fresh-database.ts');
-const { addedId, addLending, balancesByName, liquid, replaceAccounts, storedTagNames } =
-  await import('../test/app-data.ts');
+const {
+  addedId,
+  addLending,
+  balancesByName,
+  editableTransaction,
+  liquid,
+  replaceAccounts,
+  storedTagNames,
+} = await import('../test/app-data.ts');
 const { dateFromEpochDay } = await import('./database.ts');
 const { createPerson, listLendingEntries } = await import('./lending.ts');
 const { addQuickTransaction } = await import('./quick-add-tags.ts');
@@ -62,7 +69,7 @@ test('deleting an Expense removes its legs, tags and Line Items', async () => {
   assert.equal(rowsOf('line_items', 'transactionId', id), 0);
   assert.equal(rowsOf('transaction_tags', 'transactionId', id), 0);
   assert.deepEqual(
-    required(await loadEditableTransaction(income)).tags.map((tag) => tag.name),
+    (await editableTransaction(income)).tags.map((tag) => tag.name),
     ['Shared'],
   );
   assert.deepEqual(storedTagNames(), ['Shared']);
@@ -106,7 +113,7 @@ test('deleting a lending Transaction removes its entry and asks before creating 
     warning.warnings.map(({ personId, overpaidMinor }) => [personId, overpaidMinor]),
     [[person.id, 400]],
   );
-  assert.equal(required(await loadEditableTransaction(lent)).amountMinor, 1000);
+  assert.equal((await editableTransaction(lent)).amountMinor, 1000);
   assert.deepEqual(await deleteTransaction(lent, { confirmOverpayment: true }), {
     status: 'deleted',
   });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestTransaction } from '../../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
-import { utcDay as day } from '../../test/days.ts';
+import { monthIndex as month, utcDay as day } from '../../test/days.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
@@ -76,7 +76,6 @@ test('netWorthData reads month changes up to today and the lending as it happene
     data.accounts.map((a) => a.name),
     ['Cash', 'Wise'],
   );
-  const month = (y: number, m: number) => y * 12 + m - 1;
   assert.deepEqual(
     data.changes
       .map((c) => [c.accountId, c.month, c.changeMinor])
