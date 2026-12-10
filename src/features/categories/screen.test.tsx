@@ -95,20 +95,17 @@ test('a failed refresh keeps the categories and shows an alert with Retry', asyn
   expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Salary, INCOME/ })).not.toBeOnTheScreen();
 
-  // A failing disk also fails the read of icon suggestions. Its alert is above the other alert.
+  // A failing disk also fails the read of icon suggestions.
   expect(screen.getByText('Could not load icon suggestions.')).toBeOnTheScreen();
-  const retries = screen.getAllByRole('button', { name: 'Retry' });
-  expect(retries).toHaveLength(2);
-  const [retrySuggestions, retryCategories] = retries;
   stopFailing();
 
-  await user.press(retrySuggestions);
+  await user.press(screen.getByRole('button', { name: 'Retry icon suggestions' }));
   await waitFor(() =>
     expect(screen.queryByText('Could not load icon suggestions.')).not.toBeOnTheScreen(),
   );
   expect(screen.getByText('Could not refresh categories.')).toBeOnTheScreen();
 
-  await user.press(retryCategories);
+  await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('button', { name: /^Salary, INCOME/ })).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh categories.')).not.toBeOnTheScreen();
 });
