@@ -6,8 +6,8 @@ import {
   needsAttention,
   type ConnectedBackupState,
   type DriveBackupState,
-  type DriveFolder,
 } from './drive-backups';
+import { fakeDrive } from '@/test/fake-google';
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -21,62 +21,6 @@ const backupJson = (transactions = 0) =>
     transactions: Array.from({ length: transactions }, (_, id) => ({ id })),
   });
 
-/** An in-memory Drive. Each account has its own folders, as `drive.file` access does. */
-function fakeDrive(clock: () => number) {
-  const files = new Map<
-    string,
-    { account: string; folderId: string; json: string; createdAt: number; transactions: number }
-  >();
-  const folders = new Map<string, string>();
-  let serial = 0;
-  let account = '';
-  const deleted: string[] = [];
-  const drive: DriveFolder = {
-    async findOrCreateFolder() {
-      const existing = folders.get(account);
-      if (existing) return existing;
-      const id = `folder-${++serial}`;
-      folders.set(account, id);
-      return id;
-    },
-    async list(folderId) {
-      return [...files]
-        .filter(([, file]) => file.folderId === folderId)
-        .map(([id, file]) => ({
-          id,
-          createdAt: file.createdAt,
-          size: file.json.length,
-          transactions: file.transactions,
-        }));
-    },
-    async upload(folderId, _name, json, transactions) {
-      if (![...folders.values()].includes(folderId))
-        throw new DriveError('notFound', 'File not found');
-      const id = `file-${++serial}`;
-      files.set(id, { account, folderId, json, createdAt: clock(), transactions });
-      return { id, createdAt: clock() };
-    },
-    async download(id) {
-      const file = files.get(id);
-      if (!file) throw new DriveError('notFound', 'File not found');
-      return file.json;
-    },
-    async remove(id) {
-      deleted.push(id);
-      files.delete(id);
-    },
-  };
-  return {
-    drive,
-    files,
-    folders,
-    deleted,
-    useAccount: (next: string) => {
-      account = next;
-    },
-  };
-}
-
 function setup(email: string | null = 'you@example.com') {
   let state: DriveBackupState = structuredClone(disconnectedState);
   let now = Date.UTC(2026, 10, 7, 12);
@@ -84,18 +28,23 @@ function setup(email: string | null = 'you@example.com') {
   let liveJson = backupJson(2);
   let snapshots = 0;
   const replaced: unknown[] = [];
-  const signIn = jest.fn(async () => {
-    if (!email) return null;
-    google.useAccount(email);
-    return { email, photoUrl: `https://photos.example/${email}` };
-  });
+  let signedIn: string | null = null;
+  let saveError: Error | null = null;
   const deps = {
-    load: jest.fn(async () => structuredClone(state)),
-    save: jest.fn(async (next: DriveBackupState) => {
+    load: async () => structuredClone(state),
+    save: async (next: DriveBackupState) => {
+      if (saveError) throw saveError;
       state = structuredClone(next);
-    }),
-    signIn,
-    signOut: jest.fn(async () => {}),
+    },
+    signIn: async () => {
+      if (!email) return null;
+      signedIn = email;
+      google.useAccount(email);
+      return { email, photoUrl: `https://photos.example/${email}` };
+    },
+    signOut: async () => {
+      signedIn = null;
+    },
     drive: google.drive,
     snapshot: async () => {
       snapshots++;
@@ -122,6 +71,11 @@ function setup(email: string | null = 'you@example.com') {
     setLive: (json: string) => (liveJson = json),
     signInAs: (next: string | null) => {
       email = next;
+    },
+    signedIn: () => signedIn,
+    /** Makes each save of the state reject with `error`, until it is called with `null`. */
+    failSaves: (error: Error | null) => {
+      saveError = error;
     },
   };
 }
@@ -273,7 +227,7 @@ describe('reconnect and account changes', () => {
   test('after Disconnect the same account uses the first-connect rules', async () => {
     const s = await connected();
     expect(await s.backups.disconnect()).toEqual(disconnectedState);
-    expect(s.deps.signOut).toHaveBeenCalled();
+    expect(s.signedIn()).toBeNull();
     expect(s.google.files.size).toBe(1);
     expect((await s.backups.connect()).kind).toBe('backupsFound');
   });
@@ -435,15 +389,12 @@ describe('failures', () => {
   test('a failed metadata save never removes recovery points, and the queue recovers', async () => {
     const s = await connected();
     const previous = s.state();
-    const save = s.deps.save.getMockImplementation()!;
-    s.deps.save.mockImplementation(async () => {
-      throw new Error('disk full');
-    });
+    s.failSaves(new Error('disk full'));
     s.advance(day);
     await expect(s.backups.runDue()).rejects.toThrow('disk full');
     expect(s.state()).toEqual(previous);
     expect(s.google.deleted).toEqual([]);
-    s.deps.save.mockImplementation(save);
+    s.failSaves(null);
     expect((await s.runDue()).files).toHaveLength(2);
   });
 

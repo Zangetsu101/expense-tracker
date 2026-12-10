@@ -1,27 +1,17 @@
 import { useState } from 'react';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
-import { saveDisplayRate } from '@/lib/display-rate-store';
 import type { DisplayRate } from '@/lib/display-rate';
-import { loadLastTransferRate } from '@/lib/transfer-rate-store';
+import { getDisplayRate, saveDisplayRate } from '@/lib/display-rate-store';
+import { addTransfer } from '@/lib/transfers';
+import { liquid, replaceAccounts } from '@/test/app-data';
+import { holdQueries } from '@/test/expo-sqlite-stand-in';
+import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { DisplayRateSheet } from './display-rate-sheet';
 
-jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
-jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: jest.fn() }));
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 
-const transferDay = Date.UTC(2026, 10, 12) / 86400000;
-const transfer = {
-  paid: 10000,
-  received: 1218000,
-  source: 'USD',
-  destination: 'BDT',
-  date: transferDay,
-};
-
-beforeEach(() => {
-  jest.mocked(saveDisplayRate).mockResolvedValue();
-  jest.mocked(loadLastTransferRate).mockResolvedValue(null);
-});
+beforeEach(freshDatabase);
 
 /** Removes the sheet when it closes, as the screens do. */
 function Parent({ onClose, ...props }: Parameters<typeof DisplayRateSheet>[0]) {
@@ -40,15 +30,15 @@ function Parent({ onClose, ...props }: Parameters<typeof DisplayRateSheet>[0]) {
 
 async function open(rate: DisplayRate | null = null, currencies = ['BDT', 'USD']) {
   const onClose = jest.fn();
-  await renderWithQueries(
+  const { client } = await renderWithQueries(
     <Parent currencies={currencies} mainCurrency="BDT" rate={rate} onClose={onClose} />,
   );
-  return onClose;
+  return { onClose, client };
 }
 
 test('a new rate starts as one unit of the other Currency in the main Currency', async () => {
   const user = userEvent.setup();
-  const onClose = await open();
+  const { onClose } = await open();
   const field = screen.getByLabelText('Rate, BDT for one USD');
   expect(field).toHaveDisplayValue('');
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -58,8 +48,8 @@ test('a new rate starts as one unit of the other Currency in the main Currency',
   expect(screen.getByText('1 BDT = 0.0082 USD')).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
-  expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 122.5 });
   expect(onClose).toHaveBeenCalled();
+  expect(await getDisplayRate()).toEqual({ base: 'USD', quote: 'BDT', rate: 122.5 });
   expect(screen.queryByRole('header', { name: 'Display Rate' })).toBeNull();
 });
 
@@ -87,7 +77,24 @@ test('a comma from the keyboard counts as a decimal point, and other text does n
 
 test('the chip fills the rate of the last Transfer, in the direction of the sheet', async () => {
   const user = userEvent.setup();
-  jest.mocked(loadLastTransferRate).mockResolvedValue(transfer);
+  const [usd, bdt] = await replaceAccounts(liquid('Wise', '0', 'USD'), liquid('Bank', '0', 'BDT'));
+  // An older Transfer, in the other direction, at another rate.
+  await addTransfer({
+    amountMinor: 1150000,
+    receivedAmountMinor: 10000,
+    fromAccountId: bdt,
+    toAccountId: usd,
+    note: null,
+    date: new Date(2026, 10, 2),
+  });
+  await addTransfer({
+    amountMinor: 10000,
+    receivedAmountMinor: 1218000,
+    fromAccountId: usd,
+    toAccountId: bdt,
+    note: null,
+    date: new Date(2026, 10, 12),
+  });
   await open({ base: 'USD', quote: 'BDT', rate: 118 });
 
   const chip = await screen.findByRole('button', { name: /Use 121.80 from your Transfer on/ });
@@ -105,19 +112,21 @@ test('the chip fills the rate of the last Transfer, in the direction of the shee
 });
 
 test('without a Transfer, the sheet shows no chip', async () => {
-  await open();
-  await waitFor(() => expect(loadLastTransferRate).toHaveBeenCalled());
+  const { client } = await open();
+  await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.queryByRole('button', { name: /from your Transfer/ })).toBeNull();
 });
 
 test('a saved rate fills the field, and Remove rate clears it', async () => {
   const user = userEvent.setup();
-  const onClose = await open({ base: 'BDT', quote: 'USD', rate: 0.0082 });
+  const saved = { base: 'BDT', quote: 'USD', rate: 0.0082 };
+  await saveDisplayRate(saved);
+  const { onClose } = await open(saved);
   expect(screen.getByLabelText('Rate, USD for one BDT')).toHaveDisplayValue('0.0082');
 
   await user.press(screen.getByRole('button', { name: 'Remove rate' }));
-  expect(saveDisplayRate).toHaveBeenCalledWith(null);
   expect(onClose).toHaveBeenCalled();
+  expect(await getDisplayRate()).toBeNull();
 });
 
 test('a saved rate for a Currency that no account uses can be replaced', async () => {
@@ -128,17 +137,18 @@ test('a saved rate for a Currency that no account uses can be replaced', async (
   expect(screen.getByRole('button', { name: 'Remove rate' })).toBeEnabled();
   await user.type(field, '120');
   await user.press(screen.getByRole('button', { name: 'Save' }));
-  expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 120 });
+  expect(await getDisplayRate()).toEqual({ base: 'USD', quote: 'BDT', rate: 120 });
 });
 
 test('while the rate saves, the sheet blocks changes, and a failure keeps the number', async () => {
   const user = userEvent.setup();
-  let fail!: (error: Error) => void;
-  jest.mocked(saveDisplayRate).mockReturnValue(new Promise<void>((_, reject) => (fail = reject)));
-  const onClose = await open({ base: 'USD', quote: 'BDT', rate: 118 });
+  const saved = { base: 'USD', quote: 'BDT', rate: 118 };
+  await saveDisplayRate(saved);
+  const { onClose } = await open(saved);
   const field = screen.getByLabelText('Rate, BDT for one USD');
   await user.clear(field);
   await user.type(field, '121');
+  const hold = holdQueries({ table: 'app_settings' });
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
   expect(screen.getByRole('button', { name: 'Save' })).toBeBusy();
@@ -146,12 +156,13 @@ test('while the rate saves, the sheet blocks changes, and a failure keeps the nu
   expect(screen.getByRole('button', { name: 'Swap Currencies' })).toBeDisabled();
   expect(field).not.toBeEnabled();
 
-  await act(async () => fail(new Error('disk full')));
+  await act(async () => hold.fail(new Error('disk full')));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Could not save the rate. Your number is still here. Try again.',
   );
   expect(field).toHaveDisplayValue('121');
   expect(onClose).not.toHaveBeenCalled();
+  expect(await getDisplayRate()).toEqual(saved);
 });
 
 test('with three Currencies, the sheet shows nothing', async () => {

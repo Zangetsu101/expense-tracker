@@ -1,42 +1,31 @@
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
-import { subscribeBackupSchedule } from '@/lib/backup-background-task';
+import { runScheduledBackup } from '@/lib/backup-background-task';
 import { driveBackups } from '@/lib/drive-backup-adapter';
-import { type ConnectedBackupState, type DriveBackupState } from '@/lib/drive-backups';
+import { DriveError } from '@/lib/drive-backups';
+import { google } from '@/test/fake-google';
+import { freshDatabase } from '@/test/fresh-database';
 import { BackupAttentionBanner } from './backup-attention-banner';
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
+jest.mock(
+  '@/lib/google-sign-in',
+  () => jest.requireActual('@/test/fake-google').googleSignInStandIn,
+);
+jest.mock('@/lib/google-drive', () => jest.requireActual('@/test/fake-google').googleDriveStandIn);
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
-jest.mock('@/lib/backup-background-task', () => ({ subscribeBackupSchedule: jest.fn() }));
-jest.mock('@/lib/drive-backup-adapter', () => ({ driveBackups: { status: jest.fn() } }));
 
 const day = 24 * 60 * 60 * 1000;
-const healthy: ConnectedBackupState = {
-  status: 'connected',
-  account: { email: 'you@example.com', photoUrl: null },
-  folderId: 'folder',
-  interval: 'daily',
-  connectedAt: Date.now() - 10 * day,
-  lastSuccess: Date.now(),
-  lastError: null,
-  removalError: null,
-  files: [],
-};
 const platform = Platform.OS;
-let stored: DriveBackupState;
-let changed: () => void;
 let appState: (state: AppStateStatus) => void;
-beforeEach(() => {
-  jest.resetAllMocks();
+beforeEach(async () => {
+  await freshDatabase();
+  google.reset();
   Platform.OS = 'android';
-  jest.mocked(driveBackups.status).mockImplementation(async () => stored);
-  jest.mocked(subscribeBackupSchedule).mockImplementation((listener) => {
-    changed = listener;
-    return () => {};
-  });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     appState = listener;
-    return { remove: jest.fn() };
+    return { remove: () => {} };
   });
 });
 afterEach(() => {
@@ -44,15 +33,26 @@ afterEach(() => {
   Platform.OS = platform;
 });
 
+async function connectDrive() {
+  expect((await driveBackups.connect()).kind).toBe('connected');
+}
+
+/** Backup operations run one at a time, so this waits until the banner has read the state. */
+const readsDone = () => act(() => driveBackups.status());
+
 test('no banner while backups are healthy or only waiting for internet', async () => {
-  stored = { ...healthy, lastError: { kind: 'network', message: 'offline' } };
+  await connectDrive();
+  google.failUploads(new DriveError('network', 'offline'));
+  await runScheduledBackup(true);
   await render(<BackupAttentionBanner />);
-  await act(async () => {});
+  await readsDone();
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
 });
 
 test('a problem that needs attention shows until a backup succeeds', async () => {
-  stored = { ...healthy, lastError: { kind: 'auth', message: 'Invalid Credentials' } };
+  await connectDrive();
+  const restore = google.failUploads(new DriveError('auth', 'Invalid Credentials'));
+  await runScheduledBackup(true);
   await render(<BackupAttentionBanner />);
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Google Drive access was removed. Reconnect to keep backing up.',
@@ -61,11 +61,16 @@ test('a problem that needs attention shows until a backup succeeds', async () =>
   await user.press(screen.getByRole('button', { name: 'Open backup settings' }));
   expect(router.push).toHaveBeenCalledWith('/settings');
 
-  stored = healthy;
-  await act(async () => changed());
+  restore();
+  await act(() => runScheduledBackup(true));
+  await readsDone();
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
 
-  stored = { ...healthy, lastError: { kind: 'quota', message: 'quota' } };
+  // A change that sends no notice shows when the app becomes active again.
+  google.failUploads(new DriveError('quota', 'quota'));
+  await act(() => driveBackups.runDue(true));
+  await readsDone();
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
   await act(async () => appState('active'));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Your Google Drive is full. Free up space, then retry.',
@@ -73,11 +78,12 @@ test('a problem that needs attention shows until a backup succeeds', async () =>
 });
 
 test('an overdue schedule shows a banner', async () => {
-  stored = {
-    ...healthy,
-    lastSuccess: Date.now() - 3 * day,
-    lastError: { kind: 'network', message: 'offline' },
-  };
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now - 3 * day);
+  await connectDrive();
+  clock.mockRestore();
+  google.failUploads(new DriveError('network', 'offline'));
+  await runScheduledBackup();
   await render(<BackupAttentionBanner />);
   expect(await screen.findByRole('alert')).toHaveTextContent(
     /^No backup since .*\. The app couldn’t reach Google Drive\.$/,
@@ -86,8 +92,10 @@ test('an overdue schedule shows a banner', async () => {
 
 test('no banner on other platforms', async () => {
   Platform.OS = 'ios';
-  stored = { ...healthy, lastError: { kind: 'auth', message: '' } };
+  await connectDrive();
+  google.failUploads(new DriveError('auth', ''));
+  await runScheduledBackup(true);
   await render(<BackupAttentionBanner />);
-  expect(driveBackups.status).not.toHaveBeenCalled();
+  await readsDone();
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
 });
