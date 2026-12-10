@@ -10,6 +10,7 @@ import {
   addAccounts,
   addCategory,
   addExpense,
+  addExpenses,
   addIncome,
   addLending,
   creditCard,
@@ -17,6 +18,7 @@ import {
   liquid,
   replaceAccounts,
 } from '@/test/app-data';
+import { localNoon } from '@/test/days';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { freshDatabase } from '@/test/fresh-database';
 import { savePeriodSetting } from '../home/read-home.ts';
@@ -32,7 +34,6 @@ jest.mock('expo-router', () => ({
 
 /** Sunday 15 March 2026. */
 const now = new Date(2026, 2, 15, 12);
-const at = (year: number, month: number, date: number) => new Date(year, month - 1, date, 12);
 
 let cash: number;
 let card: number;
@@ -59,16 +60,11 @@ beforeEach(async () => {
 });
 afterEach(() => jest.useRealTimers());
 
-/** Adds an Expense of Cash in this Category on each of these days. */
-async function spend(categoryId: number, amountMinor: number, ...days: Date[]) {
-  for (const date of days) await addExpense(cash, amountMinor, date, { categoryId });
-}
-
 /** $10.00 of Groceries and $2.00 of Coffee on the 2nd of each month. */
 async function spendUsual(months: [number, number][]) {
-  const days = months.map(([year, month]) => at(year, month, 2));
-  await spend(groceries, 1000, ...days);
-  await spend(coffee, 200, ...days);
+  const days = months.map(([year, month]) => localNoon(year, month, 2));
+  await addExpenses(cash, groceries, 1000, ...days);
+  await addExpenses(cash, coffee, 200, ...days);
 }
 
 /** Usual spending in 3 months, then more this month. */
@@ -78,8 +74,8 @@ async function addHistory() {
     [2026, 1],
     [2026, 2],
   ]);
-  await spend(groceries, 2500, at(2026, 3, 2));
-  await spend(coffee, 100, at(2026, 3, 3));
+  await addExpenses(cash, groceries, 2500, localNoon(2026, 3, 2));
+  await addExpenses(cash, coffee, 100, localNoon(2026, 3, 3));
 }
 
 test('Pace shows the comparison and the projection, and says when the usual month is passed', async () => {
@@ -104,8 +100,13 @@ test('Pace shows the amount left for each day while spending is below the usual 
     [2026, 2],
   ];
   await spendUsual(months);
-  await spend(groceries, 3000, ...months.map(([year, month]) => at(year, month, 20)));
-  await spend(groceries, 1000, at(2026, 3, 2));
+  await addExpenses(
+    cash,
+    groceries,
+    3000,
+    ...months.map(([year, month]) => localNoon(year, month, 20)),
+  );
+  await addExpenses(cash, groceries, 1000, localNoon(2026, 3, 2));
   await renderWithQueries(<PaceScreen />);
 
   expect(await screen.findByText('$2.00 below usual')).toBeOnTheScreen();
@@ -116,8 +117,8 @@ test('Pace shows the amount left for each day while spending is below the usual 
 
 test('Pace for one Account reads that Account, and a short history says what is missing', async () => {
   mockParams.accountId = String(cash);
-  await spend(groceries, 700, at(2026, 3, 2));
-  await addExpense(card, 900, at(2026, 3, 2), { categoryId: groceries });
+  await addExpenses(cash, groceries, 700, localNoon(2026, 3, 2));
+  await addExpense(card, 900, localNoon(2026, 3, 2), { categoryId: groceries });
   await renderWithQueries(<PaceScreen />);
 
   expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
@@ -128,8 +129,8 @@ test('Pace for one Account reads that Account, and a short history says what is 
 test('Pace for a week compares the weeks that start on Saturday', async () => {
   mockParams.kind = 'week';
   // Sunday 15 March 2026. Its week started on Saturday 14 March.
-  await spend(groceries, 300, at(2026, 3, 13));
-  await spend(groceries, 700, at(2026, 3, 14));
+  await addExpenses(cash, groceries, 300, localNoon(2026, 3, 13));
+  await addExpenses(cash, groceries, 700, localNoon(2026, 3, 14));
   await renderWithQueries(<PaceScreen />);
 
   expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
@@ -144,16 +145,16 @@ async function addMoverHistory({ march = 9000 } = {}) {
     [2025, 12],
     [2026, 1],
   ]);
-  await spend(groceries, 2500, at(2026, 2, 2));
-  await spend(coffee, 100, at(2026, 2, 3));
-  await spend(groceries, march, at(2026, 3, 2));
+  await addExpenses(cash, groceries, 2500, localNoon(2026, 2, 2));
+  await addExpenses(cash, coffee, 100, localNoon(2026, 2, 3));
+  await addExpenses(cash, groceries, march, localNoon(2026, 3, 2));
 }
 
 test('Movers opens on the month so far, with a meter for each Category against its usual full month', async () => {
   const user = userEvent.setup();
   const gifts = await addCategory('Gifts', 'EXPENSE');
   await addMoverHistory();
-  await spend(gifts, 500, at(2026, 3, 3));
+  await addExpenses(cash, gifts, 500, localNoon(2026, 3, 3));
   await renderWithQueries(<MoversScreen />);
 
   expect(await screen.findByRole('radio', { name: 'March so far' })).toBeChecked();
@@ -198,13 +199,13 @@ test('Movers so far puts the rows above usual first, then the others by the amou
     [2026, 2],
   ];
   await spendUsual(usual);
-  const usualDays = usual.map(([year, month]) => at(year, month, 2));
-  await spend(snacks, 1000, ...usualDays);
-  await spend(transport, 5000, ...usualDays);
-  await spend(groceries, 3000, at(2026, 3, 2));
-  await spend(snacks, 600, at(2026, 3, 2));
-  await spend(transport, 5800, at(2026, 3, 2));
-  await spend(gifts, 500, at(2026, 3, 3));
+  const usualDays = usual.map(([year, month]) => localNoon(year, month, 2));
+  await addExpenses(cash, snacks, 1000, ...usualDays);
+  await addExpenses(cash, transport, 5000, ...usualDays);
+  await addExpenses(cash, groceries, 3000, localNoon(2026, 3, 2));
+  await addExpenses(cash, snacks, 600, localNoon(2026, 3, 2));
+  await addExpenses(cash, transport, 5800, localNoon(2026, 3, 2));
+  await addExpenses(cash, gifts, 500, localNoon(2026, 3, 3));
   await renderWithQueries(<MoversScreen />);
 
   // Transport is $8.00 above usual, but less than a fifth. It comes after Gifts.
@@ -263,8 +264,8 @@ test('Movers compares last month in full, opens a parent, and links a child to i
 test('Movers compares last month with the 6 months before it', async () => {
   const user = userEvent.setup();
   // August is the 6th month before February. Without it, only December has an Expense.
-  await spend(groceries, 1000, at(2025, 8, 2), at(2025, 12, 2));
-  await spend(groceries, 2600, at(2026, 2, 2));
+  await addExpenses(cash, groceries, 1000, localNoon(2025, 8, 2), localNoon(2025, 12, 2));
+  await addExpenses(cash, groceries, 2600, localNoon(2026, 2, 2));
   await renderWithQueries(<MoversScreen />);
   await user.press(await screen.findByRole('radio', { name: 'February' }));
 
@@ -292,14 +293,14 @@ test('Movers for a week compares this week so far and last week', async () => {
  * Cash gets $5.00 in February and lends $4.00 to Rafi on 1 March. Card spends $3.00 in March.
  */
 async function addNetWorthHistory() {
-  await addIncome(cash, 500, at(2026, 2, 10));
-  await addExpense(card, 300, at(2026, 3, 5));
+  await addIncome(cash, 500, localNoon(2026, 2, 10));
+  await addExpense(card, 300, localNoon(2026, 3, 5));
   const rafi = await createPerson('Rafi');
   await addLending({
     personId: rafi.id,
     kind: 'LEND',
     amountMinor: 400,
-    date: epochDay(at(2026, 3, 1)),
+    date: epochDay(localNoon(2026, 3, 1)),
     accountId: cash,
   });
 }
@@ -343,10 +344,10 @@ test('the balance of one Account has no lending block', async () => {
  * Replaces the Accounts with one of each kind: Cash with $15.00, Wise with ৳120.00, a Visa card
  * that owes $3.00, and a Fund of $50.00. Cash put $40.00 into the Fund, and the Fund gained
  * $10.00. Two archived Accounts hold $0.00 and $2.00. The Display Rate is ৳100 for $1. Returns
- * the id of the Fund.
+ * the ids of Wise and the Fund.
  */
 async function addBreakdown({ cardBalance = '-3', gain = true } = {}) {
-  const [cashId, , , fund, empty, savings] = await replaceAccounts(
+  const [cashId, wise, , fund, empty, savings] = await replaceAccounts(
     liquid('Cash', '55'),
     liquid('Wise', '120', 'BDT'),
     creditCard('Visa', null, cardBalance),
@@ -361,18 +362,18 @@ async function addBreakdown({ cardBalance = '-3', gain = true } = {}) {
     toAccountId: fund,
     amountMinor: invested,
     note: null,
-    date: at(2026, 1, 5),
+    date: localNoon(2026, 1, 5),
   });
-  if (gain) await recordValuation(fund, 5000, epochDay(at(2026, 2, 1)));
+  if (gain) await recordValuation(fund, 5000, epochDay(localNoon(2026, 2, 1)));
   await archiveAccount(empty);
   await archiveAccount(savings);
   await saveDisplayRate({ base: 'USD', quote: 'BDT', rate: 100 });
-  return fund;
+  return { wise, fund };
 }
 
 test('Net worth shows closed groups under one bar, and an open group lists its Accounts with the largest first and an archived Account last', async () => {
   const user = userEvent.setup();
-  await addBreakdown();
+  const { wise } = await addBreakdown();
   await renderWithQueries(<NetWorthScreen />);
 
   const liquidGroup = await screen.findByRole('button', {
@@ -402,7 +403,7 @@ test('Net worth shows closed groups under one bar, and an open group lists its A
   await user.press(screen.getByRole('link', { name: 'Wise, $1.20, ৳120.00' }));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/reports/net-worth',
-    params: { currency: 'BDT', accountId: expect.any(String) },
+    params: { currency: 'BDT', accountId: String(wise) },
   });
 
   await user.press(liquidGroup);
@@ -438,7 +439,7 @@ test('a small part of net worth has one decimal place, and an Investment can hav
 });
 
 test('the balance of one Account shows its row without groups', async () => {
-  mockParams.accountId = String(await addBreakdown());
+  mockParams.accountId = String((await addBreakdown()).fund);
   await renderWithQueries(<NetWorthScreen />);
 
   expect(await screen.findByText('Invested $40.00')).toBeOnTheScreen();
@@ -484,7 +485,7 @@ test('a lending entry in a third Currency also counts', async () => {
     kind: 'WRITE_OFF_BORROWED',
     currencyCode: 'EUR',
     amountMinor: 5000,
-    date: epochDay(at(2026, 1, 10)),
+    date: epochDay(localNoon(2026, 1, 10)),
     confirmOverpayment: true,
   });
   await renderWithQueries(<NetWorthScreen />);

@@ -11,9 +11,10 @@ const { addTransaction, addWriteOff } = await import('../../test/ledger-rows.ts'
 const { netWorthData, reportSettings, saveFiscalStart } = await import('./read-reports.ts');
 const { spendDays } = await import('../../lib/reports.ts');
 const { savePeriodSetting } = await import('../home/read-home.ts');
+const { archiveAccount } = await import('../../lib/accounts.ts');
+const { addTransfer } = await import('../../lib/transfers.ts');
 const today = day(2026, 11, 13);
-const seed = `DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
-  DELETE FROM app_settings;
+const seed = `DELETE FROM categories; DELETE FROM accounts; DELETE FROM app_settings;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'BDT', 1000), (2, 'Wise', 'USD', 50);
   INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', '2');
@@ -109,7 +110,7 @@ test('netWorthData reads month changes up to today and the lending as it happene
 });
 
 test('netWorthData keeps an archived Account and marks it', async () => {
-  sqlite.exec('UPDATE accounts SET archived = 1 WHERE id = 2');
+  await archiveAccount(2);
   const { accounts } = await netWorthData(null, today);
   assert.deepEqual(
     accounts.map((a) => [a.name, a.archived]),
@@ -121,17 +122,16 @@ test('netWorthData keeps an archived Account and marks it', async () => {
 });
 
 test('netWorthData adds the received amount of a Transfer between Currencies', async () => {
-  addTransaction(sqlite, {
-    id: 50,
-    type: 'TRANSFER',
+  await addTransfer({
+    fromAccountId: 1,
+    toAccountId: 2,
     amountMinor: 12000,
     receivedAmountMinor: 100,
-    date: day(2026, 8, 1),
-    accountId: 1,
-    transferAccountId: 2,
+    note: null,
+    date: new Date(2026, 7, 1, 12),
   });
   const { changes } = await netWorthData(null, today);
-  const august = 2026 * 12 + 7;
+  const august = month(2026, 8);
   assert.deepEqual(
     changes
       .filter((c) => c.month === august)

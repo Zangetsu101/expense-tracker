@@ -1,7 +1,7 @@
 /**
- * For Reports tests on the stand-in of `expo-sqlite`: the table that only one group of Reports
- * reads uses. A test can fail or hold those reads. The Reports `screen.test.tsx` checks that no
- * other read uses it.
+ * For Reports tests on the stand-in of `expo-sqlite`: for each group of Reports reads, the table
+ * that only that group uses. A test can fail or hold the reads of one group. The Reports
+ * `screen.test.tsx` checks that no other read uses the table.
  */
 export const reportsReadTables = {
   /** The range report, and the spending history of Pace and Movers. */

@@ -21,7 +21,7 @@ const monthRange = (year: number, month: number): [number, number] => {
 const monthlyReport = (year: number, month: number, accountId?: number) =>
   rangeReport(...monthRange(year, month), accountId);
 const { combinedMinor, combinedCategorySpending } = await import('./display-rate.ts');
-const seed = `DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
+const seed = `DELETE FROM categories; DELETE FROM accounts;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'USD', 1000), (2, 'Bank', 'USD', -200), (3, 'Wallet', 'BDT', 5000), (4, 'Empty', 'EUR', 75);
   INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE'), (2, 'Salary', 'INCOME'), (3, 'Rent', 'EXPENSE');`;
