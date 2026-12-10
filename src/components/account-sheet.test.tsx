@@ -15,6 +15,7 @@ test('renders the supplied options in order and forwards their actions', async (
     </AccountSheet>,
   );
   expect(screen.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual([
+    'Dismiss sheet',
     'Done',
     'All accounts',
     'Bank',
@@ -38,6 +39,7 @@ test('shows just the account and actions for a single account', async () => {
     </AccountSheet>,
   );
   expect(screen.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual([
+    'Dismiss sheet',
     'Done',
     'Bank',
     'Add account',

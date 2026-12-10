@@ -13,10 +13,6 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
 jest.mock('@/lib/database', () => ({ listAccounts: jest.fn() }));
 jest.mock('@/lib/categories', () => ({ listManagedCategories: jest.fn() }));
 jest.mock('@/lib/transaction-search', () => ({

@@ -33,13 +33,6 @@ jest.mock('@/components/app-sheet', () => {
     ),
   };
 });
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
-jest.mock('react-native-reanimated', () => ({
-  ...jest.requireActual('react-native-reanimated/mock'),
-  useReducedMotion: () => false,
-}));
 jest.mock('@/lib/drive-backup-adapter', () => ({
   driveBackups: { status: async () => ({ status: 'disconnected' }) },
 }));

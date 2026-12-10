@@ -3,7 +3,6 @@ import * as Haptics from 'expo-haptics';
 import { withTiming } from 'react-native-reanimated';
 import { AmountCalculator } from './amount-calculator';
 
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual('react-native-reanimated/mock'),
   withTiming: jest.fn((value: number) => value),

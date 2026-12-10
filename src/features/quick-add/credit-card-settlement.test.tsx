@@ -23,7 +23,6 @@ jest.mock('expo-router/react-navigation', () => ({
   useNavigation: () => ({ dispatch: jest.fn() }),
   usePreventRemove: () => {},
 }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@expo/ui/community/datetime-picker', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
   return function MockDatePicker({
@@ -42,9 +41,6 @@ jest.mock('@expo/ui/community/datetime-picker', () => {
     );
   };
 });
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
-jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
 /** The time of each test: after the October statement of Visa, before its due day. */
 const now = new Date(2026, 10, 1, 12);

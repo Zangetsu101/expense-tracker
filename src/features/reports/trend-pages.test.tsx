@@ -17,11 +17,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
 jest.mock('@/lib/accounts', () => ({ listManagedAccounts: jest.fn() }));
-jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-sheet.tsx'));
 jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
 jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: async () => null }));
 jest.mock('@/lib/reports', () => {

@@ -11,13 +11,6 @@ import { renderWithQueries } from '@/test/render-with-queries';
 import { CategoriesScreen } from './index';
 
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
-jest.mock('@/components/app-sheet', () => {
-  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { AppSheet: ({ children }: { children: React.ReactNode }) => <View>{children}</View> };
-});
 jest.mock('@/lib/categories', () => ({
   ...jest.requireActual('@/lib/categories'),
   applyCategoryEmojiSuggestions: jest.fn(),

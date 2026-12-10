@@ -6,10 +6,6 @@ import { loadLastTransferRate } from '@/lib/transfer-rate-store';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { DisplayRateSheet } from './display-rate-sheet';
 
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
-jest.mock('@/components/app-sheet', () => jest.requireActual('./app-sheet.tsx'));
 jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
 jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: jest.fn() }));
 

@@ -32,7 +32,6 @@ jest.mock('@/lib/lending', () => ({
   renamePerson: jest.fn(),
   saveLendingEntry: jest.fn(),
 }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@expo/ui', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const Box = ({ children }: { children: ReactNode }) => <View>{children}</View>;

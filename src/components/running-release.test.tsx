@@ -2,8 +2,6 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import { TurboModuleRegistry } from 'react-native';
 import { RunningRelease } from './running-release';
 
-jest.mock('@/components/app-sheet', () => jest.requireActual('./app-sheet.tsx'));
-
 jest.mock('expo-constants', () => ({
   executionEnvironment: 'standalone',
   expoConfig: { version: '0.1.0' },
