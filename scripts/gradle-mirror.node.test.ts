@@ -11,7 +11,10 @@ const template = `distributionUrl=https\\://services.gradle.org/distributions/gr
 networkTimeout=10000
 validateDistributionUrl=true
 `;
-async function fixture(contents, run) {
+async function fixture(
+  contents: string,
+  run: (apply: () => Promise<unknown>, read: () => Promise<string>) => Promise<void>,
+) {
   const directory = await mkdtemp(join(tmpdir(), 'expense-gradle-mirror-'));
   const path = join(directory, 'gradle/wrapper/gradle-wrapper.properties');
   try {

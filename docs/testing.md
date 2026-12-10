@@ -5,12 +5,15 @@
 Write UI tests with Jest and React Native Testing Library (RNTL). Place each
 `.test.tsx` file beside the component or feature it exercises, outside Expo
 Router's route directory. For Node tests, use `.node.test.ts` and run
-`pnpm test:node`. Node strips TypeScript syntax at runtime. The migrated Node
-suites have legacy fixtures and stay outside the app's typecheck for now.
+`pnpm test:node`. Node strips TypeScript syntax at runtime, so a Node suite can
+use only syntax that Node can remove. For example, write `value as Type`, not
+`<Type>value`. `pnpm typecheck` checks the Node suites with
+[`tsconfig.node-tests.json`](../tsconfig.node-tests.json), and that config also
+rejects syntax that Node cannot remove.
 
 Run a focused UI suite with `pnpm test:ui --runTestsByPath <path>`, or a Node
-suite with `node --test <path>`. Run `pnpm typecheck` separately because Jest
-transpiles TypeScript. Run `pnpm check` before finishing.
+suite with `node --test <path>`. Run `pnpm typecheck` separately, because Jest
+and Node do not check types. Run `pnpm check` before finishing.
 
 ## Behavior and isolation
 
@@ -54,6 +57,12 @@ The stand-in also gives the tests control of the store:
 - `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.
   Use `sqlite` only for rows that no public read returns, for state at the moment of a data
   change, or for a write that the screen must not see.
+
+In a Node suite that opens its own `node:sqlite` database, pass
+`expoQueries(db)` from [`expo-queries.ts`](../src/test/expo-queries.ts) to a data function
+that takes a connection. To read a value that can be `null` or `undefined`, such as the
+result of `find()`, use `required()` from [`required.ts`](../src/test/required.ts). It fails
+the test when the value is missing.
 
 Shared setup is in [`app-data.ts`](../src/test/app-data.ts). For example, `replaceAccounts()`
 replaces the Accounts of a new install, and `addedId()` returns the id of the Transaction that

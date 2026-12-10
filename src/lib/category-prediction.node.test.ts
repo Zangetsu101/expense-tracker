@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rankCategoryIds, categoryContribution } from './category-prediction.ts';
+import {
+  type CategoryEvidence,
+  rankCategoryIds,
+  categoryContribution,
+} from './category-prediction.ts';
 
-const row = { categoryId: 2, accountId: 1, amountMinor: 10000, day: 100 };
+const row: CategoryEvidence = {
+  categoryId: 2,
+  accountId: 1,
+  amountMinor: 10000,
+  day: 100,
+  note: null,
+};
+
 test('measured scoring weights exact, nearby, account and age evidence', () => {
   assert.equal(categoryContribution(row, 10000, 1, 100), 18);
   assert.equal(categoryContribution(row, 10000, 1, 190), 9);

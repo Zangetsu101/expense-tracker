@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks } from 'node:module';
+import { type ExpoQueries, expoQueries } from '../test/expo-queries.ts';
+import { required } from '../test/required.ts';
+import type { CreateCategoryInput } from './categories.ts';
 
 const db = new DatabaseSync(':memory:');
 db.exec(
@@ -9,10 +12,8 @@ db.exec(
 );
 db.exec('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 const adapter = {
-  runAsync: async (sql, params) => db.prepare(sql).run(...params),
-  getAllAsync: async (sql, params = []) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql, params) => db.prepare(sql).get(...params) ?? null,
-  async withExclusiveTransactionAsync(callback) {
+  ...expoQueries(db),
+  async withExclusiveTransactionAsync<T>(callback: (tx: ExpoQueries) => Promise<T>) {
     db.exec('SAVEPOINT create_category');
     try {
       const result = await callback(adapter);
@@ -24,7 +25,7 @@ const adapter = {
     }
   },
 };
-globalThis.__categoriesTestDb = adapter;
+Object.assign(globalThis, { __categoriesTestDb: adapter });
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === './database') return { url: 'test:database', shortCircuit: true };
@@ -37,14 +38,6 @@ registerHooks({
         source: 'export const database = async () => globalThis.__categoriesTestDb;',
         shortCircuit: true,
       };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
     return next(url, context);
   },
 });
@@ -76,42 +69,48 @@ test('creates typed categories with same-type parents and rejects duplicate name
     { name: 'Invalid', type: 'EXPENSE', parentId: 999 },
     { name: 'Invalid', type: 'EXPENSE', parentId: -1 },
     { name: ' ', type: 'EXPENSE' },
-    { name: 'Invalid', type: 'TRANSFER' },
-  ])
+    // A caller without types can send a type that no Category has.
+    { name: 'Invalid', type: 'TRANSFER' as CreateCategoryInput['type'] },
+  ] satisfies CreateCategoryInput[])
     await assert.rejects(createCategory(input));
   assert.equal((await listManagedCategories()).length, 3);
 });
 
 test('creates descendants at any depth and validates failed writes without altering persistence', async () => {
   await createCategory({ name: 'Weekly groceries', type: 'EXPENSE', parentId: 2 });
-  const child = (await listManagedCategories()).find(
-    (category) => category.name === 'Weekly groceries',
+  const child = required(
+    (await listManagedCategories()).find((category) => category.name === 'Weekly groceries'),
   );
   await createCategory({ name: 'Vegetables', type: 'EXPENSE', parentId: child.id });
   const before = await listManagedCategories();
-  assert.equal(before.find((category) => category.name === 'Vegetables').parentId, child.id);
+  assert.equal(
+    required(before.find((category) => category.name === 'Vegetables')).parentId,
+    child.id,
+  );
   assert.equal(child.parentName, 'Food');
   for (const input of [
     { name: 'FOOD', type: 'EXPENSE', parentId: child.id },
     { name: 'x'.repeat(101), type: 'EXPENSE' },
     { name: 'Wrong type child', type: 'INCOME', parentId: child.id },
-  ])
+  ] satisfies CreateCategoryInput[])
     await assert.rejects(createCategory(input));
   assert.deepEqual(await listManagedCategories(), before);
 });
 
 test('update changes only the name and preserves descendants and type', async () => {
   const before = await listManagedCategories();
-  const category = before.find((category) => category.name === 'Food');
+  const category = required(before.find((category) => category.name === 'Food'));
   await updateCategory(category.id, ' Dining ');
   const renamed = (await listManagedCategories()).find((item) => item.id === category.id);
   assert.deepEqual({ ...renamed }, { ...category, name: 'Dining' });
-  const child = (await listManagedCategories()).find((item) => item.name === 'Weekly groceries');
+  const child = required(
+    (await listManagedCategories()).find((item) => item.name === 'Weekly groceries'),
+  );
   assert.equal(child.parentId, category.id);
   assert.equal(child.parentName, 'Dining');
   await updateCategory(category.id, 'DINING');
   assert.equal(
-    (await listManagedCategories()).find((item) => item.id === category.id).name,
+    required((await listManagedCategories()).find((item) => item.id === category.id)).name,
     'DINING',
   );
   await updateCategory(category.id, 'Food');
@@ -127,31 +126,43 @@ test('update validates names and IDs and rejects same-type duplicates without ch
     [-1, 'Bad ID'],
     [1.5, 'Bad ID'],
     [NaN, 'Bad ID'],
-  ])
+  ] as const)
     await assert.rejects(updateCategory(id, name));
   assert.deepEqual(await listManagedCategories(), before);
   await updateCategory(3, 'Food');
-  assert.equal((await listManagedCategories()).find((item) => item.id === 3).type, 'INCOME');
+  assert.equal(
+    required((await listManagedCategories()).find((item) => item.id === 3)).type,
+    'INCOME',
+  );
   await updateCategory(3, "o'brien");
   await updateCategory(2, 'x'.repeat(100));
-  assert.equal((await listManagedCategories()).find((item) => item.id === 2).name.length, 100);
+  assert.equal(
+    required((await listManagedCategories()).find((item) => item.id === 2)).name.length,
+    100,
+  );
   await updateCategory(2, 'Food');
 });
 
 test('a Category keeps an emoji that create and update set, and an empty emoji is none', async () => {
   await createCategory({ name: 'Coffee', type: 'EXPENSE', emoji: ' ☕ ' });
-  const coffee = (await listManagedCategories()).find((item) => item.name === 'Coffee');
+  const coffee = required((await listManagedCategories()).find((item) => item.name === 'Coffee'));
   assert.equal(coffee.emoji, '☕');
   await updateCategory(coffee.id, 'Cafes');
   assert.equal(
-    (await listManagedCategories()).find((item) => item.id === coffee.id).emoji,
+    required((await listManagedCategories()).find((item) => item.id === coffee.id)).emoji,
     '☕',
     'an update without an emoji keeps the emoji',
   );
   await updateCategory(coffee.id, 'Cafes', '👨‍👩‍👧‍👦');
-  assert.equal((await listManagedCategories()).find((item) => item.id === coffee.id).emoji, '👨‍👩‍👧‍👦');
+  assert.equal(
+    required((await listManagedCategories()).find((item) => item.id === coffee.id)).emoji,
+    '👨‍👩‍👧‍👦',
+  );
   await updateCategory(coffee.id, 'Cafes', '  ');
-  assert.equal((await listManagedCategories()).find((item) => item.id === coffee.id).emoji, null);
+  assert.equal(
+    required((await listManagedCategories()).find((item) => item.id === coffee.id)).emoji,
+    null,
+  );
   await assert.rejects(
     updateCategory(coffee.id, 'Cafes', 'x'.repeat(17)),
     /characters or fewer for the emoji/,
@@ -169,13 +180,16 @@ test('typed managed Categories retain metadata in recent-first order', async () 
     [2, 1],
   );
   assert.ok(rows.every((row) => row.type === 'EXPENSE'));
-  assert.equal(rows.find((row) => row.id === 2).parentId, 1);
-  assert.equal(rows.find((row) => row.id === 2).parentName, rows.find((row) => row.id === 1).name);
+  assert.equal(required(rows.find((row) => row.id === 2)).parentId, 1);
+  assert.equal(
+    required(rows.find((row) => row.id === 2)).parentName,
+    required(rows.find((row) => row.id === 1)).name,
+  );
 });
 
 test('applies selected icons and remembers skips without replacing existing or inherited icons', async () => {
   await createCategory({ name: 'Home', type: 'EXPENSE', emoji: '🏠' });
-  const home = (await listManagedCategories()).find(({ name }) => name === 'Home');
+  const home = required((await listManagedCategories()).find(({ name }) => name === 'Home'));
   await createCategory({ name: 'Groceries', type: 'EXPENSE', parentId: home.id });
   await createCategory({ name: 'Deposit', type: 'INCOME' });
   await createCategory({ name: 'Supermarket', type: 'EXPENSE' });
@@ -196,9 +210,9 @@ test('applies selected icons and remembers skips without replacing existing or i
 
   await updateCategory(supermarket.id, 'Grocery');
   const categories = await listManagedCategories();
-  assert.equal(categories.find(({ name }) => name === 'Qurbani').emoji, '🐐');
-  assert.equal(categories.find(({ name }) => name === 'Deposit').emoji, '➕');
-  assert.equal(categories.find(({ name }) => name === 'Grocery').emoji, null);
+  assert.equal(required(categories.find(({ name }) => name === 'Qurbani')).emoji, '🐐');
+  assert.equal(required(categories.find(({ name }) => name === 'Deposit')).emoji, '➕');
+  assert.equal(required(categories.find(({ name }) => name === 'Grocery')).emoji, null);
   assert.deepEqual(categoryEmojiSuggestions(categories, await listCategoryEmojiDismissals()), []);
 });
 

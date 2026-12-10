@@ -1,7 +1,8 @@
 import { readBackupV1, type BackupV1 } from './backup-v1.ts';
 import { readLegsBackup, type BackupV2, type BackupV3 } from './backup-v2.ts';
 
-type LegsBackup = BackupV2 | BackupV3;
+/** A backup that stores Legs. The export writes this shape. */
+export type LegsBackup = BackupV2 | BackupV3;
 export type Backup = BackupV1 | LegsBackup;
 
 // Scan numeric tokens before JSON.parse rounds large integers. Fractional display rates

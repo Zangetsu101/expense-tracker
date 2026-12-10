@@ -5,33 +5,20 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { BackupV1 } from './backup-v1.ts';
-import { decodeBackup } from './backup.ts';
 import { restoreLegacyRows } from './backup-v1-restore.ts';
 import { lendingEntryRows, loadTransaction } from './ledger-store.ts';
 import { openLedger } from './legs-schema.ts';
+import { decodeV1 } from '../test/decode-v1.ts';
+import { type ExpoQueries, expoQueries } from '../test/expo-queries.ts';
 
 /** The expo-sqlite methods that the restore uses, on a node:sqlite database. */
 function connection(sql: DatabaseSync) {
-  const db = {
-    execAsync: async (query: string) => sql.exec(query),
-    runAsync: async (query: string, params: unknown[] = []) => {
-      const result = sql.prepare(query).run(...(params as never[]));
-      return { changes: Number(result.changes), lastInsertRowId: Number(result.lastInsertRowid) };
-    },
-    getAllAsync: async (query: string, params: unknown[] = []) =>
-      sql
-        .prepare(query)
-        .all(...(params as never[]))
-        .map((row) => ({ ...row })),
-    getFirstAsync: async (query: string, params: unknown[] = []) => {
-      const row = sql.prepare(query).get(...(params as never[]));
-      return row ? { ...row } : null;
-    },
-    isInTransactionSync: () => sql.isTransaction,
-    async withExclusiveTransactionAsync(callback: (tx: typeof db) => Promise<void>) {
+  return {
+    ...expoQueries(sql),
+    async withExclusiveTransactionAsync(task: (tx: ExpoQueries) => Promise<void>) {
       sql.exec('BEGIN');
       try {
-        await callback(db);
+        await task(expoQueries(sql));
         sql.exec('COMMIT');
       } catch (error) {
         sql.exec('ROLLBACK');
@@ -39,7 +26,6 @@ function connection(sql: DatabaseSync) {
       }
     },
   };
-  return db as never;
 }
 
 /** A v1 backup with a row of each kind. */
@@ -61,8 +47,8 @@ async function newDatabase() {
 
 /** Restores the backup as the app does: decode the file, then replace in a transaction. */
 function restore(sql: DatabaseSync, backup: BackupV1) {
-  const data = decodeBackup(JSON.stringify(backup)) as BackupV1;
-  return connection(sql).withExclusiveTransactionAsync((tx: never) => restoreLegacyRows(tx, data));
+  const data = decodeV1(JSON.stringify(backup));
+  return connection(sql).withExclusiveTransactionAsync((tx) => restoreLegacyRows(tx, data));
 }
 
 /** The data after a restore of the backup into a new database. */

@@ -15,7 +15,7 @@ const hooks = registerHooks({
 const { homePeriod, parsePeriodSetting, periodKey } = await import('./period.ts');
 hooks.deregister();
 
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 // Monday 9 November 2026.
 const today = day(2026, 11, 9);
 
@@ -94,7 +94,7 @@ test('a saved setting is read safely and falls back to this month', () => {
     range: 'year',
     monthStart: 1,
   });
-  const monthStart = (day) =>
+  const monthStart = (day: number) =>
     parsePeriodSetting(`{"range":"month","monthStart":${day}}`).monthStart;
   assert.equal(monthStart(0), 1, 'below the first day');
   assert.equal(monthStart(1), 1);

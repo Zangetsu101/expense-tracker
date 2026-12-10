@@ -31,8 +31,9 @@ beforeEach(async () => {
 
 test('readAccountsOverview splits active and archived items with data for each kind', async () => {
   const overview = await readAccountsOverview(today);
-  const names = (items) => items.map((item) => item.name).sort();
-  const find = (name) => [...overview.active, ...overview.archived].find((i) => i.name === name);
+  const names = (items: { name: string }[]) => items.map((item) => item.name).sort();
+  const find = (name: string) =>
+    [...overview.active, ...overview.archived].find((i) => i.name === name);
 
   assert.deepEqual(names(overview.active), ['Card', 'Cash', 'Paid card', 'Stocks']);
   assert.deepEqual(names(overview.archived), ['Old card', 'Old cash', 'Old stocks']);

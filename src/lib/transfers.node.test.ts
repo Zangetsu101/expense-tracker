@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import { required } from '../test/required.ts';
+import type { SavedTransaction } from './data-changes.ts';
+import type { TransferInput } from './transfers.ts';
 
 registerSqliteStandIn();
 const { failQueries, sqlite } = await import('../test/expo-sqlite-stand-in.ts');
@@ -13,10 +16,10 @@ const { addQuickTransaction } = await import('./quick-add-tags.ts');
 const { addTransfer, loadTransfer, saveTransferEdit } = await import('./transfers.ts');
 
 const day = 20000;
-let cash;
-let bank;
-let dollars;
-let wallet;
+let cash: number;
+let bank: number;
+let dollars: number;
+let wallet: number;
 
 beforeEach(async () => {
   await freshDatabase();
@@ -29,7 +32,7 @@ beforeEach(async () => {
 });
 
 /** Adds a 5.00 Transfer from Cash to Bank, and returns its id. */
-const addCashToBank = (input = {}) =>
+const addCashToBank = (input: Partial<Parameters<typeof addTransfer>[0]> = {}) =>
   addedId(() =>
     addTransfer({
       amountMinor: 500,
@@ -85,13 +88,13 @@ test('saves one same-currency transfer with a local date and no category', async
   assert.deepEqual(await balancesByName(), { ...noBalances, Cash: -1234, Bank: 1234 });
   // No read returns the category of a Transfer.
   assert.equal(
-    sqlite.prepare('SELECT categoryId FROM transactions WHERE id = ?').get(id).categoryId,
+    sqlite.prepare('SELECT categoryId FROM transactions WHERE id = ?').get(id)?.categoryId,
     null,
   );
 });
 
 test('a new Transfer tells listeners its id, date and both Accounts', async (t) => {
-  const saved = [];
+  const saved: (SavedTransaction | undefined)[] = [];
   t.after(subscribeDataChanges((change) => saved.push(change)));
   await addTransfer({
     amountMinor: 100,
@@ -103,9 +106,9 @@ test('a new Transfer tells listeners its id, date and both Accounts', async (t) 
 
   assert.deepEqual(saved, [
     // 2 January 2026 is epoch day 20455.
-    { id: saved[0].id, date: 20455, accountIds: [cash, bank] },
+    { id: saved[0]?.id, date: 20455, accountIds: [cash, bank] },
   ]);
-  assert.equal((await loadTransfer(saved[0].id)).amountMinor, 100);
+  assert.equal(required(await loadTransfer(required(saved[0]).id)).amountMinor, 100);
 });
 
 test('invalid accounts, currency and amount leave the database unchanged', async () => {
@@ -119,7 +122,7 @@ test('invalid accounts, currency and amount leave the database unchanged', async
     [{ amountMinor: 1, fromAccountId: cash, toAccountId: cash }, /two different accounts/],
     [{ amountMinor: 1, fromAccountId: cash, toAccountId: dollars }, /positive amount received/],
     [{ amountMinor: 1, fromAccountId: cash, toAccountId: 999 }, /Account not found/],
-  ]) {
+  ] satisfies [Omit<TransferInput, 'note'>, RegExp][]) {
     await assert.rejects(() => addTransfer({ ...input, note: null }), error);
     assert.deepEqual(await balancesByName(), noBalances);
   }
@@ -129,7 +132,7 @@ test('loads a Transfer with both Account names and tags', async () => {
   const id = await addCashToBank({ tagText: 'Trip' });
   const expense = await addExpense();
 
-  const transfer = await loadTransfer(id);
+  const transfer = required(await loadTransfer(id));
   assert.deepEqual(
     { ...transfer, tags: transfer.tags.map((tag) => tag.name) },
     {
@@ -154,7 +157,7 @@ test('loads a Transfer with both Account names and tags', async () => {
 
 test('saves edited amount, accounts, date and note', async () => {
   const id = await addCashToBank();
-  await saveTransferEdit(await loadTransfer(id), {
+  await saveTransferEdit(required(await loadTransfer(id)), {
     amountMinor: 750,
     fromAccountId: wallet,
     toAccountId: cash,
@@ -178,19 +181,19 @@ test('saves edited amount, accounts, date and note', async () => {
   });
   assert.deepEqual(await balancesByName(), { ...noBalances, Cash: 750, Wallet: -750 });
 
-  await saveTransferEdit(await loadTransfer(id), {
+  await saveTransferEdit(required(await loadTransfer(id)), {
     amountMinor: 750,
     fromAccountId: wallet,
     toAccountId: cash,
     date: 19990,
     note: '  ',
   });
-  assert.equal((await loadTransfer(id)).note, null);
+  assert.equal(required(await loadTransfer(id)).note, null);
 });
 
 test('rejects invalid transfer edits and stale originals without changes', async () => {
   const id = await addCashToBank();
-  const original = await loadTransfer(id);
+  const original = required(await loadTransfer(id));
   const valid = { amountMinor: 600, fromAccountId: cash, toAccountId: bank, date: day, note: null };
   for (const [input, error] of [
     [{ ...valid, amountMinor: 0 }, /positive amount/],
@@ -200,13 +203,13 @@ test('rejects invalid transfer edits and stale originals without changes', async
     [{ ...valid, toAccountId: 999 }, /Account not found/],
     [{ ...valid, date: 1.5 }, /today or a past date/],
     [{ ...valid, date: -1 }, /today or a past date/],
-  ]) {
+  ] satisfies [TransferInput & { date: number }, RegExp][]) {
     await assert.rejects(() => saveTransferEdit(original, input), error);
     assert.deepEqual(await loadTransfer(id), original);
   }
 
   await saveTransferEdit(original, { ...valid, amountMinor: 501, note: 'move' });
-  const current = await loadTransfer(id);
+  const current = required(await loadTransfer(id));
   await assert.rejects(() => saveTransferEdit(original, valid), /changed or removed/);
   assert.deepEqual(await loadTransfer(id), current);
 });
@@ -218,7 +221,7 @@ test('quick transfer keeps the chosen day and tags, and rejects invalid drafts a
     note: null,
     tagText: ' Travel, travel ',
   });
-  const saved = await loadTransfer(id);
+  const saved = required(await loadTransfer(id));
   assert.equal(saved.date, 18262);
   assert.deepEqual(
     saved.tags.map((tag) => tag.name),
@@ -269,7 +272,7 @@ test('a Transfer stores the paid and received amounts independently, and stale r
     toAccountId: dollars,
     note: 'FX',
   });
-  const original = await loadTransfer(id);
+  const original = required(await loadTransfer(id));
   assert.equal(original.receivedAmountMinor, 10000);
   assert.equal(original.destinationCurrencyCode, 'USD');
   assert.deepEqual(await balancesByName(), { ...noBalances, Cash: -1220000, Dollars: 10000 });
@@ -282,7 +285,7 @@ test('a Transfer stores the paid and received amounts independently, and stale r
   };
 
   await saveTransferEdit(original, { ...edit, receivedAmountMinor: 10500 });
-  const edited = await loadTransfer(id);
+  const edited = required(await loadTransfer(id));
   assert.equal(edited.amountMinor, 1240000);
   assert.equal(edited.receivedAmountMinor, 10500);
   await assert.rejects(
@@ -299,7 +302,7 @@ test('a Transfer stores the paid and received amounts independently, and stale r
     date: original.date,
     note: null,
   });
-  assert.equal((await loadTransfer(id)).receivedAmountMinor, null);
+  assert.equal(required(await loadTransfer(id)).receivedAmountMinor, null);
   assert.deepEqual(await balancesByName(), { ...noBalances, Cash: -100, Bank: 100 });
   for (const receivedAmountMinor of [undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])
     await assert.rejects(
@@ -318,14 +321,14 @@ test('a Transfer stores the paid and received amounts independently, and stale r
 
 test('loads Transfer tags, saves changes to them and rejects a stale tag edit', async () => {
   const id = await addCashToBank({ tagText: 'Shared' });
-  const original = await loadTransfer(id);
+  const original = required(await loadTransfer(id));
   assert.deepEqual(
     original.tags.map((tag) => tag.name),
     ['Shared'],
   );
 
   await saveTransferEdit(original, { ...original, tagText: 'Trip' });
-  const edited = await loadTransfer(id);
+  const edited = required(await loadTransfer(id));
   assert.deepEqual(
     edited.tags.map((tag) => tag.name),
     ['Trip'],

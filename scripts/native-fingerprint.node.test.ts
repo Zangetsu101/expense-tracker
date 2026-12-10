@@ -18,7 +18,12 @@ const require = createRequire(import.meta.url);
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
 
-const check = (input) => checkNativeFingerprint({ version: '0.2.0', ...input });
+type FingerprintInput = {
+  current: string;
+  committed: string | null;
+  release: { tag: string; recorded: string | null } | null;
+};
+const check = (input: FingerprintInput) => checkNativeFingerprint({ version: '0.2.0', ...input });
 
 test('the same fingerprint and no release tag passes', () => {
   const result = check({ current: A, committed: A, release: null });
@@ -74,7 +79,7 @@ test('the file holds one fingerprint on one line', () => {
 test('readReleasedFingerprint reads the file at a local tag', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'native-fingerprint-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
       cwd: repo,
       stdio: 'pipe',

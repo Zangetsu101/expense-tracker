@@ -14,7 +14,14 @@ const accounts = [
   { id: 3, currencyCode: 'USD' },
   { id: 4, currencyCode: 'EUR' },
 ];
-const spend = (categoryId, categoryName, topId, topName, amountMinor, currencyCode = 'BDT') => ({
+const spend = (
+  categoryId: number | null,
+  categoryName: string | null,
+  topId: number | null,
+  topName: string | null,
+  amountMinor: number,
+  currencyCode = 'BDT',
+) => ({
   categoryId,
   categoryName,
   topId,

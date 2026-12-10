@@ -1,19 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks } from 'node:module';
+import { required } from '../test/required.ts';
 
 // The app_settings rows, by key.
-const settings = new Map();
-globalThis.__displayRateDb = {
-  getFirstAsync: async (sql) => {
-    const value = settings.get(/key = '(\w+)'/.exec(sql)[1]);
-    return value === undefined ? null : { value };
-  },
-  runAsync: async (sql, values) => {
-    if (sql.startsWith('DELETE')) settings.delete(/key = '(\w+)'/.exec(sql)[1]);
-    else settings.set(/VALUES \('(\w+)'/.exec(sql)[1], values[0]);
-  },
+const settings = new Map<string, string>();
+/** Reads the setting key from the SQL text. */
+const settingKey = (pattern: RegExp, sql: string) => {
+  const match = pattern.exec(sql);
+  assert.ok(match, `no setting key in ${sql}`);
+  return match[1];
 };
+Object.assign(globalThis, {
+  __displayRateDb: {
+    getFirstAsync: async (sql: string) => {
+      const value = settings.get(settingKey(/key = '(\w+)'/, sql));
+      return value === undefined ? null : { value };
+    },
+    runAsync: async (sql: string, values: string[]) => {
+      if (sql.startsWith('DELETE')) settings.delete(settingKey(/key = '(\w+)'/, sql));
+      else settings.set(settingKey(/VALUES \('(\w+)'/, sql), values[0]);
+    },
+  },
+});
+
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === './database.ts') return { url: 'test:database', shortCircuit: true };
@@ -26,14 +36,6 @@ registerHooks({
         source: 'export const database = async () => globalThis.__displayRateDb;',
         shortCircuit: true,
       };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
     return next(url, context);
   },
 });
@@ -99,7 +101,7 @@ test('save writes only the displayRate row and can clear the rate', async () => 
   const unsubscribe = subscribeDataChanges(() => changes++);
   await saveDisplayRate(rate);
   assert.equal(changes, 1);
-  assert.deepEqual(JSON.parse(settings.get('displayRate')), rate);
+  assert.deepEqual(JSON.parse(required(settings.get('displayRate'))), rate);
   assert.deepEqual(await getDisplayRate(), rate);
   await saveDisplayRate(null);
   assert.equal(settings.has('displayRate'), false);

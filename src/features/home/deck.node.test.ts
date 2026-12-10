@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardIndex, deckCards, pageDots } from './deck.ts';
+import { cardIndex, type DeckAccount, deckCards, pageDots } from './deck.ts';
 
-const account = (id, name, lastUsedDay = null, isFavorite = 0) => ({
+const account = (
+  id: number,
+  name: string,
+  lastUsedDay: number | null = null,
+  isFavorite = 0,
+): DeckAccount => ({
   id,
   name,
   currencyCode: 'BDT',
   isFavorite,
+  archived: false,
   balanceMinor: 0,
   lastUsedDay,
+  kind: 'LIQUID',
 });
 
 test('the deck starts with All accounts, then the favorite, then recent use, then the rest by name', () => {
@@ -33,7 +40,7 @@ test('the deck starts with All accounts, then the favorite, then recent use, the
     ],
   );
   assert.equal(cards[0].account, null);
-  assert.equal(cards[1].account.name, 'Cash');
+  assert.equal(cards[1].account?.name, 'Cash');
 });
 
 test('one Account gets a single Pace card for that Account', () => {
@@ -74,7 +81,7 @@ test('page dots hide for one card and show every card up to seven', () => {
 });
 
 test('page dots show at most seven and shrink at an edge with more cards past it', () => {
-  const sizes = (index) =>
+  const sizes = (index: number) =>
     pageDots(13, index)
       .map((dot) => (dot.active ? 'on' : dot.size))
       .join(' ');

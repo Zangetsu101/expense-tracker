@@ -1,76 +1,42 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import type { TestTransaction } from '../test/ledger-rows.ts';
+import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import { required } from '../test/required.ts';
 
-const sqlite = new DatabaseSync(':memory:');
-const adapter = {
-  execAsync: async (sql) => sqlite.exec(sql),
-  runAsync: async (sql, params = []) => sqlite.prepare(sql).run(...params),
-  getAllAsync: async (sql, params = []) =>
-    sqlite
-      .prepare(sql)
-      .all(...params)
-      .map((row) => ({ ...row })),
-  getFirstAsync: async (sql, params = []) => sqlite.prepare(sql).get(...params) ?? null,
-  isInTransactionSync: () => sqlite.isTransaction,
-};
-globalThis.__reportsSqliteAdapter = adapter;
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === '@/lib/database' || specifier === './database')
-      return { url: new URL('./database.ts', import.meta.url).href, shortCircuit: true };
-    if (specifier === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:sqlite')
-      return {
-        format: 'module',
-        source: 'export const openDatabaseAsync = async () => globalThis.__reportsSqliteAdapter;',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
-    return next(url, context);
-  },
-});
+registerSqliteStandIn();
+const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
 const { database, epochDay } = await import('./database.ts');
 const { addTransaction } = await import('../test/ledger-rows.ts');
 const { accountBalances, rangeReport, spendDays } = await import('./reports.ts');
 // setUTCFullYear keeps years 1–99, unlike the Date constructor with many arguments.
-const monthRange = (year, month) => {
+const monthRange = (year: number, month: number): [number, number] => {
   const boundary = new Date(0);
   boundary.setUTCFullYear(year, month - 1, 1);
   const start = boundary.getTime() / 86400000;
   boundary.setUTCFullYear(year, month, 1);
   return [start, boundary.getTime() / 86400000];
 };
-const monthlyReport = (year, month, ...account) =>
-  rangeReport(...monthRange(year, month), ...account);
+const monthlyReport = (year: number, month: number, accountId?: number) =>
+  rangeReport(...monthRange(year, month), accountId);
 const { combinedMinor, combinedCategorySpending } = await import('./display-rate.ts');
 await database();
 sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'USD', 1000), (2, 'Bank', 'USD', -200), (3, 'Wallet', 'BDT', 5000), (4, 'Empty', 'EUR', 75);
   INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE'), (2, 'Salary', 'INCOME'), (3, 'Rent', 'EXPENSE');`);
-const day = (year, month, date) => epochDay(new Date(year, month - 1, date));
+const day = (year: number, month: number, date: number) =>
+  epochDay(new Date(year, month - 1, date));
 const add = (
-  id,
-  type,
-  amount,
-  date,
-  accountId,
-  categoryId = null,
+  id: number,
+  type: TestTransaction['type'],
+  amount: number,
+  date: number,
+  accountId: number,
+  categoryId: number | null = null,
   excluded = 0,
-  transferAccountId = null,
-  reimburses = undefined,
+  transferAccountId: number | null = null,
+  reimburses?: TestTransaction['reimburses'],
 ) =>
   addTransaction(sqlite, {
     id,
@@ -138,11 +104,11 @@ test('default balance cutoff follows the local date across midnight in different
     for (const [zone, cutoff, cashBalance] of [
       ['America/Los_Angeles', day(2025, 1, 31), 1060],
       ['Asia/Dhaka', day(2025, 2, 1), 1045],
-    ]) {
+    ] as const) {
       process.env.TZ = zone;
       const balances = await accountBalances();
       assert.deepEqual(balances, await accountBalances(cutoff), zone);
-      assert.equal(balances.find((row) => row.id === 1).balanceMinor, cashBalance, zone);
+      assert.equal(required(balances.find((row) => row.id === 1)).balanceMinor, cashBalance, zone);
     }
   } finally {
     if (original === undefined) delete process.env.TZ;
@@ -272,14 +238,14 @@ test('Account scope does not combine another Account using the same Currency', a
 
 test('calendar months include leap days and December rollover, including years 1–99', async () => {
   // ISO dates provide an independent epoch-day fixture without JS year-1900 coercion.
-  const isoDay = (iso) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
+  const isoDay = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
   const fixtures = [
     [100, '0001-01-01', 11],
     [101, '0099-12-31', 12],
     [102, '0100-01-01', 13],
     [103, '2024-02-29', 14],
     [104, '2024-03-01', 15],
-  ];
+  ] as const;
   try {
     for (const [id, iso, amount] of fixtures) add(id, 'EXPENSE', amount, isoDay(iso), 1, 1);
     for (const [year, month, amount] of [
@@ -319,7 +285,8 @@ test('range reports reject invalid ranges and Account identifiers', async () => 
     await assert.rejects(rangeReport(start, end), /Invalid range/);
   }
   for (const accountId of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, null, '1']) {
-    await assert.rejects(monthlyReport(2025, 1, accountId), /Invalid account/);
+    // The check also covers values from untyped callers, so some values here are not numbers.
+    await assert.rejects(monthlyReport(2025, 1, accountId as number), /Invalid account/);
   }
   assert.deepEqual(await monthlyReport(9999, 12, 1), { spending: [], summaries: [] });
   assert.deepEqual(await monthlyReport(2025, 1, Number.MAX_SAFE_INTEGER), {
@@ -441,8 +408,8 @@ test('linked money lowers the original category in the month it arrived', async 
   add(912, 'INCOME', 10000, day(2025, 11, 2), 2, 2);
   const october = await monthlyReport(2025, 10);
   const november = await monthlyReport(2025, 11);
-  assert.equal(october.spending.find((row) => row.categoryId === 1).amountMinor, 30000);
-  assert.equal(november.spending.find((row) => row.categoryId === 1).amountMinor, -7000);
+  assert.equal(required(october.spending.find((row) => row.categoryId === 1)).amountMinor, 30000);
+  assert.equal(required(november.spending.find((row) => row.categoryId === 1)).amountMinor, -7000);
   assert.deepEqual(november.summaries, [
     { currencyCode: 'USD', incomeMinor: 10000, expenseMinor: -7000 },
   ]);
@@ -481,7 +448,7 @@ test('an expense with linked reimbursements cannot be deleted', async () => {
   sqlite.exec('DELETE FROM transactions WHERE id = 931');
   sqlite.exec('DELETE FROM transactions WHERE id = 930');
   assert.equal(
-    sqlite.prepare('SELECT COUNT(*) AS n FROM reimbursements WHERE expenseId = 930').get().n,
+    sqlite.prepare('SELECT COUNT(*) AS n FROM reimbursements WHERE expenseId = 930').get()?.n,
     0,
   );
 });

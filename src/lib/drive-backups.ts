@@ -39,11 +39,11 @@ export type SignedInBackupState = AwaitingChoiceBackupState | ConnectedBackupSta
 export const disconnectedState: DisconnectedBackupState = { status: 'disconnected' };
 
 export class DriveError extends Error {
-  constructor(
-    readonly kind: BackupFailureKind | 'notFound',
-    message: string,
-  ) {
+  readonly kind: BackupFailureKind | 'notFound';
+
+  constructor(kind: BackupFailureKind | 'notFound', message: string) {
     super(message);
+    this.kind = kind;
   }
 }
 

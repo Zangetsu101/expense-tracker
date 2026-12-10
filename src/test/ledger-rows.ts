@@ -2,7 +2,8 @@
 // screens: a type, an amount and the Accounts. They use the same mapping as the v1 restore.
 import type { DatabaseSync } from 'node:sqlite';
 
-type LendingKind = 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY';
+/** A lending kind that moves money between an Account and a person. */
+export type LendingKind = 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY';
 export type TestTransaction = {
   id?: number;
   type: 'EXPENSE' | 'INCOME' | 'TRANSFER';

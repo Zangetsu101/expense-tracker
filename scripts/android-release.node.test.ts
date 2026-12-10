@@ -23,7 +23,7 @@ const template = `android {
     }
 }`;
 
-async function applyPlugin(contents, language = 'groovy') {
+async function applyPlugin(contents: string, language = 'groovy') {
   const config = withReleaseSigning({ name: 'test', slug: 'test' });
   const result = await config.mods.android.appBuildGradle({
     ...config,
@@ -65,8 +65,8 @@ test('APK command rejects each missing credential before prebuild or Gradle', ()
     EXPENSE_TRACKER_KEY_ALIAS: 'test-only',
     EXPENSE_TRACKER_KEY_PASSWORD: 'test-only',
   };
-  for (const name of Object.keys(credentials)) {
-    const signing = { ...credentials };
+  for (const name of Object.keys(credentials) as (keyof typeof credentials)[]) {
+    const signing: Partial<typeof credentials> = { ...credentials };
     delete signing[name];
     const result = runBuild(signing);
     assert.equal(result.status, 1);

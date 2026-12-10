@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import { required } from '../test/required.ts';
+import type { LendingInput, LendingKind } from './lending.ts';
+import type { QuickAddInput } from './quick-add-tags.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
@@ -15,8 +18,8 @@ const { loadEditableTransaction } = await import('./transaction-edit.ts');
 const { addTransfer, loadTransfer } = await import('./transfers.ts');
 
 const day = 20000;
-let cash;
-let bank;
+let cash: number;
+let bank: number;
 
 beforeEach(async () => {
   await freshDatabase();
@@ -24,7 +27,7 @@ beforeEach(async () => {
 });
 
 /** Adds a 10.00 Transaction to Cash, and returns its id. */
-function addCashTransaction(input = {}, tagText = '') {
+function addCashTransaction(input: Partial<QuickAddInput> = {}, tagText = '') {
   return addedId(() =>
     addQuickTransaction(
       {
@@ -42,8 +45,8 @@ function addCashTransaction(input = {}, tagText = '') {
 }
 
 // No read returns rows of a deleted Transaction, so the store shows that none are left.
-const rowsOf = (table, column, id) =>
-  sqlite.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).get(id).n;
+const rowsOf = (table: string, column: string, id: number) =>
+  required(sqlite.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).get(id)).n;
 
 test('deleting an Expense removes its legs, tags and Line Items', async () => {
   const id = await addCashTransaction(
@@ -59,7 +62,7 @@ test('deleting an Expense removes its legs, tags and Line Items', async () => {
   assert.equal(rowsOf('line_items', 'transactionId', id), 0);
   assert.equal(rowsOf('transaction_tags', 'transactionId', id), 0);
   assert.deepEqual(
-    (await loadEditableTransaction(income)).tags.map((tag) => tag.name),
+    required(await loadEditableTransaction(income)).tags.map((tag) => tag.name),
     ['Shared'],
   );
   assert.deepEqual(storedTagNames(), ['Shared']);
@@ -87,7 +90,7 @@ test('deleting a Transfer restores both Account balances', async () => {
 
 test('deleting a lending Transaction removes its entry and asks before creating overpaid credit', async () => {
   const person = await createPerson('Sam');
-  const entry = (kind, amountMinor) => ({
+  const entry = (kind: LendingKind, amountMinor: number): LendingInput => ({
     personId: person.id,
     kind,
     amountMinor,
@@ -103,7 +106,7 @@ test('deleting a lending Transaction removes its entry and asks before creating 
     warning.warnings.map(({ personId, overpaidMinor }) => [personId, overpaidMinor]),
     [[person.id, 400]],
   );
-  assert.equal((await loadEditableTransaction(lent)).amountMinor, 1000);
+  assert.equal(required(await loadEditableTransaction(lent)).amountMinor, 1000);
   assert.deepEqual(await deleteTransaction(lent, { confirmOverpayment: true }), {
     status: 'deleted',
   });

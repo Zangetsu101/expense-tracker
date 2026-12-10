@@ -15,7 +15,8 @@ test('CI stamps exactly a clean committed checkout and rejects dirty or mismatch
     join(dir, 'scripts/stamp-release.mjs'),
   );
   writeFileSync(join(dir, 'src/generated/release.ts'), 'export const releaseCommit = null;\n');
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   git('init', '-q');
   git('add', '.');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixture');

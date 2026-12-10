@@ -1,15 +1,7 @@
-import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
-const source = ts.transpileModule(
-  readFileSync(new URL('./release-identity.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.ESNext } },
-).outputText;
-const { releaseIdentity } = await import(
-  `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-);
+import { releaseIdentity, type RunningRelease } from './release-identity.ts';
+
 const running = {
   version: '0.1.0',
   commit: '6742b15c3ec031c06a5721edbefd91933b42435a',
@@ -24,7 +16,8 @@ const running = {
   isEmbeddedLaunch: false,
   isEmergencyLaunch: false,
   emergencyLaunchReason: null,
-};
+} satisfies RunningRelease;
+
 test('running release includes full launch metadata and a short CI commit', () => {
   const result = releaseIdentity(running);
   assert.equal(result.summary, 'Version 0.1.0 · Release 6742b15');
@@ -59,7 +52,7 @@ test('web, development, Expo Go, disabled updates and missing version are explic
     [{ development: true }, 'Development'],
     [{ expoGo: true }, 'Development'],
     [{ isEnabled: false, commit: null }, 'Updates disabled'],
-  ])
+  ] satisfies [Partial<RunningRelease>, string][])
     assert.equal(releaseIdentity({ ...running, ...change }).summary, `Version 0.1.0 · ${label}`);
   assert.equal(
     releaseIdentity({ ...running, version: null, commit: 'bad', updateId: null }).summary,

@@ -64,7 +64,7 @@
     "web": "expo start --web",
     "test": "pnpm test:node && pnpm test:ui",
     "test:backup": "node scripts/check-backup-format.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node-tests.json",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "pnpm lint --fix",
     "format": "prettier . --write",

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-import { addTransaction } from '../test/ledger-rows.ts';
+import { registerHooks } from 'node:module';
+import { addTransaction, type TestTransaction } from '../test/ledger-rows.ts';
+import { required } from '../test/required.ts';
+import type { ListRecord } from './transaction-list.ts';
+import type { SearchFilters } from './transaction-search.ts';
 import { legsSchema } from './legs-schema.ts';
 
 registerHooks({
@@ -18,14 +21,6 @@ registerHooks({
         source: 'export const openDatabaseAsync = async () => { throw Error("not used"); };',
         shortCircuit: true,
       };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
     return next(url, context);
   },
 });
@@ -36,7 +31,30 @@ const db = new DatabaseSync(':memory:');
 db.exec(legsSchema);
 db.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (1,'Cash','BDT'),(2,'Bank','BDT'),(3,'Dollar','USD');
 INSERT INTO categories (id, name, type, parentId) VALUES (1,'Food','EXPENSE',NULL),(2,'Lunch','EXPENSE',1),(3,'Snacks','EXPENSE',2),(4,'Travel','EXPENSE',NULL),(5,'Food','INCOME',NULL),(6,'Refund','INCOME',5);`);
-const add = (id, type, amountMinor, date, note, accountId, transferAccountId, categoryId) =>
+/** Runs a search on the database, and returns the rows as SQL reads them. */
+function searchRows(
+  database: DatabaseSync,
+  patch: Partial<SearchFilters> = {},
+  offset = 0,
+  now?: Date,
+) {
+  const { sql, params } = searchStatement(
+    { query: '', type: 'ALL', accountId: null, ...patch },
+    offset,
+    now,
+  );
+  return database.prepare(sql).all(...params) as ListRecord[];
+}
+const add = (
+  id: number,
+  type: TestTransaction['type'],
+  amountMinor: number,
+  date: number,
+  note: string | null,
+  accountId: number,
+  transferAccountId: number | null,
+  categoryId: number | null,
+) =>
   addTransaction(db, {
     id,
     type,
@@ -52,16 +70,8 @@ add(2, 'TRANSFER', 500, 20001, 'move', 1, 2, null);
 add(3, 'INCOME', 800, 20002, 'bonus', 2, null, null);
 add(4, 'EXPENSE', 100, 20000, '100%_literal', 2, null, null);
 add(5, 'EXPENSE', 1200, 20003, 'hosting', 3, null, null);
-const search = (patch = {}, offset = 0) => {
-  const { sql, params } = searchStatement(
-    { query: '', type: 'ALL', accountId: null, month: '', ...patch },
-    offset,
-  );
-  return db
-    .prepare(sql)
-    .all(...params)
-    .map((row) => row.id);
-};
+const search = (patch: Partial<SearchFilters> = {}, offset = 0) =>
+  searchRows(db, { month: '', ...patch }, offset).map((row) => row.id);
 
 test('Search returns lending labels ahead of notes and categories while keeping ordinary rows', () => {
   db.exec("INSERT INTO people VALUES (1, 'Sam')");
@@ -74,12 +84,12 @@ test('Search returns lending labels ahead of notes and categories while keeping 
     lending: { personId: 1, kind: 'LEND' },
   });
   try {
-    const { sql, params } = searchStatement({ query: '', type: 'ALL', accountId: null });
-    const rows = db.prepare(sql).all(...params);
+    const rows = searchRows(db);
+    const title = (id: number) => transactionTitle(required(rows.find((row) => row.id === id)));
     assert.equal(rows.length, 6);
-    assert.equal(transactionTitle(rows.find((row) => row.id === 50)), 'Lent to Sam');
-    assert.equal(transactionTitle(rows.find((row) => row.id === 1)), 'Food');
-    assert.equal(transactionTitle(rows.find((row) => row.id === 3)), 'Income');
+    assert.equal(title(50), 'Lent to Sam');
+    assert.equal(title(1), 'Food');
+    assert.equal(title(3), 'Income');
   } finally {
     db.exec('DELETE FROM transactions WHERE id = 50; DELETE FROM people');
   }
@@ -106,17 +116,7 @@ test('category, date presets and inclusive custom range combine with independent
   assert.deepEqual(search({ categoryId: 1 }), [1]);
   assert.deepEqual(search({ categoryId: 1, accountId: 2 }), []);
   const now = new Date(20002 * 86400000);
-  const run = (patch) => {
-    const { sql, params } = searchStatement(
-      { query: '', type: 'ALL', accountId: null, ...patch },
-      0,
-      now,
-    );
-    return db
-      .prepare(sql)
-      .all(...params)
-      .map((row) => row.id);
-  };
+  const run = (patch: Partial<SearchFilters>) => searchRows(db, patch, 0, now).map((row) => row.id);
   assert.deepEqual(run({ datePreset: 'TODAY' }), [3]);
   assert.deepEqual(run({ datePreset: 'LAST_7_DAYS' }), [3, 2, 4, 1]);
   assert.deepEqual(run({ datePreset: 'THIS_MONTH' }), [5, 3, 2, 4, 1]);
@@ -157,17 +157,8 @@ test('nested category filters include only same-type descendants; text finds anc
   assert.deepEqual(search({ query: 'food' }), [9, 7, 6, 1]);
   assert.deepEqual(search({ query: 'lunch' }), [7, 6]);
   assert.deepEqual(search({ query: 'travel' }), [8]);
-  const { sql, params } = searchStatement({
-    query: '',
-    type: 'ALL',
-    accountId: null,
-    categoryId: 2,
-  });
   assert.deepEqual(
-    db
-      .prepare(sql)
-      .all(...params)
-      .map(({ categoryPath }) => categoryPath),
+    searchRows(db, { categoryId: 2 }).map(({ categoryPath }) => categoryPath),
     ['Food › Lunch › Snacks', 'Food › Lunch'],
   );
   db.exec('DELETE FROM transactions WHERE id >= 6');
@@ -229,20 +220,17 @@ function searchReimbursedLedger() {
     accountId: 1,
     lending: { personId: 2, kind: 'LEND' },
   });
-  return (query) => {
-    const { sql, params } = searchStatement({ query, type: 'ALL', accountId: null });
-    return fresh.prepare(sql).all(...params);
-  };
+  return (query: string) => searchRows(fresh, { query });
 }
 
 test('every search gives the columns of a list row', () => {
   const rows = searchReimbursedLedger()('');
-  const expense = rows.find((row) => row.id === 60);
+  const expense = required(rows.find((row) => row.id === 60));
   assert.deepEqual(
     [expense.categoryPath, expense.categoryEmoji, expense.excludeFromReport, expense.owedMinor],
     ['Food › Lunch › Snacks', '🍔', 1, 300],
   );
-  const payment = rows.find((row) => row.id === 61);
+  const payment = required(rows.find((row) => row.id === 61));
   assert.deepEqual(
     [
       payment.reimbursementExpenseId,
@@ -258,7 +246,7 @@ test('every search gives the columns of a list row', () => {
 
 test('search matches the people and the Category of the reimbursed Expense, as Home does', () => {
   const search = searchReimbursedLedger();
-  const ids = (query) => search(query).map((row) => row.id);
+  const ids = (query: string) => search(query).map((row) => row.id);
   assert.deepEqual(ids('rafi'), [61], 'the payer');
   assert.deepEqual(ids('sam'), [62], 'the person of a lending row');
   assert.deepEqual(ids('snacks'), [61, 60], 'the Category path of the reimbursed Expense');
