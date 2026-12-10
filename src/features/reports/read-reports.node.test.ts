@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { TestTransaction } from '../../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
-import { monthIndex as month, utcDay as day } from '../../test/days.ts';
+import { localNoon, monthIndex as month, utcDay as day } from '../../test/days.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
@@ -11,16 +11,15 @@ const { addTransaction, addWriteOff } = await import('../../test/ledger-rows.ts'
 const { netWorthData, reportSettings, saveFiscalStart } = await import('./read-reports.ts');
 const { spendDays } = await import('../../lib/reports.ts');
 const { savePeriodSetting } = await import('../home/read-home.ts');
-const { archiveAccount } = await import('../../lib/accounts.ts');
+const { archiveAccount, setFavoriteAccount } = await import('../../lib/accounts.ts');
+const { createPerson } = await import('../../lib/lending.ts');
 const { addTransfer } = await import('../../lib/transfers.ts');
 const today = day(2026, 11, 13);
 const seed = `DELETE FROM categories; DELETE FROM accounts; DELETE FROM app_settings;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'BDT', 1000), (2, 'Wise', 'USD', 50);
-  INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', '2');
   INSERT INTO categories (id, name, type, parentId) VALUES
-    (1, 'Food', 'EXPENSE', NULL), (2, 'Coffee', 'EXPENSE', 1);
-  INSERT INTO people (id, name) VALUES (1, 'Rafi');`;
+    (1, 'Food', 'EXPENSE', NULL), (2, 'Coffee', 'EXPENSE', 1);`;
 const add = (
   id: number,
   type: TestTransaction['type'],
@@ -49,6 +48,8 @@ const add = (
 beforeEach(async () => {
   await freshDatabase();
   sqlite.exec(seed);
+  await setFavoriteAccount(2);
+  await createPerson('Rafi', 1);
   add(1, 'EXPENSE', 100, day(2026, 10, 5), 1, 2);
   add(2, 'EXPENSE', 30, day(2026, 10, 5), 1, 2);
   add(3, 'EXPENSE', 70, day(2026, 10, 6), 1, 1);
@@ -128,7 +129,7 @@ test('netWorthData adds the received amount of a Transfer between Currencies', a
     amountMinor: 12000,
     receivedAmountMinor: 100,
     note: null,
-    date: new Date(2026, 7, 1, 12),
+    date: localNoon(2026, 8, 1),
   });
   const { changes } = await netWorthData(null, today);
   const august = month(2026, 8);

@@ -33,7 +33,7 @@ jest.mock('expo-router', () => ({
 }));
 
 /** Sunday 15 March 2026. */
-const now = new Date(2026, 2, 15, 12);
+const now = localNoon(2026, 3, 15);
 
 let cash: number;
 let card: number;
@@ -63,8 +63,8 @@ afterEach(() => jest.useRealTimers());
 /** $10.00 of Groceries and $2.00 of Coffee on the 2nd of each month. */
 async function spendUsual(months: [number, number][]) {
   const days = months.map(([year, month]) => localNoon(year, month, 2));
-  await addExpenses(cash, groceries, 1000, ...days);
-  await addExpenses(cash, coffee, 200, ...days);
+  await addExpenses(cash, 1000, { categoryId: groceries }, ...days);
+  await addExpenses(cash, 200, { categoryId: coffee }, ...days);
 }
 
 /** Usual spending in 3 months, then more this month. */
@@ -74,8 +74,8 @@ async function addHistory() {
     [2026, 1],
     [2026, 2],
   ]);
-  await addExpenses(cash, groceries, 2500, localNoon(2026, 3, 2));
-  await addExpenses(cash, coffee, 100, localNoon(2026, 3, 3));
+  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 3, 2));
+  await addExpenses(cash, 100, { categoryId: coffee }, localNoon(2026, 3, 3));
 }
 
 test('Pace shows the comparison and the projection, and says when the usual month is passed', async () => {
@@ -102,11 +102,11 @@ test('Pace shows the amount left for each day while spending is below the usual 
   await spendUsual(months);
   await addExpenses(
     cash,
-    groceries,
     3000,
+    { categoryId: groceries },
     ...months.map(([year, month]) => localNoon(year, month, 20)),
   );
-  await addExpenses(cash, groceries, 1000, localNoon(2026, 3, 2));
+  await addExpenses(cash, 1000, { categoryId: groceries }, localNoon(2026, 3, 2));
   await renderWithQueries(<PaceScreen />);
 
   expect(await screen.findByText('$2.00 below usual')).toBeOnTheScreen();
@@ -117,7 +117,7 @@ test('Pace shows the amount left for each day while spending is below the usual 
 
 test('Pace for one Account reads that Account, and a short history says what is missing', async () => {
   mockParams.accountId = String(cash);
-  await addExpenses(cash, groceries, 700, localNoon(2026, 3, 2));
+  await addExpenses(cash, 700, { categoryId: groceries }, localNoon(2026, 3, 2));
   await addExpense(card, 900, localNoon(2026, 3, 2), { categoryId: groceries });
   await renderWithQueries(<PaceScreen />);
 
@@ -129,8 +129,8 @@ test('Pace for one Account reads that Account, and a short history says what is 
 test('Pace for a week compares the weeks that start on Saturday', async () => {
   mockParams.kind = 'week';
   // Sunday 15 March 2026. Its week started on Saturday 14 March.
-  await addExpenses(cash, groceries, 300, localNoon(2026, 3, 13));
-  await addExpenses(cash, groceries, 700, localNoon(2026, 3, 14));
+  await addExpenses(cash, 300, { categoryId: groceries }, localNoon(2026, 3, 13));
+  await addExpenses(cash, 700, { categoryId: groceries }, localNoon(2026, 3, 14));
   await renderWithQueries(<PaceScreen />);
 
   expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
@@ -145,16 +145,16 @@ async function addMoverHistory({ march = 9000 } = {}) {
     [2025, 12],
     [2026, 1],
   ]);
-  await addExpenses(cash, groceries, 2500, localNoon(2026, 2, 2));
-  await addExpenses(cash, coffee, 100, localNoon(2026, 2, 3));
-  await addExpenses(cash, groceries, march, localNoon(2026, 3, 2));
+  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 2, 2));
+  await addExpenses(cash, 100, { categoryId: coffee }, localNoon(2026, 2, 3));
+  await addExpenses(cash, march, { categoryId: groceries }, localNoon(2026, 3, 2));
 }
 
 test('Movers opens on the month so far, with a meter for each Category against its usual full month', async () => {
   const user = userEvent.setup();
   const gifts = await addCategory('Gifts', 'EXPENSE');
   await addMoverHistory();
-  await addExpenses(cash, gifts, 500, localNoon(2026, 3, 3));
+  await addExpenses(cash, 500, { categoryId: gifts }, localNoon(2026, 3, 3));
   await renderWithQueries(<MoversScreen />);
 
   expect(await screen.findByRole('radio', { name: 'March so far' })).toBeChecked();
@@ -200,12 +200,12 @@ test('Movers so far puts the rows above usual first, then the others by the amou
   ];
   await spendUsual(usual);
   const usualDays = usual.map(([year, month]) => localNoon(year, month, 2));
-  await addExpenses(cash, snacks, 1000, ...usualDays);
-  await addExpenses(cash, transport, 5000, ...usualDays);
-  await addExpenses(cash, groceries, 3000, localNoon(2026, 3, 2));
-  await addExpenses(cash, snacks, 600, localNoon(2026, 3, 2));
-  await addExpenses(cash, transport, 5800, localNoon(2026, 3, 2));
-  await addExpenses(cash, gifts, 500, localNoon(2026, 3, 3));
+  await addExpenses(cash, 1000, { categoryId: snacks }, ...usualDays);
+  await addExpenses(cash, 5000, { categoryId: transport }, ...usualDays);
+  await addExpenses(cash, 3000, { categoryId: groceries }, localNoon(2026, 3, 2));
+  await addExpenses(cash, 600, { categoryId: snacks }, localNoon(2026, 3, 2));
+  await addExpenses(cash, 5800, { categoryId: transport }, localNoon(2026, 3, 2));
+  await addExpenses(cash, 500, { categoryId: gifts }, localNoon(2026, 3, 3));
   await renderWithQueries(<MoversScreen />);
 
   // Transport is $8.00 above usual, but less than a fifth. It comes after Gifts.
@@ -264,8 +264,14 @@ test('Movers compares last month in full, opens a parent, and links a child to i
 test('Movers compares last month with the 6 months before it', async () => {
   const user = userEvent.setup();
   // August is the 6th month before February. Without it, only December has an Expense.
-  await addExpenses(cash, groceries, 1000, localNoon(2025, 8, 2), localNoon(2025, 12, 2));
-  await addExpenses(cash, groceries, 2600, localNoon(2026, 2, 2));
+  await addExpenses(
+    cash,
+    1000,
+    { categoryId: groceries },
+    localNoon(2025, 8, 2),
+    localNoon(2025, 12, 2),
+  );
+  await addExpenses(cash, 2600, { categoryId: groceries }, localNoon(2026, 2, 2));
   await renderWithQueries(<MoversScreen />);
   await user.press(await screen.findByRole('radio', { name: 'February' }));
 

@@ -43,7 +43,7 @@ jest.mock('@expo/ui/community/datetime-picker', () => {
 });
 
 /** Sunday 15 March 2026. */
-const now = new Date(2026, 2, 15, 12);
+const now = localNoon(2026, 3, 15);
 const offline = new Error('Database unavailable');
 
 let cash: number;
@@ -95,10 +95,6 @@ async function chooseAccount(user: ReturnType<typeof userEvent.setup>, name: str
   await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
   await user.press(screen.getByRole('button', { name }));
 }
-
-/** The Retry button beside this error message. */
-const retryOf = (message: string) =>
-  within(screen.getByText(message).parent!).getByRole('button', { name: 'Retry' });
 
 test.each([
   ['spending', 'spending', ['range', 'trend']],
@@ -175,8 +171,8 @@ test('a shortcut in the range sheet fills the range and closes the sheet', async
 test('the From date and the To date set any range', async () => {
   const user = userEvent.setup();
   await addMarch();
-  await addExpenses(cash, groceries, 100, localNoon(2026, 3, 10));
-  await addExpenses(cash, groceries, 400, localNoon(2026, 3, 11));
+  await addExpenses(cash, 100, { categoryId: groceries }, localNoon(2026, 3, 10));
+  await addExpenses(cash, 400, { categoryId: groceries }, localNoon(2026, 3, 11));
   await renderScreen();
   await screen.findByLabelText('Expense, $40.00');
 
@@ -292,8 +288,8 @@ test('without a Display Rate, the Net worth card shows the total of each Currenc
 test('with history, the cards compare with usual, the rows get markers, and a card opens its page', async () => {
   const user = userEvent.setup();
   // Groceries of $10.00 on the 2nd of November to February, and $25.00 this month.
-  await addExpenses(cash, groceries, 1000, localNoon(2025, 11, 2), ...usualMonths);
-  await addExpenses(cash, groceries, 2500, localNoon(2026, 3, 2));
+  await addExpenses(cash, 1000, { categoryId: groceries }, localNoon(2025, 11, 2), ...usualMonths);
+  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 3, 2));
   await renderScreen();
 
   const pace = await screen.findByRole('button', {
@@ -321,8 +317,8 @@ test('an Expense that comes earlier than usual gets no marker', async () => {
   // Groceries of $25.00 usually come on the 20th. This month they came on the 2nd.
   await addExpenses(
     cash,
-    groceries,
     2500,
+    { categoryId: groceries },
     localNoon(2025, 12, 20),
     localNoon(2026, 1, 20),
     localNoon(2026, 2, 20),
@@ -345,12 +341,12 @@ test('the Movers card shows the 3 largest changes so far, up or down', async () 
     await addCategory('Travel', 'EXPENSE'),
     await addCategory('Rent', 'EXPENSE'),
   ];
-  await addExpenses(cash, groceries, 1000, localNoon(2025, 11, 2), ...usualMonths);
-  await addExpenses(cash, groceries, 2500, localNoon(2026, 3, 2));
-  await addExpenses(cash, travel, 10000, ...usualMonths);
-  await addExpenses(cash, rent, 5000, ...usualMonths);
-  await addExpenses(cash, travel, 13000, localNoon(2026, 3, 3));
-  await addExpenses(cash, health, 2000, localNoon(2026, 3, 4));
+  await addExpenses(cash, 1000, { categoryId: groceries }, localNoon(2025, 11, 2), ...usualMonths);
+  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 3, 2));
+  await addExpenses(cash, 10000, { categoryId: travel }, ...usualMonths);
+  await addExpenses(cash, 5000, { categoryId: rent }, ...usualMonths);
+  await addExpenses(cash, 13000, { categoryId: travel }, localNoon(2026, 3, 3));
+  await addExpenses(cash, 2000, { categoryId: health }, localNoon(2026, 3, 4));
   await renderScreen();
 
   // Rent is not paid yet this month, so it has the most room left.
@@ -364,8 +360,8 @@ test('the Movers card shows the 3 largest changes so far, up or down', async () 
 test('a parent Category gets the marker of its total, not of its own Expenses', async () => {
   const user = userEvent.setup();
   // Food itself stays at $10.00 a month. Coffee, its child, goes from $0.00 to $10.00.
-  await addExpenses(cash, food, 1000, ...usualMonths, localNoon(2026, 3, 2));
-  await addExpenses(cash, coffee, 1000, localNoon(2026, 3, 3));
+  await addExpenses(cash, 1000, { categoryId: food }, ...usualMonths, localNoon(2026, 3, 2));
+  await addExpenses(cash, 1000, { categoryId: coffee }, localNoon(2026, 3, 3));
   await renderScreen();
 
   const foodRow = await screen.findByRole('button', { name: 'Food, $20.00' });
@@ -445,14 +441,18 @@ test('a failed report read shows an error, and Retry reads again', async () => {
 
   expect(await screen.findByText('Could not load the report.')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'All accounts, choose account' })).toBeEnabled();
+  // Pace and Movers read the same table, so they fail too. Their cards come after the report.
+  expect(await screen.findByText('Could not load Movers.')).toBeOnTheScreen();
+  expect(screen.getByText('Could not load Pace.')).toBeOnTheScreen();
+  const [reportRetry] = screen.getAllByRole('button', { name: 'Retry' });
   stop();
-  await user.press(retryOf('Could not load the report.'));
+  await user.press(reportRetry);
 
   expect(await screen.findByLabelText('Income, $120.00')).toBeOnTheScreen();
   expect(screen.queryByText('Could not load the report.')).not.toBeOnTheScreen();
 });
 
-test('a failed accounts read shows an error, and Retry reads again', async () => {
+test('when the first reads fail, the accounts error shows, and Retry reads again', async () => {
   const user = userEvent.setup();
   await addMarch();
   const read = holdQueries();

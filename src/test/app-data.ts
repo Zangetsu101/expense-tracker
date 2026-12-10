@@ -119,14 +119,14 @@ export const addExpense = (
   options?: QuickAddOptions,
 ) => addQuick('EXPENSE', accountId, amountMinor, date, options);
 
-/** Adds an Expense of the same amount in this Category on each of these days. */
+/** Adds the same Expense on each of these days. */
 export async function addExpenses(
   accountId: number,
-  categoryId: number,
   amountMinor: number,
+  options: QuickAddOptions,
   ...days: Date[]
 ) {
-  for (const date of days) await addExpense(accountId, amountMinor, date, { categoryId });
+  for (const date of days) await addExpense(accountId, amountMinor, date, options);
 }
 
 /** Adds an Income, and returns its id. */
