@@ -48,6 +48,7 @@ export type NetWorth = {
   series: NetWorthSeries[];
   accounts: (NetWorthAccount & { balanceMinor: number; mainMinor: number | null })[];
 };
+/** The spans that the Net worth screen offers. */
 export type NetWorthSpan = 6 | 12 | 'all';
 /** The balance of the Accounts of each kind. */
 export type Composition = Record<AccountKindName, number>;
@@ -72,8 +73,11 @@ function owed(lending: LendingMove[], day: number) {
   return totals;
 }
 
-/** Net worth at each month end for the last `span` months, or from the first month with activity. */
-export function netWorth(input: NetWorthInput, span: NetWorthSpan): NetWorth {
+/**
+ * Net worth at each month end for the last `span` months, or from the first month with activity.
+ * The screen offers only the `NetWorthSpan` values, but the function works for any month count.
+ */
+export function netWorth(input: NetWorthInput, span: number | 'all'): NetWorth {
   const { accounts, rate, mainCurrency, today } = input;
   const ids = new Set(accounts.map((account) => account.id));
   const changes = input.changes.filter((change) => ids.has(change.accountId));

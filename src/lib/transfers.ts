@@ -27,7 +27,7 @@ export type EditableTransfer = {
   note: string | null;
 };
 
-type TransferInput = {
+export type TransferInput = {
   receivedAmountMinor?: number | null;
   amountMinor: number;
   fromAccountId: number;

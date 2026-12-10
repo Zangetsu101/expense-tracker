@@ -8,12 +8,13 @@ import {
   paceResult,
   periodsBack,
 } from './usual-spending.ts';
+import type { SpendRow } from './reports.ts';
+import { utcDay as day } from '../test/days.ts';
 
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
 const months = periodsBack('month', today, 1, historyPeriods);
-const row = (date, amountMinor, extra = {}) => ({
+const row = (date: number, amountMinor: number, extra: Partial<SpendRow> = {}): SpendRow => ({
   currencyCode: 'BDT',
   categoryId: 11,
   categoryName: 'Groceries',
@@ -24,7 +25,7 @@ const row = (date, amountMinor, extra = {}) => ({
   ...extra,
 });
 /** One Expense on the 5th and one on the 20th of each month before November 2026. */
-const history = (early, late, from = 5) =>
+const history = (early: number[], late: number[], from = 5) =>
   Array.from({ length: from }, (_, k) => [
     row(day(2026, 10 - k, 5), early[k]),
     row(day(2026, 10 - k, 20), late[k]),
@@ -210,6 +211,7 @@ test('an Expense with no Category is its own row', () => {
     row(day(2026, 11, 2), 100, none),
   ];
   const result = periodSoFar(rows, months, today, 'BDT');
+  assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.id, r.name, r.nowMinor, r.usualMinor, r.children.length]),
     [[null, null, 100, 40, 1]],

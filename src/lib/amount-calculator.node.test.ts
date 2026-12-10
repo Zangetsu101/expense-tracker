@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateAmount, pressAmountKey } from './amount-calculator.ts';
+import { type AmountEntry, calculateAmount, pressAmountKey } from './amount-calculator.ts';
 
 test('calculates everyday amounts with precedence and currency rounding', () => {
   for (const [expression, expected] of [
@@ -28,8 +28,12 @@ test('rate calculations retain four decimal places while money still rounds to c
   assert.equal(calculateAmount('121.4567 × 2', 4), '242.9134');
 });
 
-const type = (keys, amount = '') =>
-  keys.reduce((entry, key) => pressAmountKey(entry, key), { amount, evaluated: false, error: '' });
+const type = (keys: string[], amount = '') =>
+  keys.reduce<AmountEntry>((entry, key) => pressAmountKey(entry, key), {
+    amount,
+    evaluated: false,
+    error: '',
+  });
 
 test('keypad keys build on the entry that the key before them returned', () => {
   assert.equal(type(['1', '2', '2']).amount, '122');

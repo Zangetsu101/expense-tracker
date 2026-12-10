@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "erasableSyntaxOnly": true
+  },
+  "include": ["**/*.node.test.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", "android", "ios"]
+}

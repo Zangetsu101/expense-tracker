@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-import { emptyCardSettings } from '../../lib/account-kind.ts';
+import { type AccountKind, emptyCardSettings } from '../../lib/account-kind.ts';
+import type { LendingKind } from '../../lib/lending.ts';
+import type { NetWorthAccount, NetWorthInput, WorthGroup } from './net-worth.ts';
+import { monthIndex as month, utcDay as day } from '../../test/days.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 const hooks = registerHooks({
@@ -16,8 +19,6 @@ const hooks = registerHooks({
 const { compositionBar, netWorth, worthGroups } = await import('./net-worth.ts');
 hooks.deregister();
 
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
-const month = (y, m) => y * 12 + m - 1;
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
 const cash = {
@@ -27,7 +28,7 @@ const cash = {
   openingBalanceMinor: 1000,
   archived: false,
   kind: 'LIQUID',
-};
+} satisfies NetWorthAccount;
 const card = {
   id: 2,
   name: 'Card',
@@ -36,7 +37,7 @@ const card = {
   archived: false,
   kind: 'CREDIT_CARD',
   card: emptyCardSettings,
-};
+} satisfies NetWorthAccount;
 const wise = {
   id: 3,
   name: 'Wise',
@@ -44,7 +45,7 @@ const wise = {
   openingBalanceMinor: 10,
   archived: false,
   kind: 'LIQUID',
-};
+} satisfies NetWorthAccount;
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
 const changes = [
   { accountId: 1, month: month(2026, 9), changeMinor: 500 },
@@ -52,7 +53,7 @@ const changes = [
   { accountId: 2, month: month(2026, 10), changeMinor: -300 },
   { accountId: 3, month: month(2026, 10), changeMinor: 5 },
 ];
-const lend = (kind, amountMinor, date, currencyCode = 'BDT') => ({
+const lend = (kind: LendingKind, amountMinor: number, date: number, currencyCode = 'BDT') => ({
   personId: 1,
   kind,
   amountMinor,
@@ -134,7 +135,7 @@ test('all history starts at the first month with activity', () => {
 });
 
 test('Net worth includes the Investment while the Liquid line includes the Credit Card', () => {
-  const fund = { ...wise, kind: 'INVESTMENT' };
+  const fund: NetWorthAccount = { ...wise, kind: 'INVESTMENT' };
   const {
     series: [series],
   } = netWorth(
@@ -147,7 +148,7 @@ test('Net worth includes the Investment while the Liquid line includes the Credi
 });
 
 test('the composition retains proportions when converted balances round to zero', () => {
-  const accounts = [
+  const accounts: NetWorthAccount[] = [
     { ...cash, openingBalanceMinor: 40 },
     { ...cash, id: 4, openingBalanceMinor: 40, kind: 'INVESTMENT' },
   ];
@@ -169,20 +170,26 @@ test('the composition retains proportions when converted balances round to zero'
   assert.equal(series.composition.INVESTMENT, 1 / 3);
 });
 
-const breakdownOf = (accounts, input = {}) =>
+const breakdownOf = (accounts: NetWorthAccount[], input: Partial<NetWorthInput> = {}) =>
   worthGroups(
     netWorth({ accounts, changes: [], lending: [], rate, mainCurrency: 'BDT', today, ...input }, 1),
   );
-const names = (groups) => groups.map((group) => [group.kind, group.accounts.map((a) => a.name)]);
+const names = (groups: WorthGroup[]) =>
+  groups.map((group) => [group.kind, group.accounts.map((a) => a.name)]);
 
 test('the breakdown puts Liquid, then Credit cards, then Investments, with the largest Account first', () => {
-  const account = (id, name, openingBalanceMinor, extra = {}) => ({
+  const account = (
+    id: number,
+    name: string,
+    openingBalanceMinor: number,
+    kind: AccountKind = { kind: 'LIQUID' },
+  ): NetWorthAccount => ({
     id,
     name,
     currencyCode: 'BDT',
     openingBalanceMinor,
-    kind: 'LIQUID',
-    ...extra,
+    archived: false,
+    ...kind,
   });
   const groups = breakdownOf([
     // With one combined total, the total of a group in another Currency is in the main Currency.

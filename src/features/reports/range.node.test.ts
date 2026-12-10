@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { utcDay as day } from '../../test/days.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 const hooks = registerHooks({
@@ -16,8 +17,7 @@ const { canStepForward, matchingShortcut, parseFiscalStart, rangeTitle, shortcut
   await import('./range.ts');
 hooks.deregister();
 
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
-const span = (a, b) => ({ start: a, end: b });
+const span = (a: number, b: number) => ({ start: a, end: b });
 // Friday 13 November 2026.
 const today = day(2026, 11, 13);
 const plain = { monthStart: 1, fiscalStart: 6 };

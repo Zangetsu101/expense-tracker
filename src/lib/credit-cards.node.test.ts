@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks } from 'node:module';
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === './database.ts') return { url: 'test:dates', shortCircuit: true };
@@ -13,17 +13,13 @@ registerHooks({
         source: `export const database = () => {}; export const epochDay = (d) => Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);`,
         shortCircuit: true,
       };
-    if (url.endsWith('.ts')) {
-      const result = next(url, { ...context, format: 'module' });
-      return { ...result, source: stripTypeScriptTypes(result.source.toString()) };
-    }
     return next(url, context);
   },
 });
 const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
-const day = (text) => Date.parse(text) / 86400000;
+const day = (text: string) => Date.parse(text) / 86400000;
 const card = { accountId: 2, parentAccountId: 1, statementDay: 20, dueDay: 5 };
-const movement = (date, changeMinor) => ({ date: day(date), changeMinor });
+const movement = (date: string, changeMinor: number) => ({ date: day(date), changeMinor });
 test('statement-day purchases are billed; newer spending is separate and partial settlement pays the bill', () => {
   const bill = calculateCardBill(
     card,

@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  dayLabel,
+  listRow,
+  type ListRow,
+  markMatches,
+  matchesSearch,
+  type RowScope,
+  rowView,
+  searchSections,
+} from './transaction-list.ts';
+import { utcDay as day } from '../test/days.ts';
 
-const { dayLabel, listRow, markMatches, matchesSearch, rowView, searchSections } =
-  await import('./transaction-list.ts');
-
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 12, 8);
 const now = new Date(2026, 11, 8, 15);
 const cash = 1;
 const card = 2;
-const pace = { face: 'pace', accountId: null };
-const onePace = { face: 'pace', accountId: cash };
-const trend = (accountId) => ({ face: 'trend', accountId });
-const plain = { face: 'plain', accountId: null };
-const row = (patch = {}) => ({
+const pace: RowScope = { face: 'pace', accountId: null };
+const onePace: RowScope = { face: 'pace', accountId: cash };
+const trend = (accountId: number): RowScope => ({ face: 'trend', accountId });
+const plain: RowScope = { face: 'plain', accountId: null };
+const row = (patch: Partial<ListRow> = {}): ListRow => ({
   id: 1,
   type: 'EXPENSE',
   amountMinor: 45000,
@@ -30,7 +37,7 @@ const row = (patch = {}) => ({
   excludeFromReport: 0,
   ...patch,
 });
-const transfer = (patch = {}) =>
+const transfer = (patch: Partial<ListRow> = {}) =>
   row({
     type: 'TRANSFER',
     transferAccountId: card,
@@ -40,7 +47,7 @@ const transfer = (patch = {}) =>
     categoryEmoji: null,
     ...patch,
   });
-const reimbursement = (patch = {}) =>
+const reimbursement = (patch: Partial<ListRow> = {}) =>
   row({
     type: 'INCOME',
     amountMinor: 24000,
@@ -240,7 +247,11 @@ test('search sections are days with no totals, newest first, rows in order', () 
     row({ id: 3, date: today - 1 }),
   ]);
   assert.deepEqual(
-    sections.map((s) => [s.date, s.totals, s.data.map((item) => item.row.id)]),
+    sections.map((s) => [
+      s.date,
+      s.totals,
+      s.data.map((item) => ('row' in item ? item.row.id : item.kind)),
+    ]),
     [
       [today, [], [2]],
       [today - 1, [], [1, 3]],

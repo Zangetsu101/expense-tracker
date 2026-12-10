@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import type { QuickAddInput } from './quick-add-tags.ts';
 
 registerSqliteStandIn();
 const { freshDatabase } = await import('../test/fresh-database.ts');
@@ -14,11 +15,11 @@ const { listCategoryEvidence } = await import('./category-prediction-history.ts'
 /** 4 October 2024, and its epoch day. */
 const date = new Date(2024, 9, 4, 12);
 const day = 20000;
-let taka;
-let dollars;
-let food;
-let transport;
-let salary;
+let taka: number;
+let dollars: number;
+let food: number;
+let transport: number;
+let salary: number;
 
 beforeEach(async () => {
   await freshDatabase();
@@ -32,7 +33,7 @@ beforeEach(async () => {
 });
 
 /** Saves an Expense or Income, from Taka on `date` unless the input says otherwise. */
-function add(input) {
+function add(input: Partial<QuickAddInput> & Pick<QuickAddInput, 'amountMinor' | 'categoryId'>) {
   return addQuickTransaction(
     {
       type: 'EXPENSE',

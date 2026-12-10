@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accountFixtureDb, assertGuardMatchesSql } from '../test/account-kind-fixtures.ts';
+import { expoQueries } from '../test/expo-queries.ts';
 import { favoriteCandidateSql, isFavoriteCandidate, saveFavorite } from './favorite-account.ts';
 
 test('the Favorite guard and SQL accept the same Accounts', async () => {
@@ -12,9 +13,7 @@ test('the Favorite guard and SQL accept the same Accounts', async () => {
 
 test('saveFavorite writes only an Account that can be the Favorite', async () => {
   const db = accountFixtureDb();
-  const tx = {
-    runAsync: async (sql, params) => db.prepare(sql).run(...params),
-  };
+  const tx = expoQueries(db);
   const favorite = () =>
     db
       .prepare(

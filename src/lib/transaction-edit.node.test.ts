@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import type { QuickAddInput } from './quick-add-tags.ts';
+import type { EditableTransaction, TransactionEditInput } from './transaction-edit.ts';
 
 registerSqliteStandIn();
 const { failCommits, failQueries } = await import('../test/expo-sqlite-stand-in.ts');
@@ -12,22 +14,24 @@ const {
   addLending,
   balancesByName,
   creditCard,
+  editableTransaction,
   investment,
   liquid,
   replaceAccounts,
   storedTagNames,
+  storedTransfer,
 } = await import('../test/app-data.ts');
 const { dateFromEpochDay } = await import('./database.ts');
 const { createPerson, listLendingEntries } = await import('./lending.ts');
 const { addQuickTransaction } = await import('./quick-add-tags.ts');
-const { addTransfer, loadTransfer } = await import('./transfers.ts');
+const { addTransfer } = await import('./transfers.ts');
 const { loadEditableTransaction, saveTransactionEdit } = await import('./transaction-edit.ts');
 const { transactionTitle } = await import('./transaction-format.ts');
 
 const day = 20000;
-let cash;
-let bank;
-let food;
+let cash: number;
+let bank: number;
+let food: number;
 
 beforeEach(async () => {
   await freshDatabase();
@@ -36,7 +40,7 @@ beforeEach(async () => {
 });
 
 /** Adds a 12.34 Food Expense from Cash, and returns its id. */
-function addExpense(input = {}, tagText = '') {
+function addExpense(input: Partial<QuickAddInput> = {}, tagText = '') {
   return addedId(() =>
     addQuickTransaction(
       {
@@ -54,7 +58,7 @@ function addExpense(input = {}, tagText = '') {
 }
 
 /** Lends 3.00 from Cash to the person, and returns the id of the lending Transaction. */
-const lend = (personId, amountMinor = 300) =>
+const lend = (personId: number, amountMinor = 300) =>
   addLending({ personId, kind: 'LEND', amountMinor, accountId: cash, date: day });
 
 const plainEdit = { note: '', excludeFromReport: false, tagText: '' };
@@ -66,7 +70,7 @@ test('receipt data includes the lending kind and person', async () => {
     addTransfer({ amountMinor: 500, fromAccountId: cash, toAccountId: bank, note: null }),
   );
 
-  const receipt = await loadEditableTransaction(id);
+  const receipt = await editableTransaction(id);
   assert.equal(transactionTitle(receipt), 'Lent to Sam');
   assert.equal(receipt.personId, sam.id);
   assert.equal(receipt.lendingKind, 'LEND');
@@ -85,7 +89,7 @@ test('edits tags, note and exclusion without changing financial fields or shared
       tagText: 'Shared',
     }),
   );
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   assert.equal(original.reportExclusionLocked, 0);
   assert.deepEqual(
     original.tags.map((tag) => tag.name),
@@ -97,7 +101,7 @@ test('edits tags, note and exclusion without changing financial fields or shared
     excludeFromReport: true,
     tagText: ' food, Shared, shared, New ',
   });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.deepEqual(
     {
       amountMinor: edited.amountMinor,
@@ -123,27 +127,27 @@ test('edits tags, note and exclusion without changing financial fields or shared
   assert.deepEqual(storedTagNames(), ['Food', 'Shared', 'New']);
 
   await saveTransactionEdit(edited, plainEdit);
-  const cleared = await loadEditableTransaction(id);
+  const cleared = await editableTransaction(id);
   assert.equal(cleared.note, null);
   assert.equal(cleared.excludeFromReport, 0);
   assert.deepEqual(cleared.tags, []);
   assert.deepEqual(
-    (await loadTransfer(transfer)).tags.map((tag) => tag.name),
+    (await storedTransfer(transfer)).tags.map((tag) => tag.name),
     ['Shared'],
   );
 });
 
 test('editing a linked principal cannot include it in reports', async () => {
   const id = await lend((await createPerson('Sam')).id);
-  assert.equal((await loadEditableTransaction(id)).reportExclusionLocked, 1);
+  assert.equal((await editableTransaction(id)).reportExclusionLocked, 1);
 
-  await saveTransactionEdit(await loadEditableTransaction(id), {
+  await saveTransactionEdit(await editableTransaction(id), {
     note: 'principal note',
     excludeFromReport: false,
     tagText: '',
   });
-  assert.equal((await loadEditableTransaction(id)).excludeFromReport, 1);
-  assert.equal((await loadEditableTransaction(id)).note, 'principal note');
+  assert.equal((await editableTransaction(id)).excludeFromReport, 1);
+  assert.equal((await editableTransaction(id)).note, 'principal note');
 });
 
 test('rejects invalid input, missing and transfer transactions', async () => {
@@ -154,7 +158,7 @@ test('rejects invalid input, missing and transfer transactions', async () => {
   assert.equal(await loadEditableTransaction(transfer), null);
   assert.equal(await loadEditableTransaction(999), null);
   await assert.rejects(() => loadEditableTransaction(-1), /Invalid transaction ID/);
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   await assert.rejects(
     () => saveTransactionEdit(original, { note: 'x', excludeFromReport: true, tagText: 'a,' }),
     /empty tags/,
@@ -162,12 +166,13 @@ test('rejects invalid input, missing and transfer transactions', async () => {
   await assert.rejects(
     () =>
       saveTransactionEdit(
-        { ...original, id: transfer, type: 'TRANSFER' },
+        // The type does not allow a Transfer, but the guard must reject one at run time.
+        { ...original, id: transfer, type: 'TRANSFER' as EditableTransaction['type'] },
         { note: 'x', excludeFromReport: true, tagText: '' },
       ),
     /Transfers/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), original);
+  assert.deepEqual(await editableTransaction(id), original);
 });
 
 for (const [field, change] of [
@@ -175,12 +180,12 @@ for (const [field, change] of [
   ['amount', async () => ({ amountMinor: 999 })],
   ['category', async () => ({ categoryId: await addCategory('Travel', 'EXPENSE') })],
   ['tags', async () => ({ tagText: 'Shared' })],
-]) {
+] as const) {
   test(`rejects a stale edit after another edit of the ${field}`, async () => {
     const id = await addExpense();
-    const stale = await loadEditableTransaction(id);
+    const stale = await editableTransaction(id);
     await saveTransactionEdit(stale, { ...plainEdit, ...(await change()) });
-    const current = await loadEditableTransaction(id);
+    const current = await editableTransaction(id);
 
     await assert.rejects(
       () =>
@@ -191,14 +196,14 @@ for (const [field, change] of [
         }),
       /changed or removed/,
     );
-    assert.deepEqual(await loadEditableTransaction(id), current);
+    assert.deepEqual(await editableTransaction(id), current);
     assert.equal(storedTagNames().includes('Unwanted'), false);
   });
 }
 
 test('line items are optional, editable, and independent of transaction amount', async () => {
   const id = await addExpense({ lineItems: [{ name: 'Coffee', amountMinor: 100, quantity: 2 }] });
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   assert.deepEqual(
     original.lineItems.map(({ name, amountMinor, quantity }) => ({ name, amountMinor, quantity })),
     [{ name: 'Coffee', amountMinor: 100, quantity: 2 }],
@@ -211,7 +216,7 @@ test('line items are optional, editable, and independent of transaction amount',
       { id: original.lineItems[0].id, name: 'Tea', amountMinor: 75, quantity: null },
     ],
   });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.equal(edited.amountMinor, 1234);
   assert.deepEqual(
     edited.lineItems.map(({ name, amountMinor, quantity }) => [name, amountMinor, quantity]),
@@ -231,15 +236,15 @@ test('line items are optional, editable, and independent of transaction amount',
       () => saveTransactionEdit(edited, { ...plainEdit, note: 'bad', lineItems: [item] }),
       /Line item/,
     );
-  assert.deepEqual(await loadEditableTransaction(id), edited);
+  assert.deepEqual(await editableTransaction(id), edited);
 
   await saveTransactionEdit(edited, { ...plainEdit, lineItems: [] });
-  assert.deepEqual((await loadEditableTransaction(id)).lineItems, []);
+  assert.deepEqual((await editableTransaction(id)).lineItems, []);
 });
 
 test('a stale Line Item list is rejected', async () => {
   const id = await addExpense({ lineItems: [{ name: 'Coffee', amountMinor: 100, quantity: 2 }] });
-  const stale = await loadEditableTransaction(id);
+  const stale = await editableTransaction(id);
   await saveTransactionEdit(stale, {
     ...plainEdit,
     lineItems: [{ ...stale.lineItems[0], name: 'External' }],
@@ -249,7 +254,7 @@ test('a stale Line Item list is rejected', async () => {
     () => saveTransactionEdit(stale, { ...plainEdit, note: 'stale', lineItems: [] }),
     /changed or removed/,
   );
-  const current = await loadEditableTransaction(id);
+  const current = await editableTransaction(id);
   assert.equal(current.note, null);
   assert.deepEqual(
     current.lineItems.map((item) => item.name),
@@ -262,7 +267,7 @@ test('a failed Line Item write rolls back the note, tags and Line Items', async 
     { lineItems: [{ name: 'Coffee', amountMinor: 100, quantity: 2 }] },
     'Food',
   );
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   const tags = storedTagNames();
   failQueries(new Error('item failed'), { table: 'line_items', writes: true });
 
@@ -276,7 +281,7 @@ test('a failed Line Item write rolls back the note, tags and Line Items', async 
       }),
     /item failed/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), original);
+  assert.deepEqual(await editableTransaction(id), original);
   assert.deepEqual(storedTagNames(), tags);
 });
 
@@ -287,21 +292,21 @@ test('note-only edits preserve zero and negative Line Item amounts', async () =>
       { name: 'Free', amountMinor: 0, quantity: null },
     ],
   });
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   await saveTransactionEdit(original, {
     ...plainEdit,
     note: 'updated',
     lineItems: original.lineItems,
   });
   assert.deepEqual(
-    (await loadEditableTransaction(id)).lineItems.map((item) => item.amountMinor),
+    (await editableTransaction(id)).lineItems.map((item) => item.amountMinor),
     [-125, 0],
   );
 });
 
 test('a failed commit rolls back the note, links and new tags', async () => {
   const id = await addExpense({}, 'Food');
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   const tags = storedTagNames();
   failCommits(new Error('commit failed'));
 
@@ -314,7 +319,7 @@ test('a failed commit rolls back the note, links and new tags', async () => {
       }),
     /commit failed/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), original);
+  assert.deepEqual(await editableTransaction(id), original);
   assert.deepEqual(storedTagNames(), tags);
 });
 
@@ -331,22 +336,23 @@ test('Receipt amount edits require confirmation only when they increase overpaid
   const edit = { ...plainEdit, lineItems: [] };
 
   assert.equal(
-    await saveTransactionEdit(await loadEditableTransaction(id), { ...edit, amountMinor: 900 }),
+    await saveTransactionEdit(await editableTransaction(id), { ...edit, amountMinor: 900 }),
     undefined,
   );
-  const receipt = await loadEditableTransaction(id);
+  const receipt = await editableTransaction(id);
   assert.equal(receipt.amountMinor, 900);
   const changed = { ...edit, note: 'Changed', tagText: 'Trip', amountMinor: 700 };
   const warning = await saveTransactionEdit(receipt, changed);
+  assert.ok(warning);
   assert.equal(warning.status, 'confirmation_required');
   assert.deepEqual(
     warning.warnings.map(({ personId, overpaidMinor }) => [personId, overpaidMinor]),
     [[person.id, 100]],
   );
-  assert.deepEqual(await loadEditableTransaction(id), receipt);
+  assert.deepEqual(await editableTransaction(id), receipt);
 
   await saveTransactionEdit(receipt, { ...changed, confirmOverpayment: true });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.equal(edited.amountMinor, 700);
   assert.equal(edited.excludeFromReport, 1);
   assert.deepEqual(
@@ -362,12 +368,12 @@ test('an amount edit of a split expense keeps its shares and moves the balance',
     amountMinor: 1000,
     shares: [{ personId: person.id, amountMinor: 400 }],
   });
-  await saveTransactionEdit(await loadEditableTransaction(id), {
+  await saveTransactionEdit(await editableTransaction(id), {
     ...plainEdit,
     lineItems: [],
     amountMinor: 1200,
   });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.equal(edited.amountMinor, 1200);
   assert.deepEqual(
     edited.shares.map(({ personId, amountMinor }) => [personId, amountMinor]),
@@ -388,11 +394,11 @@ test('links Income to an Expense and requires a Category when removing the link'
   });
   const edit = { ...plainEdit, lineItems: [], amountMinor: 100 };
 
-  await saveTransactionEdit(await loadEditableTransaction(id), {
+  await saveTransactionEdit(await editableTransaction(id), {
     ...edit,
     reimbursement: { expenseId: expense, personId: null },
   });
-  const reimbursement = await loadEditableTransaction(id);
+  const reimbursement = await editableTransaction(id);
   assert.equal(reimbursement.kind, 'REIMBURSEMENT');
   assert.equal(reimbursement.categoryId, null);
   assert.deepEqual(reimbursement.reimbursement, { expenseId: expense, personId: null });
@@ -400,10 +406,10 @@ test('links Income to an Expense and requires a Category when removing the link'
     saveTransactionEdit(reimbursement, { ...edit, reimbursement: null }),
     /income category/i,
   );
-  assert.deepEqual(await loadEditableTransaction(id), reimbursement);
+  assert.deepEqual(await editableTransaction(id), reimbursement);
 
   await saveTransactionEdit(reimbursement, { ...edit, reimbursement: null, categoryId: salary });
-  const unlinked = await loadEditableTransaction(id);
+  const unlinked = await editableTransaction(id);
   assert.equal(unlinked.kind, 'INCOME');
   assert.equal(unlinked.categoryId, salary);
   assert.equal(unlinked.reimbursement, null);
@@ -423,7 +429,7 @@ test('keeps reimbursed people in a split, allows a smaller share and rejects a s
     date: dateFromEpochDay(day + 1),
     reimbursement: { expenseId: id, personId: sam.id },
   });
-  const expense = await loadEditableTransaction(id);
+  const expense = await editableTransaction(id);
   const edit = { ...plainEdit, lineItems: [], amountMinor: 1000 };
 
   await assert.rejects(
@@ -431,7 +437,7 @@ test('keeps reimbursed people in a split, allows a smaller share and rejects a s
     /linked reimbursements/,
   );
   await saveTransactionEdit(expense, { ...edit, shares: [{ personId: sam.id, amountMinor: 200 }] });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.deepEqual(
     edited.shares.map(({ personId, amountMinor }) => [personId, amountMinor]),
     [[sam.id, 200]],
@@ -448,7 +454,7 @@ test('keeps reimbursed people in a split, allows a smaller share and rejects a s
     saveTransactionEdit(edited, { ...edit, date: day + 2 }),
     /earliest linked reimbursement/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), edited);
+  assert.deepEqual(await editableTransaction(id), edited);
 });
 
 test('changing a lending action warns about credit for both the old and new people', async () => {
@@ -462,8 +468,8 @@ test('changing a lending action warns about credit for both the old and new peop
     accountId: bank,
     date: day + 1,
   });
-  const original = await loadEditableTransaction(id);
-  const edit = {
+  const original = await editableTransaction(id);
+  const edit: TransactionEditInput = {
     note: 'Moved',
     excludeFromReport: false,
     tagText: 'Loan',
@@ -476,6 +482,7 @@ test('changing a lending action warns about credit for both the old and new peop
   };
 
   const result = await saveTransactionEdit(original, edit);
+  assert.ok(result);
   assert.deepEqual(
     result.warnings
       .map(({ personId, direction, overpaidMinor }) => [personId, direction, overpaidMinor])
@@ -485,10 +492,10 @@ test('changing a lending action warns about credit for both the old and new peop
       [sara.id, 'BORROWED', 300],
     ],
   );
-  assert.deepEqual(await loadEditableTransaction(id), original);
+  assert.deepEqual(await editableTransaction(id), original);
 
   await saveTransactionEdit(original, { ...edit, confirmOverpayment: true });
-  const updated = await loadEditableTransaction(id);
+  const updated = await editableTransaction(id);
   assert.equal(updated.kind, 'LENDING');
   assert.equal(updated.lendingKind, 'REPAY');
   assert.equal(updated.personId, sara.id);
@@ -510,28 +517,28 @@ test('a Dividend can move only to a Dividend destination', async () => {
   });
 
   await assert.rejects(
-    saveTransactionEdit(await loadEditableTransaction(id), { ...plainEdit, accountId: visa }),
+    saveTransactionEdit(await editableTransaction(id), { ...plainEdit, accountId: visa }),
     /liquid destination/,
   );
-  assert.equal((await loadEditableTransaction(id)).accountId, cash);
-  await saveTransactionEdit(await loadEditableTransaction(id), { ...plainEdit, accountId: bank });
-  const moved = await loadEditableTransaction(id);
+  assert.equal((await editableTransaction(id)).accountId, cash);
+  await saveTransactionEdit(await editableTransaction(id), { ...plainEdit, accountId: bank });
+  const moved = await editableTransaction(id);
   assert.equal(moved.accountId, bank);
   assert.equal(moved.dividendInvestmentName, 'Fund');
 });
 
 test('editing changes the amount of an Expense and rejects a stale edit', async () => {
   const id = await addExpense({ amountMinor: 1000, note: 'typo' });
-  const original = await loadEditableTransaction(id);
+  const original = await editableTransaction(id);
   const edit = { note: 'typo', excludeFromReport: false, tagText: '', lineItems: [] };
   await assert.rejects(
     saveTransactionEdit(original, { ...edit, amountMinor: 0 }),
     /positive amount/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), original);
+  assert.deepEqual(await editableTransaction(id), original);
 
   await saveTransactionEdit(original, { ...edit, note: 'fixed', amountMinor: 1250 });
-  const edited = await loadEditableTransaction(id);
+  const edited = await editableTransaction(id);
   assert.equal(edited.amountMinor, 1250);
   assert.equal(edited.note, 'fixed');
   assert.deepEqual(await balancesByName(), { Cash: -1250, Bank: 0 });
@@ -539,7 +546,7 @@ test('editing changes the amount of an Expense and rejects a stale edit', async 
     saveTransactionEdit(original, { ...edit, note: 'stale', amountMinor: 900 }),
     /changed or removed/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), edited);
+  assert.deepEqual(await editableTransaction(id), edited);
 });
 
 test('editing changes the amount of a lending Transaction and rejects a changed lending link', async () => {
@@ -547,8 +554,8 @@ test('editing changes the amount of a lending Transaction and rejects a changed 
   const id = await lend(person.id, 500);
   const edit = { ...plainEdit, lineItems: [] };
 
-  await saveTransactionEdit(await loadEditableTransaction(id), { ...edit, amountMinor: 600 });
-  const updated = await loadEditableTransaction(id);
+  await saveTransactionEdit(await editableTransaction(id), { ...edit, amountMinor: 600 });
+  const updated = await editableTransaction(id);
   assert.equal(updated.amountMinor, 600);
   assert.equal(updated.excludeFromReport, 1);
   assert.deepEqual(
@@ -563,5 +570,5 @@ test('editing changes the amount of a lending Transaction and rejects a changed 
     ),
     /changed or removed/,
   );
-  assert.deepEqual(await loadEditableTransaction(id), updated);
+  assert.deepEqual(await editableTransaction(id), updated);
 });

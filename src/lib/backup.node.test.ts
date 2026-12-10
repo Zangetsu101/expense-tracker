@@ -1,16 +1,36 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { assertCleanBackup } from './backup-v1.ts';
-import { decodeBackup, encodeBackup, restoreBackup } from './backup.ts';
+import { decodeV1 } from '../test/decode-v1.ts';
+import { required } from '../test/required.ts';
+import { assertCleanBackup, type BackupV1 } from './backup-v1.ts';
+import {
+  type Backup,
+  type BackupStore,
+  decodeBackup,
+  encodeBackup,
+  restoreBackup,
+} from './backup.ts';
 
 const native = readFileSync(
   new URL('../../scripts/fixtures/native-shaped-backup-v1.json', import.meta.url),
   'utf8',
 );
 
+/** A store for a restore test. A restore only replaces the data. */
+const restoreStore = (replace: BackupStore['replace']): BackupStore => ({
+  snapshot: () => assert.fail('A restore does not read a snapshot.'),
+  replace,
+});
+
+/**
+ * Parsed backup JSON that a test changes into a shape that the backup types do not allow. The
+ * type does not check its fields, because the invalid shapes are the point of the test.
+ */
+type RawBackup = any;
+
 test('numeric backup decoding and the clean check keep cumulative string slicing linear', () => {
-  const data = decodeBackup(native);
+  const data = decodeV1(native);
   data.transactions = Array.from({ length: 256 }, (_, index) => ({
     ...data.transactions[0],
     id: index + 1,
@@ -26,7 +46,7 @@ test('numeric backup decoding and the clean check keep cumulative string slicing
     return result;
   };
   try {
-    assert.equal(decodeBackup(json).transactions.length, 256);
+    assert.equal(decodeV1(json).transactions.length, 256);
     assertCleanBackup(data);
   } finally {
     // eslint-disable-next-line no-extend-native -- Restore the instrumented method even on failure.
@@ -40,7 +60,7 @@ test('numeric backup decoding and the clean check keep cumulative string slicing
 
 test('raw integer safety preserves numeric syntax and escaped string contents', () => {
   for (const token of ['9007199254740991', '-9007199254740991', '0', '-0']) {
-    assert.doesNotThrow(() => decodeBackup(`{"schemaVersion":1,"extra":${token}}`));
+    assert.doesNotThrow(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`));
   }
   for (const token of [
     '9007199254740992',
@@ -48,7 +68,7 @@ test('raw integer safety preserves numeric syntax and escaped string contents', 
     '-9007199254740992',
     '-9007199254740993',
   ]) {
-    assert.throws(() => decodeBackup(`{"schemaVersion":1,"extra":${token}}`), /integer too large/);
+    assert.throws(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`), /integer too large/);
   }
   for (const token of [
     '1.25',
@@ -59,29 +79,28 @@ test('raw integer safety preserves numeric syntax and escaped string contents', 
     '9007199254740993.0',
     '9007199254740993e0',
   ]) {
-    assert.doesNotThrow(() => decodeBackup(`{"schemaVersion":1,"extra":${token}}`));
+    assert.doesNotThrow(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`));
   }
   for (const token of ['1.25', '9007199254740993.0', '9007199254740993e0']) {
     assert.throws(
-      () => decodeBackup(`{"schemaVersion":1,"accounts":[{"id":${token}}]}`),
+      () => decodeV1(`{"schemaVersion":1,"accounts":[{"id":${token}}]}`),
       /not a safe integer/,
     );
   }
-  assert.equal(decodeBackup('{"schemaVersion":1,"accounts":[{"id":1e2}]}').accounts[0].id, 100);
+  assert.equal(decodeV1('{"schemaVersion":1,"accounts":[{"id":1e2}]}').accounts[0].id, 100);
   const text = '9007199254740993 "quoted" \\ backslash';
-  assert.doesNotThrow(() => decodeBackup(JSON.stringify({ schemaVersion: 1, extra: text })));
+  assert.doesNotThrow(() => decodeV1(JSON.stringify({ schemaVersion: 1, extra: text })));
   assert.throws(
-    () =>
-      decodeBackup(`{"schemaVersion":1,"extra":${JSON.stringify(text)},"unsafe":9007199254740993}`),
+    () => decodeV1(`{"schemaVersion":1,"extra":${JSON.stringify(text)},"unsafe":9007199254740993}`),
     /integer too large/,
   );
   for (const token of ['01', '1.', '1e', '--1', '+1']) {
-    assert.throws(() => decodeBackup(`{"schemaVersion":1,"extra":${token}}`), SyntaxError);
+    assert.throws(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`), SyntaxError);
   }
 });
 
 test('people, linked principal and write-offs roundtrip without changing financial records', () => {
-  const data = decodeBackup(native);
+  const data = decodeV1(native);
   data.people = [{ id: 1, name: 'Ada' }];
   data.lendingEntries = [
     {
@@ -96,14 +115,14 @@ test('people, linked principal and write-offs roundtrip without changing financi
     },
   ];
   assertCleanBackup(data);
-  const restored = decodeBackup(JSON.stringify(data));
+  const restored = decodeV1(JSON.stringify(data));
   assert.deepEqual(restored.people, data.people);
   assert.deepEqual(restored.lendingEntries, data.lendingEntries);
   assert.deepEqual(restored.transactions, data.transactions);
 });
 
 test('invalid lending metadata is rejected before replacement', async () => {
-  const base = decodeBackup(native);
+  const base = decodeV1(native);
   base.people = [{ id: 1, name: 'Ada' }];
   const entry = {
     id: 1,
@@ -144,11 +163,9 @@ test('invalid lending metadata is rejected before replacement', async () => {
     await assert.rejects(
       () =>
         restoreBackup(
-          {
-            replace: async () => {
-              replaced = true;
-            },
-          },
+          restoreStore(async () => {
+            replaced = true;
+          }),
           {
             pickJsonDocument: async () => ({ uri: 'content://backup', name: 'saved.json' }),
             readText: async () => JSON.stringify({ ...base, lendingEntries: [entry], ...patch }),
@@ -162,7 +179,7 @@ test('invalid lending metadata is rejected before replacement', async () => {
 });
 
 test('a file can name a missing person, but the strict check refuses it', () => {
-  const data = decodeBackup(native);
+  const data = decodeV1(native);
   data.people = [{ id: 1, name: 'Ada' }];
   const entry = {
     id: 1,
@@ -175,7 +192,7 @@ test('a file can name a missing person, but the strict check refuses it', () => 
     note: null,
   };
   // The restore names the missing person and stops (backup-v1-restore.ts).
-  const decoded = decodeBackup(JSON.stringify({ ...data, lendingEntries: [entry] }));
+  const decoded = decodeV1(JSON.stringify({ ...data, lendingEntries: [entry] }));
   assert.throws(() => assertCleanBackup(decoded), /lending metadata/);
 });
 
@@ -186,27 +203,26 @@ test('a reimbursement without a person key is not a shop refund', () => {
     { transactionId: 102, expenseId: 100, personId: 0 },
   ])
     assert.throws(
-      () => decodeBackup(JSON.stringify({ ...data, reimbursements: [reimbursement] })),
+      () => decodeV1(JSON.stringify({ ...data, reimbursements: [reimbursement] })),
       /reimbursement link/,
     );
 });
 
 test('a reimbursement with an explicit null person is a shop refund', () => {
-  const data = JSON.parse(native);
+  const data: RawBackup = JSON.parse(native);
   // The payment must use the Currency of the Expense.
-  data.transactions.find((row) => row.id === 102).accountId = 1;
+  data.transactions.find((row: { id: number }) => row.id === 102).accountId = 1;
   const refund = { transactionId: 102, expenseId: 100, personId: null };
-  assert.deepEqual(
-    decodeBackup(JSON.stringify({ ...data, reimbursements: [refund] })).reimbursements,
-    [refund],
-  );
+  assert.deepEqual(decodeV1(JSON.stringify({ ...data, reimbursements: [refund] })).reimbursements, [
+    refund,
+  ]);
 });
 
 test('a reimbursement person that is not a number is refused', () => {
   const data = JSON.parse(native);
   const reimbursement = { transactionId: 102, expenseId: 100, personId: 'x' };
   assert.throws(
-    () => decodeBackup(JSON.stringify({ ...data, reimbursements: [reimbursement] })),
+    () => decodeV1(JSON.stringify({ ...data, reimbursements: [reimbursement] })),
     /personId is not a safe integer/,
   );
 });
@@ -214,7 +230,7 @@ test('a reimbursement person that is not a number is refused', () => {
 test('a file can keep a received amount on an Expense, and the strict check refuses it', () => {
   const data = JSON.parse(native);
   data.transactions[0].receivedAmountMinor = 50;
-  const decoded = decodeBackup(JSON.stringify(data));
+  const decoded = decodeV1(JSON.stringify(data));
   assert.throws(() => assertCleanBackup(decoded), /amount received/);
 });
 
@@ -223,7 +239,7 @@ test('a file can keep a Transfer whose Accounts are missing, and the strict chec
   data.transactions[1].accountId = 98;
   data.transactions[1].transferAccountId = 99;
   data.transactions[1].receivedAmountMinor = 100;
-  const decoded = decodeBackup(JSON.stringify(data));
+  const decoded = decodeV1(JSON.stringify(data));
   assert.throws(() => assertCleanBackup(decoded), /Transaction Account/);
 });
 
@@ -231,13 +247,13 @@ test('a received amount that is not positive is refused', () => {
   const data = JSON.parse(native);
   for (const amount of [0, -1]) {
     data.transactions[1].receivedAmountMinor = amount;
-    assert.throws(() => decodeBackup(JSON.stringify(data)), /amount received/);
+    assert.throws(() => decodeV1(JSON.stringify(data)), /amount received/);
   }
 });
 
 test('a backup that the app writes needs the Accounts of each Transaction', () => {
-  const data = decodeBackup(native);
-  const transfer = data.transactions.find((row) => row.type === 'TRANSFER');
+  const data = decodeV1(native);
+  const transfer = required(data.transactions.find((row) => row.type === 'TRANSFER'));
   for (const patch of [
     { id: data.transactions[0].id, accountId: 99 },
     { id: transfer.id, transferAccountId: 99 },
@@ -251,24 +267,22 @@ test('a backup that the app writes needs the Accounts of each Transaction', () =
 });
 
 test('native v1 backups without import keys remain readable', () => {
-  const data = decodeBackup(native);
+  const data = decodeV1(native);
   assert.equal(data.moneyLoverImportRows, undefined);
-  assert.equal(decodeBackup(JSON.stringify(data)).moneyLoverImportRows, undefined);
+  assert.equal(decodeV1(JSON.stringify(data)).moneyLoverImportRows, undefined);
 });
 
 test('import row keys survive a JSON roundtrip and restore', async () => {
-  const original = decodeBackup(native);
+  const original = decodeV1(native);
   const transactionId = original.transactions[0].id;
   original.moneyLoverImportRows = [{ rowKey: 'moneylover:row:1', transactionId }];
   assertCleanBackup(original);
   const json = JSON.stringify(original);
-  let replaced;
+  const replaced: Backup[] = [];
   const restored = await restoreBackup(
-    {
-      replace: async (data) => {
-        replaced = data;
-      },
-    },
+    restoreStore(async (data) => {
+      replaced.push(data);
+    }),
     {
       pickJsonDocument: async () => ({ uri: 'content://backup', name: 'saved.json' }),
       readText: async () => json,
@@ -276,30 +290,30 @@ test('import row keys survive a JSON roundtrip and restore', async () => {
     async () => true,
   );
   assert.equal(restored, true);
-  assert.deepEqual(replaced.moneyLoverImportRows, original.moneyLoverImportRows);
+  assert.equal(replaced.length, 1);
+  assert.equal(replaced[0].schemaVersion, 1);
+  assert.deepEqual(replaced[0].moneyLoverImportRows, original.moneyLoverImportRows);
 });
 
 test('import rows of a deleted Transaction decode, but the strict check refuses them', () => {
-  const backup = decodeBackup(native);
+  const backup = decodeV1(native);
   backup.moneyLoverImportRows = [{ rowKey: 'orphan', transactionId: 999 }];
-  assert.deepEqual(decodeBackup(JSON.stringify(backup)).moneyLoverImportRows, [
+  assert.deepEqual(decodeV1(JSON.stringify(backup)).moneyLoverImportRows, [
     { rowKey: 'orphan', transactionId: 999 },
   ]);
   assert.throws(() => assertCleanBackup(backup), /Invalid backup moneyLoverImportRows/);
 });
 
 test('invalid import metadata never reaches the replacement boundary', async () => {
-  const backup = decodeBackup(native);
+  const backup = decodeV1(native);
   backup.moneyLoverImportRows = [{ rowKey: '', transactionId: backup.transactions[0].id }];
   let replaced = false;
   await assert.rejects(
     () =>
       restoreBackup(
-        {
-          replace: async () => {
-            replaced = true;
-          },
-        },
+        restoreStore(async () => {
+          replaced = true;
+        }),
         {
           pickJsonDocument: async () => ({ uri: 'content://backup', name: 'saved.json' }),
           readText: async () => JSON.stringify(backup),
@@ -312,14 +326,12 @@ test('invalid import metadata never reaches the replacement boundary', async () 
 });
 
 test('restore validates before confirmation and waits for consent before replacement', async () => {
-  const events = [];
-  let finish;
+  const events: string[] = [];
+  let finish = (_confirmed: boolean) => {};
   const restoring = restoreBackup(
-    {
-      replace: async () => {
-        events.push('replace');
-      },
-    },
+    restoreStore(async () => {
+      events.push('replace');
+    }),
     {
       pickJsonDocument: async () => {
         events.push('pick');
@@ -332,7 +344,7 @@ test('restore validates before confirmation and waits for consent before replace
     },
     async (name) => {
       events.push(`confirm:${name}`);
-      return new Promise((resolve) => {
+      return new Promise<boolean>((resolve) => {
         finish = resolve;
       });
     },
@@ -349,11 +361,9 @@ test('restore cancellation and invalid files never replace data', async () => {
     let confirmations = 0;
     let replacements = 0;
     const restoring = restoreBackup(
-      {
-        replace: async () => {
-          replacements++;
-        },
-      },
+      restoreStore(async () => {
+        replacements++;
+      }),
       {
         pickJsonDocument: async () =>
           scenario === 'picker cancelled' ? null : { uri: 'content://backup', name: 'saved.json' },
@@ -372,14 +382,14 @@ test('restore cancellation and invalid files never replace data', async () => {
 });
 
 test('received amounts are optional safe positive minor units on cross-Currency Transfers only', () => {
-  const data = decodeBackup(native);
+  const data = decodeV1(native);
   const from = data.accounts[0];
   data.accounts.push({
     ...from,
     id: 9999,
     currencyCode: from.currencyCode === 'USD' ? 'BDT' : 'USD',
   });
-  const transaction = {
+  const transaction: BackupV1['transactions'][number] = {
     ...data.transactions[0],
     type: 'TRANSFER',
     accountId: from.id,
@@ -388,7 +398,7 @@ test('received amounts are optional safe positive minor units on cross-Currency 
   };
   data.transactions = [transaction];
   assertCleanBackup(data);
-  assert.equal(decodeBackup(JSON.stringify(data)).transactions[0].receivedAmountMinor, 100);
+  assert.equal(decodeV1(JSON.stringify(data)).transactions[0].receivedAmountMinor, 100);
   for (const receivedAmountMinor of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
     transaction.receivedAmountMinor = receivedAmountMinor;
     assert.throws(() => assertCleanBackup(data), /received|safe integer/);
@@ -397,7 +407,7 @@ test('received amounts are optional safe positive minor units on cross-Currency 
   transaction.type = 'EXPENSE';
   assert.throws(() => assertCleanBackup(data), /amount received/);
   transaction.type = 'TRANSFER';
-  data.accounts.at(-1).currencyCode = from.currencyCode;
+  required(data.accounts.at(-1)).currencyCode = from.currencyCode;
   assert.throws(() => assertCleanBackup(data), /amount received/);
   delete transaction.receivedAmountMinor;
   assert.doesNotThrow(() => assertCleanBackup(data));
@@ -413,16 +423,18 @@ test('a v2 file decodes, and encode then decode gives the same data', () => {
 });
 
 test('encode refuses a v1 backup', () => {
-  assert.throws(() => encodeBackup(decodeBackup(native)), /Unsupported backup schema version/);
+  // The type of encodeBackup refuses a v1 backup. This checks the refusal at run time too.
+  const v1 = decodeBackup(native) as Parameters<typeof encodeBackup>[0];
+  assert.throws(() => encodeBackup(v1), /Unsupported backup schema version/);
 });
 
 test('a v2 file with a wrong structure is refused before any change', async (t) => {
-  const broken = (change) => {
-    const data = JSON.parse(v2);
+  const broken = (change: (data: RawBackup) => unknown) => {
+    const data: RawBackup = JSON.parse(v2);
     change(data);
     return () => decodeBackup(JSON.stringify(data));
   };
-  const cases = [
+  const cases: [(data: RawBackup) => unknown, RegExp][] = [
     [(data) => delete data.legs, /Invalid backup legs/],
     [(data) => (data.legs = {}), /Invalid backup legs/],
     [(data) => (data.extra = []), /Unknown backup field extra/],

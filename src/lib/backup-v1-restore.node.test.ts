@@ -5,42 +5,11 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { BackupV1 } from './backup-v1.ts';
-import { decodeBackup } from './backup.ts';
 import { restoreLegacyRows } from './backup-v1-restore.ts';
 import { lendingEntryRows, loadTransaction } from './ledger-store.ts';
 import { openLedger } from './legs-schema.ts';
-
-/** The expo-sqlite methods that the restore uses, on a node:sqlite database. */
-function connection(sql: DatabaseSync) {
-  const db = {
-    execAsync: async (query: string) => sql.exec(query),
-    runAsync: async (query: string, params: unknown[] = []) => {
-      const result = sql.prepare(query).run(...(params as never[]));
-      return { changes: Number(result.changes), lastInsertRowId: Number(result.lastInsertRowid) };
-    },
-    getAllAsync: async (query: string, params: unknown[] = []) =>
-      sql
-        .prepare(query)
-        .all(...(params as never[]))
-        .map((row) => ({ ...row })),
-    getFirstAsync: async (query: string, params: unknown[] = []) => {
-      const row = sql.prepare(query).get(...(params as never[]));
-      return row ? { ...row } : null;
-    },
-    isInTransactionSync: () => sql.isTransaction,
-    async withExclusiveTransactionAsync(callback: (tx: typeof db) => Promise<void>) {
-      sql.exec('BEGIN');
-      try {
-        await callback(db);
-        sql.exec('COMMIT');
-      } catch (error) {
-        sql.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-  return db as never;
-}
+import { decodeV1 } from '../test/decode-v1.ts';
+import { expoConnection } from '../test/expo-queries.ts';
 
 /** A v1 backup with a row of each kind. */
 const oldBackup = (): BackupV1 =>
@@ -54,15 +23,15 @@ const oldBackup = (): BackupV1 =>
 /** A database with the legs schema and one device-local setting. */
 async function newDatabase() {
   const sql = new DatabaseSync(':memory:');
-  await openLedger(connection(sql));
+  await openLedger(expoConnection(sql));
   sql.exec(`INSERT INTO app_settings (key, value) VALUES ('homePeriod', '"month"')`);
   return sql;
 }
 
 /** Restores the backup as the app does: decode the file, then replace in a transaction. */
 function restore(sql: DatabaseSync, backup: BackupV1) {
-  const data = decodeBackup(JSON.stringify(backup)) as BackupV1;
-  return connection(sql).withExclusiveTransactionAsync((tx: never) => restoreLegacyRows(tx, data));
+  const data = decodeV1(JSON.stringify(backup));
+  return expoConnection(sql).withExclusiveTransactionAsync((tx) => restoreLegacyRows(tx, data));
 }
 
 /** The data after a restore of the backup into a new database. */
@@ -267,7 +236,7 @@ test('a v1 restore moves every old row to the legs model', async () => {
       '12: person 2 EUR 20',
     ],
   );
-  const db = connection(sql);
+  const db = expoConnection(sql);
   for (const { id } of rows(sql, 'SELECT id FROM transactions'))
     assert.ok(await loadTransaction(db, id as number), `Transaction ${id} has a valid shape`);
   assert.deepEqual(
@@ -421,7 +390,7 @@ test('a restore checks the staged rows before it deletes any live row', async ()
   broken.transactions[0].accountId = 99;
   // No transaction wraps this call, so a delete before the check would stay.
   await assert.rejects(
-    restoreLegacyRows(connection(sql), broken),
+    restoreLegacyRows(expoConnection(sql), broken),
     /Row 1 of transactions needs Account 99/,
   );
   assert.deepEqual(data(sql), before);

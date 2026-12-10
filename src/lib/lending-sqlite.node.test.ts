@@ -1,63 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-const sqlite = new DatabaseSync(':memory:');
-const adapter = {
-  execAsync: async (sql) => sqlite.exec(sql),
-  runAsync: async (sql, p = []) => {
-    const r = sqlite.prepare(sql).run(...p);
-    return { ...r, lastInsertRowId: Number(r.lastInsertRowid) };
-  },
-  getAllAsync: async (sql, p = []) =>
-    sqlite
-      .prepare(sql)
-      .all(...p)
-      .map((r) => ({ ...r })),
-  getFirstAsync: async (sql, p = []) => sqlite.prepare(sql).get(...p) ?? null,
-  isInTransactionSync: () => sqlite.isTransaction,
-  async withExclusiveTransactionAsync(fn) {
-    sqlite.exec('BEGIN');
-    try {
-      const r = await fn(adapter);
-      sqlite.exec('COMMIT');
-      return r;
-    } catch (e) {
-      sqlite.exec('ROLLBACK');
-      throw e;
-    }
-  },
-};
-globalThis.__lendingDb = adapter;
-registerHooks({
-  resolve(s, c, n) {
-    if (s === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    if (s === './database' || s === '@/lib/database')
-      return { url: new URL('./database.ts', import.meta.url).href, shortCircuit: true };
-    if (s === './quick-add-tags' || s === './tag-store') return n(`${s}.ts`, c);
-    return n(s, c);
-  },
-  load(u, c, n) {
-    if (u === 'test:sqlite')
-      return {
-        format: 'module',
-        source: 'export const openDatabaseAsync=async()=>globalThis.__lendingDb;',
-        shortCircuit: true,
-      };
-    if (u.endsWith('.ts')) {
-      const l = n(u, { ...c, format: 'module' });
-      return { ...l, format: 'module', source: stripTypeScriptTypes(l.source.toString()) };
-    }
-    return n(u, c);
-  },
-});
+import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import { required } from '../test/required.ts';
+import type { SavedTransaction } from './data-changes.ts';
+import type { LendingInput, LendingKind } from './lending.ts';
+
+registerSqliteStandIn();
+const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
 const api = await import('./lending.ts');
 const { database } = await import('./database.ts');
 const { accountBalances, rangeReport } = await import('./reports.ts');
-const monthlyReport = (year, month) =>
+const monthlyReport = (year: number, month: number) =>
   rangeReport(Date.UTC(year, month - 1, 1) / 86400000, Date.UTC(year, month, 1) / 86400000);
 await database();
-const input = (personId, kind, amountMinor, extra = {}) => ({
+/** Saves a lending entry that needs no confirmation, and returns the saved result. */
+async function saveEntry(entry: LendingInput) {
+  const result = await api.saveLendingEntry(entry);
+  assert.equal(result.status, 'saved');
+  return result;
+}
+const input = (
+  personId: number,
+  kind: LendingKind,
+  amountMinor: number,
+  extra: Partial<LendingInput> = {},
+): LendingInput => ({
   personId,
   kind,
   amountMinor,
@@ -74,11 +41,11 @@ test('saved people and every money direction preserve balances but never enter r
     ['BORROW', 800],
     ['RECEIVE_REPAYMENT', 300],
     ['REPAY', 200],
-  ])
+  ] as const)
     assert.equal((await api.saveLendingEntry(input(p.id, kind, amount))).status, 'saved');
   const totals = await api.listLendingTotals(p.id);
-  assert.equal(totals.find((t) => t.direction === 'LENT').outstandingMinor, 700);
-  assert.equal(totals.find((t) => t.direction === 'BORROWED').outstandingMinor, 600);
+  assert.equal(required(totals.find((t) => t.direction === 'LENT')).outstandingMinor, 700);
+  assert.equal(required(totals.find((t) => t.direction === 'BORROWED')).outstandingMinor, 600);
   assert.equal((await accountBalances())[0].balanceMinor, -100);
   assert.deepEqual(await monthlyReport(2024, 10), { spending: [], summaries: [] });
   assert.equal((await api.listLendingEntries(p.id)).length, 4);
@@ -86,17 +53,17 @@ test('saved people and every money direction preserve balances but never enter r
 test('a new lending entry tells listeners its Transaction, and an edit does not', async (t) => {
   const p = await api.createPerson('Signal');
   const { subscribeDataChanges } = await import('./data-changes.ts');
-  const saved = [];
+  const saved: (SavedTransaction | undefined)[] = [];
   t.after(subscribeDataChanges((change) => saved.push(change)));
-  const entry = await api.saveLendingEntry(input(p.id, 'LEND', 100));
+  const entry = await saveEntry(input(p.id, 'LEND', 100));
   await api.saveLendingEntry(input(p.id, 'LEND', 200, { id: entry.id }));
   assert.deepEqual(saved, [{ id: entry.id, date: 20000, accountIds: [1] }, undefined]);
 });
 
 test('aggregate overpayment warnings cover edits, person/currency moves, and principal deletion without partial writes', async (t) => {
   const p = await api.createPerson('Warnings');
-  const principal = await api.saveLendingEntry(input(p.id, 'LEND', 1000));
-  const repayment = await api.saveLendingEntry(input(p.id, 'RECEIVE_REPAYMENT', 800));
+  const principal = await saveEntry(input(p.id, 'LEND', 1000));
+  const repayment = await saveEntry(input(p.id, 'RECEIVE_REPAYMENT', 800));
   const { subscribeDataChanges } = await import('./data-changes.ts');
   let changes = 0;
   t.after(
@@ -144,7 +111,7 @@ test('writeoffs retain currency, dates and notes, affect no account, and never n
   await api.saveLendingEntry(input(p.id, 'LEND', 700, { accountId: 9 }));
   const before = await accountBalances();
   const reportsBefore = await monthlyReport(2024, 10);
-  const w = await api.saveLendingEntry(
+  const w = await saveEntry(
     input(p.id, 'WRITE_OFF_LENT', 200, {
       accountId: undefined,
       currencyCode: 'BDT',
@@ -166,7 +133,7 @@ test('writeoffs retain currency, dates and notes, affect no account, and never n
       ['USD', 'LENT', 700],
     ],
   );
-  const e = (await api.listLendingEntries(p.id)).find((e) => e.id === w.id);
+  const e = required((await api.listLendingEntries(p.id)).find((e) => e.id === w.id));
   assert.equal(e.transactionId, null);
   assert.equal(e.note, 'waived');
   assert.equal(e.date, 19999);
@@ -181,8 +148,10 @@ test('writeoffs retain currency, dates and notes, affect no account, and never n
   await api.saveLendingEntry(input(p.id, 'WRITE_OFF_LENT', 300, { currencyCode: 'BDT', id: w.id }));
   await api.deleteLendingEntry(w.id, { confirmDelete: true });
   assert.equal(
-    (await api.listLendingTotals(p.id)).find(
-      (t) => t.currencyCode === 'BDT' && t.direction === 'LENT',
+    required(
+      (await api.listLendingTotals(p.id)).find(
+        (t) => t.currencyCode === 'BDT' && t.direction === 'LENT',
+      ),
     ).outstandingMinor,
     1000,
   );
@@ -211,7 +180,10 @@ test('quick lending tags follow the linked Transaction and confirmation writes n
   );
   assert.equal(pending.status, 'confirmation_required');
   assert.equal((await api.listLendingEntries(p.id)).length, 1);
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Not yet'").get().n, 0);
+  assert.equal(
+    required(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Not yet'").get()).n,
+    0,
+  );
   await api.saveLendingEntry(
     input(p.id, 'RECEIVE_REPAYMENT', 200, { tagText: 'Confirmed', confirmOverpayment: true }),
   );
@@ -227,14 +199,18 @@ test('quick lending tags follow the linked Transaction and confirmation writes n
   sqlite.exec('DROP TRIGGER fail_lending_tags');
   assert.equal((await api.listLendingEntries(p.id)).length, 2);
   assert.equal(
-    sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Rollback lending'").get().n,
+    required(sqlite.prepare("SELECT count(*) AS n FROM tags WHERE name='Rollback lending'").get())
+      .n,
     0,
   );
 });
 
 test('create stores the ID that the caller chose and rejects an ID that is in use', async () => {
   assert.deepEqual(await api.createPerson(' Chosen ', 41), { id: 41, name: 'Chosen' });
-  assert.equal(sqlite.prepare('SELECT name FROM people WHERE id=41').get().name, 'Chosen');
+  assert.equal(
+    required(sqlite.prepare('SELECT name FROM people WHERE id=41').get()).name,
+    'Chosen',
+  );
   await assert.rejects(api.createPerson('Other', 41));
   await assert.rejects(api.createPerson('Zero', 0), /positive integer/);
 });
@@ -249,7 +225,9 @@ test('rename trims the name and keeps the person and their totals', async () => 
   const ledger = await api.loadPersonLedger(p.id);
   assert.equal(ledger.person.name, 'Kay');
   assert.ok(ledger.entries.every((row) => row.personName === 'Kay'));
-  const overview = (await api.listPeopleWithLendingTotals()).find((person) => person.id === p.id);
+  const overview = required(
+    (await api.listPeopleWithLendingTotals()).find((person) => person.id === p.id),
+  );
   assert.deepEqual(overview.totals, ledger.totals);
   assert.deepEqual(
     overview.totals.map((total) => [total.direction, total.currencyCode, total.outstandingMinor]),

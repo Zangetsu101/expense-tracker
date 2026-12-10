@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
 
 const root = dirname(fileURLToPath(import.meta.url));
+
+/** The native calls that the mocked modules forward to. Each test replaces the calls it uses. */
+const native = {
+  platform: { OS: 'android' },
+  rows: async (_query: string): Promise<unknown[]> => [],
+  permission: async (): Promise<{ granted: boolean; directoryUri?: string }> => ({
+    granted: false,
+  }),
+  create: async (_directory: string, _name: string, _mimeType: string): Promise<string> => '',
+  write: async (_uri: string, _text: string): Promise<void> => {},
+  share: async (_uri: string, _options: { mimeType: string }): Promise<void> => {},
+};
+Object.assign(globalThis, { __exportCsvNative: native });
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'expo-file-system/legacy') return { url: 'test:files', shortCircuit: true };
@@ -21,44 +33,37 @@ registerHooks({
       return {
         format: 'module',
         source:
-          'export const isAvailableAsync = async () => true; export const shareAsync = async (...args) => globalThis.__share(...args);',
+          'export const isAvailableAsync = async () => true; export const shareAsync = async (...args) => globalThis.__exportCsvNative.share(...args);',
         shortCircuit: true,
       };
     if (url === 'test:files')
       return {
         format: 'module',
-        source: `export const cacheDirectory = 'file:///cache/'; export const StorageAccessFramework = {
-      requestDirectoryPermissionsAsync: async () => globalThis.__permission(),
-      createFileAsync: async (...args) => globalThis.__create(...args)
+        source: `const native = globalThis.__exportCsvNative;
+    export const cacheDirectory = 'file:///cache/'; export const StorageAccessFramework = {
+      requestDirectoryPermissionsAsync: async () => native.permission(),
+      createFileAsync: async (...args) => native.create(...args)
     };
-    export const writeAsStringAsync = async (...args) => globalThis.__write(...args);`,
+    export const writeAsStringAsync = async (...args) => native.write(...args);`,
         shortCircuit: true,
       };
     if (url === 'test:platform')
       return {
         format: 'module',
-        source: 'export const Platform = globalThis.__platform;',
+        source: 'export const Platform = globalThis.__exportCsvNative.platform;',
         shortCircuit: true,
       };
     if (url === 'test:database')
       return {
         format: 'module',
-        source: 'export const database = async () => ({ getAllAsync: globalThis.__rows });',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts'))
-      return {
-        format: 'module',
-        source: stripTypeScriptTypes(readFileSync(fileURLToPath(url), 'utf8')),
+        source:
+          'export const database = async () => ({ getAllAsync: (query) => globalThis.__exportCsvNative.rows(query) });',
         shortCircuit: true,
       };
     return nextLoad(url, context);
   },
 });
-globalThis.__platform = { OS: 'android' };
-const { formatTransactionsCsv, exportTransactionsCsv } = await import(
-  pathToFileURL(resolve(root, 'export-csv.ts')).href
-);
+const { formatTransactionsCsv, exportTransactionsCsv } = await import('./export-csv.ts');
 
 const base = {
   amountMinor: 1234,
@@ -105,39 +110,39 @@ test('formats safe integer minor units exactly and neutralizes spreadsheet formu
 });
 
 test('iOS shares a cached CSV via the system share sheet', async () => {
-  globalThis.__platform.OS = 'ios';
-  globalThis.__rows = async () => [];
-  globalThis.__write = async (uri, text) => {
+  native.platform.OS = 'ios';
+  native.rows = async () => [];
+  native.write = async (uri, text) => {
     assert.match(uri, /^file:\/\/\/cache\/expense-transactions-/);
     assert.match(text, /^Type,Amount/);
   };
-  globalThis.__share = async (uri, options) => {
+  native.share = async (uri, options) => {
     assert.match(uri, /\.csv$/);
     assert.equal(options.mimeType, 'text/csv');
   };
   try {
-    assert.match(await exportTransactionsCsv(), /\.csv$/);
+    assert.match((await exportTransactionsCsv()) ?? '', /\.csv$/);
   } finally {
-    globalThis.__platform.OS = 'android';
+    native.platform.OS = 'android';
   }
 });
 
 test('directory cancel does not write; write failures surface', async () => {
-  globalThis.__rows = async (query) => {
+  native.rows = async (query) => {
     assert.match(query, /ORDER BY t.date, t.id/);
     return [];
   };
-  globalThis.__permission = async () => ({ granted: false });
-  globalThis.__create = () => {
+  native.permission = async () => ({ granted: false });
+  native.create = () => {
     throw Error('unexpected create');
   };
   assert.equal(await exportTransactionsCsv(), null);
-  globalThis.__permission = async () => ({ granted: true, directoryUri: 'folder' });
-  globalThis.__create = async (...args) => {
+  native.permission = async () => ({ granted: true, directoryUri: 'folder' });
+  native.create = async (...args) => {
     assert.deepEqual(args, ['folder', 'expense-transactions.csv', 'text/csv']);
     return 'document';
   };
-  globalThis.__write = async (uri, text) => {
+  native.write = async (uri, text) => {
     assert.equal(uri, 'document');
     assert.match(text, /^Type,Amount/);
     throw Error('disk full');

@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { required } from '../test/required.ts';
 
-const state = {
+/** The state that the native mocks read and write. */
+type TaskState = {
+  interval: string;
+  status: string;
+  account: { email: string; photoUrl: string | null };
+  registered: boolean;
+  available: boolean;
+  platform: string;
+  calls: unknown[][];
+  name?: string;
+  task?: (body: { error?: Error }) => Promise<number>;
+  registrationFailure?: boolean;
+  runFailure?: boolean;
+  lastError?: { kind: string; message: string } | null;
+};
+
+const state: TaskState = {
   interval: 'off',
   status: 'connected',
   account: { email: 'you@example.com', photoUrl: null },
@@ -12,8 +29,8 @@ const state = {
   platform: 'android',
   calls: [],
 };
-globalThis.__backupTaskTest = state;
-const mocks = {
+Object.assign(globalThis, { __backupTaskTest: state });
+const mocks: Record<string, string> = {
   'expo-router/entry': `if(typeof globalThis.__backupTaskTest.task!=='function')throw Error('Backup task must be defined before Router starts');`,
   'react-native': `export const Platform={get OS(){return globalThis.__backupTaskTest.platform}};`,
   'expo-background-task': `const s=globalThis.__backupTaskTest;
@@ -37,12 +54,6 @@ const hooks = registerHooks({
   load(url, context, next) {
     if (url.startsWith('task-mock:'))
       return { format: 'module', source: mocks[url.slice(10)], shortCircuit: true };
-    if (url.endsWith('/backup-background-task.ts'))
-      return {
-        format: 'module',
-        source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8')),
-        shortCircuit: true,
-      };
     return next(url, context);
   },
 });
@@ -51,6 +62,8 @@ const { main } = JSON.parse(readFileSync(new URL('../../package.json', import.me
 await import(main.startsWith('.') ? new URL(`../../${main}`, import.meta.url) : main);
 const { reconcileBackupTask, withBackupChangeNotice, runScheduledBackup, subscribeBackupSchedule } =
   await import('./backup-background-task.ts');
+/** Runs the headless task that the module defined. */
+const runTask = (body: { error?: Error } = {}) => required(state.task, 'headless task')(body);
 
 test('background registration follows saved preference and retries native failures', async () => {
   assert.equal(typeof state.task, 'function', 'headless task defined on module load');
@@ -58,7 +71,7 @@ test('background registration follows saved preference and retries native failur
   assert.equal(state.calls.length, 0);
   state.interval = 'daily';
   state.registrationFailure = true;
-  assert.match(await reconcileBackupTask(), /Background scheduling failed/);
+  assert.match((await reconcileBackupTask()) ?? '', /Background scheduling failed/);
   state.registrationFailure = false;
   assert.equal(await reconcileBackupTask(), null);
   assert.deepEqual(state.calls.at(-1), ['register', state.name, { minimumInterval: 60 }]);
@@ -79,7 +92,7 @@ test('background registration follows saved preference and retries native failur
 test('restriction is visible while foreground backups remain usable', async () => {
   state.interval = 'weekly';
   state.available = false;
-  assert.match(await reconcileBackupTask(), /Overdue backups will run when you open/);
+  assert.match((await reconcileBackupTask()) ?? '', /Overdue backups will run when you open/);
   let notifications = 0;
   const unsubscribe = subscribeBackupSchedule(() => notifications++);
   await runScheduledBackup(true);
@@ -98,22 +111,22 @@ test('restriction is visible while foreground backups remain usable', async () =
 });
 
 test('headless task reports success, write failures, database failures and task errors', async () => {
-  assert.equal(await state.task({}), 1);
+  assert.equal(await runTask(), 1);
   state.lastError = { kind: 'auth', message: 'Access removed' };
-  assert.equal(await state.task({}), 2);
+  assert.equal(await runTask(), 2);
   state.lastError = null;
   state.runFailure = true;
-  assert.equal(await state.task({}), 2);
+  assert.equal(await runTask(), 2);
   state.runFailure = false;
-  assert.equal(await state.task({ error: new Error('expired') }), 2);
+  assert.equal(await runTask({ error: new Error('expired') }), 2);
   const calls = state.calls.length;
   state.platform = 'ios';
   assert.equal(await reconcileBackupTask(), null);
-  assert.equal(await state.task({}), 2);
+  assert.equal(await runTask(), 2);
   assert.equal(state.calls.length, calls);
 });
 
 test.after(() => {
   hooks.deregister();
-  delete globalThis.__backupTaskTest;
+  Reflect.deleteProperty(globalThis, '__backupTaskTest');
 });

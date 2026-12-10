@@ -9,16 +9,12 @@ const idle = {
   isUpdatePending: false,
   isRestarting: false,
 };
-const deferred = () => {
-  let resolve, reject;
-  const promise = new Promise((a, b) => {
-    resolve = a;
-    reject = b;
-  });
-  return { promise, resolve, reject };
-};
+type CheckResult = { isAvailable: boolean };
+type FetchResult = { isNew: boolean };
+const deferred = <T>() => Promise.withResolvers<T>();
+
 function fixture(supported = true) {
-  const calls = [];
+  const calls: string[] = [];
   let time = 100;
   const api = {
     check: async () => {
@@ -56,7 +52,7 @@ test('manual checks bypass automatic cooldown; foreground failures are quiet and
   assert.equal(calls.length, 1);
   await controller.check('manual');
   assert.equal(controller.getSnapshot().status, 'error');
-  assert.match(controller.getSnapshot().error, /connection/);
+  assert.match(controller.getSnapshot().error ?? '', /connection/);
   api.check = async () => ({ isAvailable: false });
   await controller.check('manual');
   assert.equal(controller.getSnapshot().status, 'current');
@@ -66,8 +62,8 @@ test('manual checks bypass automatic cooldown; foreground failures are quiet and
 });
 test('serializes checks and downloads and never reloads until explicitly requested', async () => {
   const { controller, api, calls } = fixture();
-  const check = deferred(),
-    download = deferred();
+  const check = deferred<CheckResult>();
+  const download = deferred<FetchResult>();
   api.check = () => {
     calls.push('check');
     return check.promise;
@@ -116,14 +112,14 @@ test('screen checks look for a newer update and preserve the cached update on fa
     isUpdatePending: true,
     lastCheckForUpdateTimeSinceRestart: new Date(100),
   });
-  const check = deferred();
+  const check = deferred<CheckResult>();
   api.check = () => check.promise;
   const running = controller.check('focus');
   controller.sync({ ...idle, isUpdatePending: true });
   assert.equal(controller.getSnapshot().status, 'checking');
   await controller.restart();
   assert.deepEqual(calls, []);
-  const download = deferred();
+  const download = deferred<FetchResult>();
   api.fetch = () => download.promise;
   check.resolve({ isAvailable: true });
   await Promise.resolve();
@@ -179,7 +175,7 @@ test('download failure retries; reload failure keeps downloaded update available
   };
   await controller.restart();
   assert.equal(controller.getSnapshot().status, 'ready');
-  assert.match(controller.getSnapshot().error, /restart/);
+  assert.match(controller.getSnapshot().error ?? '', /restart/);
 });
 test('rollback directives are fetched and require explicit restart too', async () => {
   const { controller, api, calls } = fixture();
@@ -197,9 +193,9 @@ test('a no-longer-new fetch does not falsely offer restart', async () => {
   assert.equal(controller.getSnapshot().status, 'current');
 });
 test('lifecycle checks on launch and transitions to active and removes listener', () => {
-  let callback,
-    checks = 0,
-    removed = false;
+  let callback: (state: string) => void = () => {};
+  let checks = 0;
+  let removed = false;
   const cleanup = watchUpdateLifecycle(
     {
       currentState: 'active',

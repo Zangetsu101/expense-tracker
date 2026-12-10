@@ -1,49 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import type { LendingAction } from '../../lib/ledger.ts';
+import type { TestTransaction } from '../../test/ledger-rows.ts';
+import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
+import { required, requiredKind } from '../../test/required.ts';
+import type { PeriodSetting } from './period.ts';
 
-const sqlite = new DatabaseSync(':memory:');
-const adapter = {
-  execAsync: async (sql) => sqlite.exec(sql),
-  runAsync: async (sql, params = []) => sqlite.prepare(sql).run(...params),
-  getAllAsync: async (sql, params = []) =>
-    sqlite
-      .prepare(sql)
-      .all(...params)
-      .map((row) => ({ ...row })),
-  getFirstAsync: async (sql, params = []) => sqlite.prepare(sql).get(...params) ?? null,
-  isInTransactionSync: () => sqlite.isTransaction,
-};
-globalThis.__homeSqliteAdapter = adapter;
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith('@/lib/'))
-      return {
-        url: new URL(`../../lib/${specifier.slice(6)}.ts`, import.meta.url).href,
-        shortCircuit: true,
-      };
-    if (specifier === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:sqlite')
-      return {
-        format: 'module',
-        source: 'export const openDatabaseAsync = async () => globalThis.__homeSqliteAdapter;',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
-    return next(url, context);
-  },
-});
+registerSqliteStandIn();
+const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
 const { database, epochDay } = await import('../../lib/database.ts');
 const { addTransaction } = await import('../../test/ledger-rows.ts');
 const { homeListPage, homePace, homeDeckData, homeSearch, homeTrend, savePeriodSetting } =
@@ -53,14 +17,24 @@ await database();
 sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
   INSERT INTO accounts (id, name, currencyCode) VALUES (1, 'Cash', 'BDT'), (2, 'Bank', 'USD');
   INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE');`);
-const day = (year, month, date) => epochDay(new Date(year, month - 1, date));
+const day = (year: number, month: number, date: number) =>
+  epochDay(new Date(year, month - 1, date));
 const january = {
   start: day(2025, 1, 1),
   end: day(2025, 1, 21),
   previousStart: day(2024, 12, 1),
   previousSameEnd: day(2024, 12, 21),
 };
-const add = (id, type, amount, date, account, excluded = 0, destination = null, extra = {}) =>
+const add = (
+  id: number,
+  type: TestTransaction['type'],
+  amount: number,
+  date: number,
+  account: number,
+  excluded = 0,
+  destination: number | null = null,
+  extra: Partial<TestTransaction> = {},
+) =>
   addTransaction(sqlite, {
     id,
     type,
@@ -73,8 +47,17 @@ const add = (id, type, amount, date, account, excluded = 0, destination = null, 
     ...extra,
   });
 
-const month = { range: 'month', monthStart: 1 };
-const ids = (page) => page.periods.map(({ period, rows }) => [period.label, rows.map((r) => r.id)]);
+/** Reads the Credit Card with this id from the deck. */
+const deckCard = async (id: number, today: number) =>
+  requiredKind(
+    (await homeDeckData(today)).accounts.find((a) => a.id === id),
+    'CREDIT_CARD',
+  );
+
+const month: PeriodSetting = { range: 'month', monthStart: 1 };
+type ListPage = Awaited<ReturnType<typeof homeListPage>>;
+const ids = (page: ListPage) =>
+  page.periods.map(({ period, rows }) => [period.label, rows.map((r) => r.id)]);
 /** Replaces all Transactions with six in January 2025, one in November 2024, and none in December. */
 function seedList() {
   sqlite.exec(`DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM people;
@@ -87,7 +70,7 @@ function seedList() {
   add(6, 'EXPENSE', 900, day(2025, 1, 21), 1);
 }
 /** Adds a lending Transaction for Sam. */
-function lend(id, kind, type) {
+function lend(id: number, kind: LendingAction, type: TestTransaction['type']) {
   sqlite.exec("INSERT OR IGNORE INTO people (id, name) VALUES (1, 'Sam')");
   add(id, type, 10000, day(2025, 1, 10), 1, 0, null, { lending: { personId: 1, kind } });
 }
@@ -99,12 +82,12 @@ test('the list reads the range of the cards and says where older Transactions st
   assert.deepEqual(ids(page), [['January', [4, 3, 2, 1]]], 'a future Transaction does not show');
   assert.equal(page.firstDay, day(2024, 11, 30));
   assert.equal(page.next, 1);
-  const transfer = page.periods[0].rows.find((row) => row.id === 3);
+  const transfer = required(page.periods[0].rows.find((row) => row.id === 3));
   assert.deepEqual(
     [transfer.accountName, transfer.transferAccountName, transfer.currencyCode],
     ['Cash', 'Bank', 'BDT'],
   );
-  assert.equal(page.periods[0].rows.find((row) => row.id === 4).excludeFromReport, 1);
+  assert.equal(required(page.periods[0].rows.find((row) => row.id === 4)).excludeFromReport, 1);
   const older = await homeListPage(null, month, today, 1);
   assert.deepEqual(ids(older), [['December 2024', []]], 'an empty older period still shows');
   assert.equal(older.next, 2);
@@ -171,7 +154,7 @@ test('a row has the emoji of its Category, or of the parent Category', async () 
     sqlite.prepare('UPDATE transactions SET categoryId = ? WHERE id = ?').run(category, id);
   }
   const rows = (await homeListPage(1, month, day(2025, 1, 20), 0)).periods[0].rows;
-  const row = (id) => rows.find((r) => r.id === id);
+  const row = (id: number) => required(rows.find((r) => r.id === id));
   assert.deepEqual(
     [row(20).categoryEmoji, row(20).categoryName, row(20).parentCategoryName],
     ['🍽', 'Restaurants', 'Eating out'],
@@ -191,7 +174,7 @@ test('the list joins all lending kinds to saved people without duplicating ordin
     ['BORROW', 'INCOME', 'Borrowed from Sam'],
     ['RECEIVE_REPAYMENT', 'INCOME', 'Repayment from Sam'],
     ['REPAY', 'EXPENSE', 'Repaid to Sam'],
-  ];
+  ] as const;
   for (const [index, [kind, type]] of movements.entries()) lend(10 + index, kind, type);
   const after = await read();
   assert.deepEqual(await homePace(null, january), paceBefore, 'lending stays out of Pace');
@@ -200,14 +183,14 @@ test('the list joins all lending kinds to saved people without duplicating ordin
     after.filter((row) => row.id >= 10).map(transactionTitle),
     movements.toReversed().map((movement) => movement[2]),
   );
-  assert.equal(after.find((row) => row.id === 1).lendingKind, null);
+  assert.equal(required(after.find((row) => row.id === 1)).lendingKind, null);
 });
 
 test('search on all dates matches the note, the Categories, the Accounts and the person', async () => {
   seedList();
   lend(10, 'LEND', 'EXPENSE');
   sqlite.prepare("UPDATE transactions SET note = 'Lunch 100% with Rahim' WHERE id = 1").run();
-  const found = async (accountId, query) =>
+  const found = async (accountId: number | null, query: string) =>
     (await homeSearch(accountId, query)).map((row) => row.id);
   assert.deepEqual(await found(null, ' rahim '), [1]);
   assert.deepEqual(await found(null, '100%'), [1]);
@@ -317,17 +300,14 @@ test('the deck derives card bills from both Transfer legs and excludes future ca
   add(101, 'EXPENSE', 300, day(2025, 1, 21), 999);
   add(102, 'TRANSFER', 500, day(2025, 1, 22), 1, 0, 999);
   add(103, 'EXPENSE', 900, day(2025, 1, 25), 999);
-  const visa = (await homeDeckData(day(2025, 1, 23))).accounts.find((a) => a.id === 999);
+  const visa = await deckCard(999, day(2025, 1, 23));
   assert.equal(visa.balanceMinor, -1050);
   assert.equal(visa.bill.billMinor, 750);
   assert.equal(visa.bill.unbilledMinor, 300);
   assert.equal(visa.bill.parentAccountId, 1);
   assert.equal(visa.bill.dueDate, day(2025, 2, 5));
   sqlite.prepare('UPDATE legs SET amountMinor = -150 WHERE transactionId = 100').run();
-  assert.equal(
-    (await homeDeckData(day(2025, 1, 23))).accounts.find((a) => a.id === 999).bill.billMinor,
-    650,
-  );
+  assert.equal((await deckCard(999, day(2025, 1, 23))).bill.billMinor, 650);
 });
 
 test('a destination in another Currency uses the received amount for balance, trend and Bill', async () => {
@@ -337,8 +317,8 @@ test('a destination in another Currency uses the received amount for balance, tr
   add(1, 'TRANSFER', 1220000, day(2025, 1, 22), 1, 0, 2, { receivedAmountMinor: 10000 });
   const today = day(2025, 1, 23);
   const deck = await homeDeckData(today);
-  assert.equal(deck.accounts.find((a) => a.id === 1).balanceMinor, 780000);
-  const destination = deck.accounts.find((a) => a.id === 2);
+  assert.equal(required(deck.accounts.find((a) => a.id === 1)).balanceMinor, 780000);
+  const destination = await deckCard(2, today);
   assert.equal(destination.balanceMinor, -10000);
   assert.equal(destination.bill.billMinor, 10000);
   assert.equal(destination.bill.owedMinor, 10000);
@@ -355,13 +335,13 @@ test('owed amounts decrease only for the matched person and stop at zero', async
   const { expenseReimbursements, reimbursementReceipt, expensesForReimbursement } =
     await import('./read-home.ts');
   const { rowView } = await import('../../lib/transaction-list.ts');
-  const scope = { face: 'pace', accountId: null };
+  const scope = { face: 'pace', accountId: null } as const;
   sqlite.exec(`INSERT INTO people (id, name) VALUES (1, 'Rafi'), (2, 'Nabila');
     INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (1, 1, 3000), (1, 2, 5000);`);
   sqlite.exec(`INSERT INTO categories (id, name, type, parentId) VALUES
     (2, 'Restaurants', 'EXPENSE', 1), (3, 'Dining out', 'EXPENSE', 2);
     UPDATE transactions SET categoryId = 3 WHERE id = 1;`);
-  const reimburse = (id, amount, date, personId) =>
+  const reimburse = (id: number, amount: number, date: number, personId: number | null) =>
     add(id, 'INCOME', amount, date, 1, 0, null, { reimburses: { expenseId: 1, personId } });
   reimburse(10, 4500, day(2025, 1, 10), 1);
   reimburse(11, 2000, day(2025, 1, 11), 2);
@@ -382,46 +362,34 @@ test('owed amounts decrease only for the matched person and stop at zero', async
   const loadRows = async () =>
     (await homeListPage(null, month, day(2025, 1, 20), 0)).periods[0].rows;
   const rows = await loadRows();
-  const receipt = await reimbursementReceipt(10, 'INCOME');
+  const receipt = required(await reimbursementReceipt(10, 'INCOME'));
   assert.equal(receipt.payer, 'Rafi');
   assert.equal(receipt.expense.id, 1);
   assert.equal(receipt.expense.categoryPath, 'Food › Restaurants › Dining out');
   assert.equal(
-    (await expensesForReimbursement()).find((row) => row.id === 1).categoryPath,
+    required((await expensesForReimbursement()).find((row) => row.id === 1)).categoryPath,
+    'Food › Restaurants › Dining out',
+  );
+  assert.equal(rowView(required(rows.find((r) => r.id === 1)), scope).owed, '৳30.00 owed');
+  assert.deepEqual(rowView(required(rows.find((r) => r.id === 10)), scope), {
+    title: 'Reimbursement from Rafi',
+    detail: 'for Food › Restaurants › Dining out · 3 Jan · Cash',
+    amount: '+৳45.00',
+    tone: 'income',
+    icon: { kind: 'category', text: '↩' },
+    excluded: false,
+  });
+  assert.equal(
+    required(rows.find((r) => r.id === 1)).categoryPath,
     'Food › Restaurants › Dining out',
   );
   assert.equal(
-    rowView(
-      rows.find((r) => r.id === 1),
-      scope,
-    ).owed,
-    '৳30.00 owed',
-  );
-  assert.deepEqual(
-    rowView(
-      rows.find((r) => r.id === 10),
-      scope,
-    ),
-    {
-      title: 'Reimbursement from Rafi',
-      detail: 'for Food › Restaurants › Dining out · 3 Jan · Cash',
-      amount: '+৳45.00',
-      tone: 'income',
-      icon: { kind: 'category', text: '↩' },
-      excluded: false,
-    },
-  );
-  assert.equal(rows.find((r) => r.id === 1).categoryPath, 'Food › Restaurants › Dining out');
-  assert.equal(
-    (await homePace(null, january)).find((row) => row.currencyCode === 'BDT').spentMinor,
+    required((await homePace(null, january)).find((row) => row.currencyCode === 'BDT')).spentMinor,
     3000,
   );
   reimburse(13, 3000, day(2025, 1, 13), 2);
   assert.equal(
-    rowView(
-      (await loadRows()).find((r) => r.id === 1),
-      scope,
-    ).owed,
+    rowView(required((await loadRows()).find((r) => r.id === 1)), scope).owed,
     undefined,
   );
 });

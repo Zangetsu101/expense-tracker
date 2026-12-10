@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { check, resolveConfig } from 'prettier';
 
 import { bumpRelease, readRelease } from './release-version.mjs';
@@ -11,7 +11,8 @@ import { bumpRelease, readRelease } from './release-version.mjs';
 const appJson = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
 const packageJson = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
 
-function files(version, versionCode) {
+/** Makes app.json and package.json. A string `versionCode` goes into app.json as raw JSON. */
+function files(version: string, versionCode: number | string) {
   return {
     appJson: `{\n  "expo": {\n    "name": "App",\n    "version": "${version}",\n    "android": {\n      "versionCode": ${versionCode}\n    }\n  }\n}\n`,
     packageJson: `{\n  "name": "app",\n  "version": "${version}",\n  "dependencies": {\n    "expo": "~57.0.25"\n  }\n}\n`,
@@ -95,7 +96,7 @@ test('a version that the file does not contain in its usual form fails', () => {
   );
 });
 
-function checkout(t, version = '0.2.3', versionCode = 7) {
+function checkout(t: TestContext, version = '0.2.3', versionCode = 7) {
   const dir = mkdtempSync(join(tmpdir(), 'release-bump-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));
@@ -105,7 +106,7 @@ function checkout(t, version = '0.2.3', versionCode = 7) {
   const input = files(version, versionCode);
   writeFileSync(join(dir, 'app.json'), input.appJson);
   writeFileSync(join(dir, 'package.json'), input.packageJson);
-  const run = (...args) =>
+  const run = (...args: string[]) =>
     spawnSync(process.execPath, ['scripts/release-bump.mjs', ...args], {
       cwd: dir,
       encoding: 'utf8',

@@ -3,15 +3,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 const script = new URL('./release-notes.mjs', import.meta.url).pathname;
 const fingerprint = '0123456789abcdef0123456789abcdef01234567';
 
-function repository(t) {
+function repository(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'release-notes-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync(
       'git',
       [
@@ -27,14 +27,14 @@ function repository(t) {
     ).trim();
   git('init', '-q', '-b', 'main');
   writeFileSync(join(dir, 'app.json'), '{ "expo": { "version": "0.3.0" } }\n');
-  const commit = (message) => {
+  const commit = (message: string) => {
     writeFileSync(join(dir, 'change'), message);
     git('add', '.');
     git('commit', '-qm', message, '--no-gpg-sign');
     return git('rev-parse', 'HEAD');
   };
   // A merge of a PR as GitHub writes it: the PR title is the body of the merge commit.
-  const mergePullRequest = (number, branch, title, commits) => {
+  const mergePullRequest = (number: number, branch: string, title: string, commits: string[]) => {
     git('checkout', '-qb', branch);
     for (const message of commits) commit(message);
     git('checkout', '-q', 'main');
@@ -51,7 +51,7 @@ function repository(t) {
     );
     return git('rev-parse', 'HEAD');
   };
-  const apk = (content) => {
+  const apk = (content?: string) => {
     const path = join(dir, 'app.apk');
     rmSync(path, { force: true });
     writeFileSync(join(dir, 'classes.dex'), 'dex');
@@ -63,8 +63,8 @@ function repository(t) {
     }
     return path;
   };
-  const notes = (apkPath, env = {}) =>
-    spawnSync(process.execPath, [script, apkPath], {
+  const notes = (apkPath?: string, env: Record<string, string> = {}) =>
+    spawnSync(process.execPath, apkPath === undefined ? [script] : [script, apkPath], {
       cwd: dir,
       env: { ...process.env, GITHUB_REPOSITORY: '', ...env },
       encoding: 'utf8',

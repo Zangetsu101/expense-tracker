@@ -6,6 +6,7 @@ import { rangeReport, spendDays } from '@/lib/reports';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { ReportsScreen } from './index';
 import { netWorthData, reportSettings, saveFiscalStart } from './read-reports.ts';
+import { utcDay as day } from '@/test/days';
 
 jest.mock('expo-router', () => ({
   Stack: {
@@ -96,7 +97,6 @@ const report = (income = 12000, expense = 3500): Report => ({
     spending(3, 'Books', 3, 'Books', 200, 'EUR'),
   ],
 });
-const day = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const spend = (date: number, amountMinor: number, categoryId = 11, categoryName = 'Groceries') =>
   ({
     currencyCode: 'USD',

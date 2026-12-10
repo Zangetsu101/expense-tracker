@@ -16,7 +16,7 @@ test('lending titles use kind and person ahead of category, including attributed
     ['BORROW', 'INCOME', 'Borrowed from Sam'],
     ['RECEIVE_REPAYMENT', 'INCOME', 'Repayment from Sam'],
     ['REPAY', 'EXPENSE', 'Repaid to Sam'],
-  ]) {
+  ] as const) {
     for (const categoryName of [null, 'Loan']) {
       assert.equal(
         transactionTitle({ type, categoryName, lendingKind, personName: 'Sam' }),

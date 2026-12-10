@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
+import { required } from '../test/required.ts';
+import type { SavedTransaction } from './data-changes.ts';
+import type { QuickAddInput } from './quick-add-tags.ts';
 
 registerSqliteStandIn();
 const { failQueries } = await import('../test/expo-sqlite-stand-in.ts');
@@ -14,16 +17,16 @@ const {
   liquid,
   replaceAccounts,
   storedTagNames,
+  editableTransaction,
 } = await import('../test/app-data.ts');
 const { archiveAccount } = await import('./accounts.ts');
 const { subscribeDataChanges } = await import('./data-changes.ts');
 const { addQuickTransaction, parseQuickAddTags } = await import('./quick-add-tags.ts');
-const { loadEditableTransaction } = await import('./transaction-edit.ts');
 
 /** The time of each test. */
 const now = new Date(2026, 10, 25, 12);
-let cash;
-let input;
+let cash: number;
+let input: QuickAddInput;
 
 beforeEach(async () => {
   mock.timers.enable({ apis: ['Date'], now });
@@ -45,7 +48,7 @@ test('normalizes input and limits unique tags', () => {
   assert.deepEqual(parseQuickAddTags(' Food, food , Travel '), ['Food', 'Travel']);
   assert.throws(() => parseQuickAddTags('a, ,b'), /empty tags/);
   assert.throws(() => parseQuickAddTags('a,'), /empty tags/);
-  const tags = (count) => Array.from({ length: count }, (_, i) => `tag${i}`).join(',');
+  const tags = (count: number) => Array.from({ length: count }, (_, i) => `tag${i}`).join(',');
   assert.equal(parseQuickAddTags(tags(20)).length, 20);
   assert.throws(() => parseQuickAddTags(tags(21)), /at most 20/);
 });
@@ -55,11 +58,11 @@ test('saves a Transaction and reuses existing tags regardless of case', async ()
   const second = await addedId(() => addQuickTransaction(input, ' food, FOOD , New '));
 
   assert.deepEqual(
-    (await loadEditableTransaction(second)).tags.map(({ name }) => name),
+    (await editableTransaction(second)).tags.map(({ name }) => name),
     ['Food', 'New'],
   );
   assert.deepEqual(
-    (await loadEditableTransaction(first)).tags.map(({ name }) => name),
+    (await editableTransaction(first)).tags.map(({ name }) => name),
     ['Food'],
   );
   assert.deepEqual(storedTagNames(), ['Food', 'New']);
@@ -68,15 +71,15 @@ test('saves a Transaction and reuses existing tags regardless of case', async ()
 test('a save without tags saves an Income with no tags', async () => {
   const id = await addedId(() => addQuickTransaction({ ...input, type: 'INCOME' }, '  '));
 
-  const saved = await loadEditableTransaction(id);
+  const saved = await editableTransaction(id);
   assert.equal(saved.type, 'INCOME');
   assert.deepEqual(saved.tags, []);
   assert.deepEqual(await balancesByName(), { Cash: 1234 });
 });
 
 test('a new Transaction tells listeners its id, date and Account', async (t) => {
-  const saved = [];
-  t.after(subscribeDataChanges((change) => saved.push(change)));
+  const saved: SavedTransaction[] = [];
+  t.after(subscribeDataChanges((change) => saved.push(required(change, 'saved Transaction'))));
   await addQuickTransaction(input, '');
   await addQuickTransaction({ ...input, amountMinor: 99, date: new Date(2026, 10, 24, 9) }, '');
 
@@ -89,8 +92,8 @@ test('a new Transaction tells listeners its id, date and Account', async (t) => 
     ],
   );
   const [first, second] = saved;
-  assert.equal((await loadEditableTransaction(first.id)).amountMinor, 1234);
-  assert.equal((await loadEditableTransaction(second.id)).amountMinor, 99);
+  assert.equal((await editableTransaction(first.id)).amountMinor, 1234);
+  assert.equal((await editableTransaction(second.id)).amountMinor, 99);
 });
 
 test('invalid input or a tag write failure leaves no orphan Transaction or tag', async () => {
@@ -115,8 +118,8 @@ test('persists the chosen local calendar day and rejects future days', async () 
   );
 
   // 1 January 2020 and 25 November 2026 are the epoch days 18262 and 20782.
-  assert.equal((await loadEditableTransaction(late)).date, 18262);
-  assert.equal((await loadEditableTransaction(today)).date, 20782);
+  assert.equal((await editableTransaction(late)).date, 18262);
+  assert.equal((await editableTransaction(today)).date, 20782);
   await assert.rejects(
     () => addQuickTransaction({ ...input, date: new Date(2026, 10, 26, 0, 1) }, ''),
     /past date/,
@@ -135,7 +138,7 @@ test('saves report exclusion and signed Line Items with an Expense', async () =>
     ),
   );
 
-  const receipt = await loadEditableTransaction(id);
+  const receipt = await editableTransaction(id);
   assert.equal(receipt.excludeFromReport, 1);
   assert.deepEqual(
     receipt.lineItems.map(({ name, amountMinor, quantity }) => ({ name, amountMinor, quantity })),

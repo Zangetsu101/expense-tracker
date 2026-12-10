@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import type { ListRow } from '../../lib/transaction-list.ts';
+import type { ListScope } from './list.ts';
+import type { PeriodSetting } from './period.ts';
+import { utcDay as day } from '../../test/days.ts';
 
 // Resolve the `@/lib/` path alias that the app bundler provides.
 registerHooks({
@@ -14,15 +18,14 @@ registerHooks({
 });
 const { listSections, listTotals, periodBack, searchPlaceholder } = await import('./list.ts');
 
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 11, 12);
 const cash = 1;
 const card = 2;
 /** The card in view: All accounts, the card of one Account in a deck, or the only Account. */
-const allAccounts = { face: 'pace', accountId: null };
-const trend = (accountId) => ({ face: 'trend', accountId });
-const onlyAccount = { face: 'pace', accountId: cash };
-const row = (patch = {}) => ({
+const allAccounts: ListScope = { face: 'pace', accountId: null };
+const trend = (accountId: number): ListScope => ({ face: 'trend', accountId });
+const onlyAccount: ListScope = { face: 'pace', accountId: cash };
+const row = (patch: Partial<ListRow> = {}): ListRow => ({
   id: 1,
   type: 'EXPENSE',
   amountMinor: 45000,
@@ -39,7 +42,7 @@ const row = (patch = {}) => ({
   excludeFromReport: 0,
   ...patch,
 });
-const transfer = (patch = {}) =>
+const transfer = (patch: Partial<ListRow> = {}) =>
   row({
     type: 'TRANSFER',
     accountName: 'Cash',
@@ -97,7 +100,7 @@ test('sections group rows by day, and older periods start with a divider', () =>
     allAccounts,
   );
   assert.deepEqual(
-    sections.map((s) => [s.date, s.data.map((item) => item.row?.id ?? item.kind)]),
+    sections.map((s) => [s.date, s.data.map((item) => ('row' in item ? item.row.id : item.kind))]),
     [
       [today, [3, 2]],
       [today - 2, [1]],
@@ -153,7 +156,7 @@ test('the search placeholder names the range of the cards', () => {
 });
 
 test('periodBack walks back one full period at a time', () => {
-  const month = { range: 'month', monthStart: 1 };
+  const month: PeriodSetting = { range: 'month', monthStart: 1 };
   assert.deepEqual(periodBack(month, today, 0), {
     start: day(2026, 11, 1),
     end: today + 1,

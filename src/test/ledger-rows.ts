@@ -1,8 +1,8 @@
 // Node test helpers that write Transactions to the legs schema from the row shape of the
 // screens: a type, an amount and the Accounts. They use the same mapping as the v1 restore.
 import type { DatabaseSync } from 'node:sqlite';
+import type { LendingAction } from '../lib/ledger.ts';
 
-type LendingKind = 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY';
 export type TestTransaction = {
   id?: number;
   type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
@@ -15,7 +15,7 @@ export type TestTransaction = {
   note?: string | null;
   excludeFromReport?: number | boolean;
   /** Makes a lending Transaction with this person. */
-  lending?: { personId: number; kind: LendingKind };
+  lending?: { personId: number; kind: LendingAction };
   /** Makes a reimbursement of this Expense. */
   reimburses?: { expenseId: number; personId: number | null };
 };

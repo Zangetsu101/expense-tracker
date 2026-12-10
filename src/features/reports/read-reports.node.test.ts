@@ -1,54 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import type { TestTransaction } from '../../test/ledger-rows.ts';
+import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
+import { monthIndex as month, utcDay as day } from '../../test/days.ts';
 
-const sqlite = new DatabaseSync(':memory:');
-globalThis.__reportsReadAdapter = {
-  execAsync: async (sql) => sqlite.exec(sql),
-  runAsync: async (sql, params = []) => sqlite.prepare(sql).run(...params),
-  getAllAsync: async (sql, params = []) =>
-    sqlite
-      .prepare(sql)
-      .all(...params)
-      .map((row) => ({ ...row })),
-  getFirstAsync: async (sql, params = []) => sqlite.prepare(sql).get(...params) ?? null,
-  isInTransactionSync: () => sqlite.isTransaction,
-};
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith('@/lib/'))
-      return {
-        url: new URL(`../../lib/${specifier.slice(6)}.ts`, import.meta.url).href,
-        shortCircuit: true,
-      };
-    if (specifier === 'expo-sqlite') return { url: 'test:sqlite', shortCircuit: true };
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url === 'test:sqlite')
-      return {
-        format: 'module',
-        source: 'export const openDatabaseAsync = async () => globalThis.__reportsReadAdapter;',
-        shortCircuit: true,
-      };
-    if (url.endsWith('.ts')) {
-      const loaded = next(url, { ...context, format: 'module' });
-      return {
-        ...loaded,
-        format: 'module',
-        source: stripTypeScriptTypes(loaded.source.toString()),
-      };
-    }
-    return next(url, context);
-  },
-});
+registerSqliteStandIn();
+const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
 const { database } = await import('../../lib/database.ts');
 const { addTransaction, addWriteOff } = await import('../../test/ledger-rows.ts');
 const { netWorthData, reportSettings, saveFiscalStart } = await import('./read-reports.ts');
 const { spendDays } = await import('../../lib/reports.ts');
 await database();
-const day = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 const today = day(2026, 11, 13);
 sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
   DELETE FROM app_settings;
@@ -58,7 +20,15 @@ sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accou
   INSERT INTO categories (id, name, type, parentId) VALUES
     (1, 'Food', 'EXPENSE', NULL), (2, 'Coffee', 'EXPENSE', 1);
   INSERT INTO people (id, name) VALUES (1, 'Rafi');`);
-const add = (id, type, amount, date, accountId, categoryId = null, extra = {}) =>
+const add = (
+  id: number,
+  type: TestTransaction['type'],
+  amount: number,
+  date: number,
+  accountId: number,
+  categoryId: number | null = null,
+  extra: { excluded?: number; to?: number; lending?: TestTransaction['lending'] } = {},
+) =>
   addTransaction(sqlite, {
     id,
     type,
@@ -89,7 +59,7 @@ for (const [amountMinor, date] of [
 test('spendDays groups reportable Expenses by day and Category, with the top Category', async () => {
   const rows = await spendDays(null, day(2026, 10, 1), day(2026, 11, 1));
   const sorted = rows
-    .map((r) => [r.currencyCode, r.categoryName, r.topName, r.date, r.amountMinor])
+    .map((r) => [r.currencyCode, r.categoryName, r.topName, r.date, r.amountMinor] as const)
     .sort((a, b) => a[3] - b[3] || String(a[1]).localeCompare(String(b[1])));
   assert.deepEqual(sorted, [
     ['BDT', 'Coffee', 'Food', day(2026, 10, 5), 130],
@@ -106,7 +76,6 @@ test('netWorthData reads month changes up to today and the lending as it happene
     data.accounts.map((a) => a.name),
     ['Cash', 'Wise'],
   );
-  const month = (y, m) => y * 12 + m - 1;
   assert.deepEqual(
     data.changes
       .map((c) => [c.accountId, c.month, c.changeMinor])
