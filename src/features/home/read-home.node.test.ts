@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import type { LendingAction } from '../../lib/ledger.ts';
 import type { TestTransaction } from '../../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../../test/node-sqlite-stand-in.ts';
@@ -8,15 +8,30 @@ import type { PeriodSetting } from './period.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
-const { database, epochDay } = await import('../../lib/database.ts');
+const { freshDatabase } = await import('../../test/fresh-database.ts');
+const { epochDay } = await import('../../lib/database.ts');
 const { addTransaction } = await import('../../test/ledger-rows.ts');
-const { homeListPage, homePace, homeDeckData, homeSearch, homeTrend, savePeriodSetting } =
-  await import('./read-home.ts');
+const {
+  expenseReimbursements,
+  expensesForReimbursement,
+  homeDeckData,
+  homeListPage,
+  homePace,
+  homeSearch,
+  homeTrend,
+  reimbursementReceipt,
+  savePeriodSetting,
+} = await import('./read-home.ts');
 const { transactionTitle } = await import('../../lib/transaction-format.ts');
-await database();
-sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
-  INSERT INTO accounts (id, name, currencyCode) VALUES (1, 'Cash', 'BDT'), (2, 'Bank', 'USD');
-  INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE');`);
+const { rowView } = await import('../../lib/transaction-list.ts');
+
+/** Each test starts with Cash in BDT, Bank in USD, the Food Category, and no Transactions. */
+beforeEach(async () => {
+  await freshDatabase();
+  sqlite.exec(`DELETE FROM accounts; DELETE FROM categories;
+    INSERT INTO accounts (id, name, currencyCode) VALUES (1, 'Cash', 'BDT'), (2, 'Bank', 'USD');
+    INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE');`);
+});
 const day = (year: number, month: number, date: number) =>
   epochDay(new Date(year, month - 1, date));
 const january = {
@@ -58,10 +73,8 @@ const month: PeriodSetting = { range: 'month', monthStart: 1 };
 type ListPage = Awaited<ReturnType<typeof homeListPage>>;
 const ids = (page: ListPage) =>
   page.periods.map(({ period, rows }) => [period.label, rows.map((r) => r.id)]);
-/** Replaces all Transactions with six in January 2025, one in November 2024, and none in December. */
+/** Adds six Transactions in January 2025, one in November 2024, and none in December. */
 function seedList() {
-  sqlite.exec(`DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM people;
-    DELETE FROM categories WHERE id > 1`);
   add(1, 'EXPENSE', 12000, day(2025, 1, 3), 1);
   add(2, 'INCOME', 500, day(2025, 1, 4), 2);
   add(3, 'TRANSFER', 100, day(2025, 1, 5), 1, 0, 2);
@@ -127,17 +140,11 @@ test('All accounts leaves out Transfers between Investments and keeps archived A
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode, archived) VALUES
     (70, 'Stocks', 'BDT', 0), (71, 'Bonds', 'BDT', 0), (72, 'Old wallet', 'BDT', 1);
     INSERT INTO investments (accountId) VALUES (70), (71);`);
-  try {
-    add(10, 'TRANSFER', 100, day(2025, 1, 6), 70, 0, 71);
-    add(11, 'TRANSFER', 100, day(2025, 1, 7), 70, 0, 1);
-    add(12, 'EXPENSE', 100, day(2025, 1, 8), 72);
-    const page = await homeListPage(null, month, day(2025, 1, 20), 0);
-    assert.deepEqual(ids(page), [['January', [12, 11, 4, 3, 2, 1]]]);
-  } finally {
-    sqlite.exec(`DELETE FROM transactions WHERE id IN (10, 11, 12);
-      DELETE FROM investments WHERE accountId IN (70, 71);
-      DELETE FROM accounts WHERE id IN (70, 71, 72);`);
-  }
+  add(10, 'TRANSFER', 100, day(2025, 1, 6), 70, 0, 71);
+  add(11, 'TRANSFER', 100, day(2025, 1, 7), 70, 0, 1);
+  add(12, 'EXPENSE', 100, day(2025, 1, 8), 72);
+  const page = await homeListPage(null, month, day(2025, 1, 20), 0);
+  assert.deepEqual(ids(page), [['January', [12, 11, 4, 3, 2, 1]]]);
 });
 
 test('a row has the emoji of its Category, or of the parent Category', async () => {
@@ -202,15 +209,29 @@ test('search on all dates matches the note, the Categories, the Accounts and the
   assert.deepEqual(await found(2, 'rahim'), []);
 });
 
-test('the deck read gives balances as of today, the last day of use, and saved settings', async () => {
-  sqlite.exec(`DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM app_settings;
-    DELETE FROM accounts;
+/**
+ * Replaces the Accounts with Cash (opens at 1000, the favorite), Bank (opens at 0) and Wise
+ * (USD, opens at 500), and no settings.
+ */
+function seedDeckAccounts() {
+  sqlite.exec(`DELETE FROM app_settings; DELETE FROM accounts;
     INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor)
     VALUES (1, 'Cash', 'BDT', 1000), (2, 'Bank', 'BDT', 0), (3, 'Wise', 'USD', 500);
     INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', '1');`);
+}
+/**
+ * Adds the deck Accounts. Cash spends 200 on 2 November 2026, Bank sends 300 to Cash on the
+ * 5th, and Bank gets a future Income of 900 on the 20th.
+ */
+function seedDeck() {
+  seedDeckAccounts();
   add(1, 'EXPENSE', 200, day(2026, 11, 2), 1);
   add(2, 'TRANSFER', 300, day(2026, 11, 5), 2, 0, 1);
   add(3, 'INCOME', 900, day(2026, 11, 20), 2);
+}
+
+test('the deck read gives balances as of today, the last day of use, and saved settings', async () => {
+  seedDeck();
   const today = day(2026, 11, 9);
   const deck = await homeDeckData(today);
   assert.deepEqual(
@@ -248,7 +269,7 @@ test('the deck read gives balances as of today, the last day of use, and saved s
 });
 
 test('the trend read gives the end-of-day balance from the day before the period to today', async () => {
-  // Cash opens at 1000, -200 on the 2nd, +300 on the 5th, and a future Income on the 20th.
+  seedDeck();
   const start = day(2026, 11, 1);
   const today = day(2026, 11, 6);
   assert.deepEqual(await homeTrend(1, start, today), [1000, 1000, 800, 800, 800, 1100, 1100]);
@@ -257,7 +278,7 @@ test('the trend read gives the end-of-day balance from the day before the period
 });
 
 test('Pace sums reportable Expenses for each Currency in three windows', async () => {
-  sqlite.exec('DELETE FROM transactions');
+  seedDeckAccounts();
   add(1, 'EXPENSE', 100, day(2026, 11, 3), 1);
   add(2, 'EXPENSE', 40, day(2026, 10, 2), 1);
   add(3, 'EXPENSE', 60, day(2026, 10, 20), 2);
@@ -311,7 +332,7 @@ test('the deck derives card bills from both Transfer legs and excludes future ca
 });
 
 test('a destination in another Currency uses the received amount for balance, trend and Bill', async () => {
-  sqlite.exec(`DELETE FROM credit_cards; DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM accounts;
+  sqlite.exec(`DELETE FROM accounts;
     INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES (1, 'BDT bank', 'BDT', 2000000), (2, 'USD card', 'USD', -20000);
     INSERT INTO credit_cards (accountId, parentAccountId, statementDay) VALUES (2, 1, 20);`);
   add(1, 'TRANSFER', 1220000, day(2025, 1, 22), 1, 0, 2, { receivedAmountMinor: 10000 });
@@ -331,10 +352,6 @@ test('a destination in another Currency uses the received amount for balance, tr
 
 test('owed amounts decrease only for the matched person and stop at zero', async () => {
   seedList();
-  sqlite.exec("UPDATE accounts SET name = 'Cash', currencyCode = 'BDT' WHERE id = 1");
-  const { expenseReimbursements, reimbursementReceipt, expensesForReimbursement } =
-    await import('./read-home.ts');
-  const { rowView } = await import('../../lib/transaction-list.ts');
   const scope = { face: 'pace', accountId: null } as const;
   sqlite.exec(`INSERT INTO people (id, name) VALUES (1, 'Rafi'), (2, 'Nabila');
     INSERT INTO split_shares (expenseId, personId, amountMinor) VALUES (1, 1, 3000), (1, 2, 5000);`);
@@ -395,7 +412,7 @@ test('owed amounts decrease only for the matched person and stop at zero', async
 });
 
 test('homeDeckData omits archived Accounts and their Currencies', async () => {
-  sqlite.exec(`DELETE FROM credit_cards; DELETE FROM reimbursements; DELETE FROM transactions; DELETE FROM accounts;
+  sqlite.exec(`DELETE FROM accounts;
     INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor, archived) VALUES
       (1, 'Cash', 'BDT', 5000, 0),
       (2, 'Old EUR', 'EUR', 9000, 1);`);

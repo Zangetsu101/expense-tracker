@@ -8,16 +8,18 @@ import {
   notifyManager,
   type QueryClient,
 } from '@tanstack/react-query';
-import { notifyDataChanged } from '@/lib/data-changes';
+import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { createQueryClient } from '@/lib/query-client';
+import { addCategory, addedId, liquid, replaceAccounts } from '@/test/app-data';
+import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
+import { freshDatabase } from '@/test/fresh-database';
 import type { DeckAccount } from './deck.ts';
-import type { ListRow } from '@/lib/transaction-list';
-import type { ListPeriod, ListScope } from './list.ts';
-import { homeListPage, homeSearch, type HomeListPage } from './read-home.ts';
+import type { ListScope } from './list.ts';
 import { HomeActivity } from './home-activity.tsx';
 import { homeListQuery } from './queries.ts';
 import type { PeriodSetting } from './period.ts';
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 let mockFocused = true;
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
@@ -28,59 +30,48 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   GoogleSignin: {},
   statusCodes: {},
 }));
-jest.mock('./read-home.ts', () => ({ homeListPage: jest.fn(), homeSearch: jest.fn() }));
 
+/** Thursday 12 November 2026. */
 const now = new Date(2026, 10, 12);
-const today = Math.floor(Date.UTC(2026, 10, 12) / 86400000);
-const november: ListPeriod = { start: today - 11, end: today + 1, label: 'November' };
-const october: ListPeriod = { start: today - 42, end: today - 11, label: 'October' };
-const accounts: DeckAccount[] = [
+const daysAgo = (days: number) => new Date(2026, 10, 12 - days);
+const diskError = Error('disk unavailable');
+
+let cash: number;
+let bank: number;
+let accounts: DeckAccount[];
+/** The id of the Expense in the Category "Lunch n", by n. */
+let lunchIds: Map<number, number>;
+
+/**
+ * Adds a ৳5.00 Expense from Cash today, in a new Category "Lunch n". The list shows the
+ * Category name, so each row is easy to find. Returns the id of the Expense.
+ */
+async function addLunch(
+  n: number,
   {
-    id: 1,
-    name: 'Cash',
-    currencyCode: 'BDT',
-    isFavorite: 1,
-    archived: false,
-    balanceMinor: 0,
-    lastUsedDay: null,
-    kind: 'LIQUID',
-  },
-  {
-    id: 2,
-    name: 'Bank',
-    currencyCode: 'BDT',
-    isFavorite: 0,
-    archived: false,
-    balanceMinor: 0,
-    lastUsedDay: null,
-    kind: 'LIQUID',
-  },
-];
-const row = (id: number, patch: Partial<ListRow> = {}): ListRow => ({
-  id,
-  type: 'EXPENSE',
-  amountMinor: 500,
-  date: today,
-  accountId: 1,
-  transferAccountId: null,
-  accountName: 'Cash',
-  transferAccountName: null,
-  currencyCode: 'BDT',
-  categoryName: `Lunch ${id}`,
-  parentCategoryName: null,
-  categoryEmoji: null,
-  note: null,
-  excludeFromReport: 0,
-  ...patch,
-});
-const page = (
-  rows: ListRow[],
-  { period = november, next = null }: { period?: ListPeriod; next?: number | null } = {},
-): HomeListPage => ({
-  periods: [{ period, rows }],
-  firstDay: rows.length || next !== null ? today - 400 : null,
-  next,
-});
+    date = now,
+    accountId = cash,
+    note = null,
+    amountMinor = 500,
+    excludeFromReport = false,
+  }: {
+    date?: Date;
+    accountId?: number;
+    note?: string | null;
+    amountMinor?: number;
+    excludeFromReport?: boolean;
+  } = {},
+) {
+  const categoryId = await addCategory(`Lunch ${n}`, 'EXPENSE');
+  const id = await addedId(() =>
+    addQuickTransaction(
+      { type: 'EXPENSE', amountMinor, accountId, categoryId, date, note, excludeFromReport },
+      '',
+    ),
+  );
+  lunchIds.set(n, id);
+  return id;
+}
 
 const onShowAccount = jest.fn();
 const onAdd = jest.fn();
@@ -173,16 +164,15 @@ function ControlledList({ initialScope }: { initialScope: ListScope }) {
 
 /**
  * The list reports the cells in view after layout, which the test renderer does not do.
- * A cell index counts the header of each day too: cell 1 is the first row of the first day.
+ * Each cell is the index of a row and the n of its "Lunch n" Category. A cell index counts the
+ * header of each day too: cell 1 is the first row of the first day.
  */
-async function reportInView(cells: [index: number, row: ListRow][]) {
-  const tokens = cells.map(([index, inView]) => ({
-    item: { kind: 'row', row: inView },
-    key: String(inView.id),
-    index,
-    isViewable: true,
-  }));
-  await fireEvent(screen.getByText(`Lunch ${cells[0][1].id}`), 'viewableItemsChanged', {
+async function reportInView(cells: [index: number, lunch: number][]) {
+  const tokens = cells.map(([index, n]) => {
+    const id = lunchIds.get(n);
+    return { item: { kind: 'row', row: { id } }, key: String(id), index, isViewable: true };
+  });
+  await fireEvent(screen.getByText(`Lunch ${cells[0][1]}`), 'viewableItemsChanged', {
     viewableItems: tokens,
     changed: tokens,
   });
@@ -193,21 +183,36 @@ const shift = (name: string) =>
     ?.translateX;
 const scrolled = () =>
   jest.mocked(SectionList.prototype.scrollToLocation).mock.calls.map(([to]) => to);
+/** Refreshes the list, as the app does after a write. */
+const refresh = () => act(async () => client.invalidateQueries());
 
 // Query updates then land inside the `act` of the step that caused them.
 beforeAll(() => notifyManager.setScheduler(queueMicrotask));
 afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
-beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(homeListPage).mockReset();
-  jest.mocked(homeSearch).mockReset();
+beforeEach(async () => {
+  // A write rejects a date after today. The fake clock runs on, so waits still end.
+  jest.useFakeTimers({ now, advanceTimers: true });
   mockFocused = true;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => {});
+  await freshDatabase();
+  [cash, bank] = await replaceAccounts(liquid('Cash', '0', 'BDT'), liquid('Bank', '0', 'BDT'));
+  const account = (id: number, name: string): DeckAccount => ({
+    id,
+    name,
+    currencyCode: 'BDT',
+    isFavorite: id === cash ? 1 : 0,
+    archived: false,
+    balanceMinor: 0,
+    lastUsedDay: null,
+    kind: 'LIQUID',
+  });
+  accounts = [account(cash, 'Cash'), account(bank, 'Bank')];
+  lunchIds = new Map();
   client = createQueryClient();
   client.setDefaultOptions({
     queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
   });
-  jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => {});
 });
 afterEach(async () => {
   await cleanup();
@@ -219,19 +224,16 @@ afterEach(async () => {
 });
 
 test('the list ends with the next older period and adds it below a divider', async () => {
-  let fail = true;
-  jest.mocked(homeListPage).mockImplementation(async (_scope, _setting, _today, steps) => {
-    if (steps === 0) return page([row(1)], { next: 1 });
-    if (fail) throw Error('unavailable');
-    return page([row(2, { date: today - 20 })], { period: october });
-  });
+  await addLunch(1);
+  await addLunch(2, { date: daysAgo(20) });
   await render(list(allAccounts));
   const user = userEvent.setup();
   expect(await screen.findByText('Start of November.')).toBeOnTheScreen();
+  const stop = failQueries(Error('unavailable'));
   await user.press(screen.getByRole('button', { name: 'Show October' }));
   expect(await screen.findByText('Couldn’t load October')).toBeOnTheScreen();
   expect(screen.getByText('Lunch 1')).toBeOnTheScreen();
-  fail = false;
+  stop();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
   expect(screen.getByText('October')).toBeOnTheScreen();
@@ -240,30 +242,24 @@ test('the list ends with the next older period and adds it below a divider', asy
 });
 
 test('the button becomes a spinner while the older period loads', async () => {
-  let resolve: (page: HomeListPage) => void = () => {};
-  jest
-    .mocked(homeListPage)
-    .mockImplementation(async (_scope, _setting, _today, steps) =>
-      steps === 0 ? page([row(1)], { next: 1 }) : new Promise((done) => (resolve = done)),
-    );
+  await addLunch(1);
+  await addLunch(2, { date: daysAgo(20) });
   await render(list(allAccounts));
   const user = userEvent.setup();
-  await user.press(await screen.findByRole('button', { name: 'Show October' }));
+  const button = await screen.findByRole('button', { name: 'Show October' });
+  const read = holdQueries();
+  await user.press(button);
   expect(screen.queryByRole('button', { name: 'Show October' })).not.toBeOnTheScreen();
   expect(screen.getByLabelText('Loading')).toBeOnTheScreen();
-  await act(async () => resolve(page([row(2, { date: today - 20 })], { period: october })));
+  await act(async () => read.release());
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
 });
 
 test('a return to an Account keeps its loaded periods', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockImplementation(async (scope, _setting, _today, steps) =>
-      steps === 0
-        ? page([row(scope === 2 ? 3 : 1)], { next: 1 })
-        : page([row(2, { date: today - 20 })], { period: october }),
-    );
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await addLunch(2, { date: daysAgo(20) });
+  await addLunch(3, { accountId: bank });
+  await render(<ControlledList initialScope={trend(cash)} />);
   const user = userEvent.setup();
   await user.press(await screen.findByRole('button', { name: 'Show October' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
@@ -276,25 +272,21 @@ test('a return to an Account keeps its loaded periods', async () => {
 });
 
 test('returning to a range keeps its loaded older periods', async () => {
-  jest.mocked(homeListPage).mockImplementation(async (_account, setting, _today, steps) => {
-    if (setting.range === 'week') return page([row(3)]);
-    return steps === 0
-      ? page([row(1)], { next: 1 })
-      : page([row(2, { date: today - 20 })], { period: october });
-  });
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await addLunch(2, { date: daysAgo(20) });
+  await render(<ControlledList initialScope={trend(cash)} />);
   const user = userEvent.setup();
   await user.press(await screen.findByRole('button', { name: 'Show October' }));
   await screen.findByText('Lunch 2');
   await user.press(screen.getByRole('button', { name: 'Show week' }));
-  await screen.findByText('Lunch 3');
+  expect(await screen.findByText('Start of Week of 7 Nov.')).toBeOnTheScreen();
+  expect(screen.getByText('Lunch 1')).toBeOnTheScreen();
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Show month' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
 });
 
 test('All accounts with no Transactions offers Quick add and hides search', async () => {
-  jest.mocked(homeListPage).mockResolvedValue(page([]));
   const view = await render(list(allAccounts));
   expect(await screen.findByText('No transactions yet')).toBeOnTheScreen();
   expect(
@@ -302,26 +294,18 @@ test('All accounts with no Transactions offers Quick add and hides search', asyn
   ).toBeOnTheScreen();
   expect(screen.queryByRole('search')).not.toBeOnTheScreen();
   expect(screen.queryByText('No transactions in November yet.')).not.toBeOnTheScreen();
-  await view.rerender(list(trend(2)));
+  await view.rerender(list(trend(bank)));
   expect(await screen.findByText('No transactions in Bank yet')).toBeOnTheScreen();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Add a transaction' }));
   expect(onAdd).toHaveBeenCalledTimes(1);
 });
 
 test('search filters the range of the cards in place and can widen to all dates', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockImplementation(async (_scope, _setting, _today, steps) =>
-      steps === 0
-        ? page([row(1, { note: 'Lunch with Rahim' }), row(2)], { next: 1 })
-        : page([row(4, { note: 'rahim in October', date: today - 20 })], { period: october }),
-    );
-  jest
-    .mocked(homeSearch)
-    .mockResolvedValue([
-      row(1, { note: 'Lunch with Rahim' }),
-      row(3, { note: 'rahim', date: today - 300 }),
-    ]);
+  await addLunch(1, { note: 'Lunch with Rahim' });
+  await addLunch(2);
+  await addLunch(3, { note: 'rahim last year', date: daysAgo(300) });
+  await addLunch(4, { note: 'rahim in October', date: daysAgo(20) });
+  await addLunch(5, { accountId: bank });
   const view = await render(list(allAccounts));
   const user = userEvent.setup();
   await user.press(await screen.findByRole('button', { name: 'Show October' }));
@@ -338,48 +322,46 @@ test('search filters the range of the cards in place and can widen to all dates'
     params: { query: 'rahim' },
   });
   await user.press(screen.getByRole('button', { name: 'Search all dates' }));
-  expect(await screen.findByText('2 results')).toBeOnTheScreen();
-  expect(homeSearch).toHaveBeenCalledWith(null, 'rahim');
+  expect(await screen.findByText('3 results')).toBeOnTheScreen();
+  expect(screen.getByText('rahim last year')).toBeOnTheScreen();
+  expect(screen.getByText('rahim in October')).toBeOnTheScreen();
+  expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Search all dates' })).not.toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Clear search' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
   await user.type(screen.getByRole('search'), 'rahim');
-  await view.rerender(list(trend(2)));
+  await view.rerender(list(trend(bank)));
   expect(screen.getByRole('search')).toHaveDisplayValue('');
 });
 
 test('a new row on screen waits until the list shows it, then slides in', async () => {
-  let rows = [row(1)];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
+  await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await reportInView([[1, row(1)]]);
-  rows = [row(5), row(1)];
-  await act(async () => notifyDataChanged({ id: 5, date: today, accountIds: [1] }));
-  await act(async () => client.invalidateQueries());
+  await reportInView([[1, 1]]);
+  await act(() => addLunch(5));
+  await refresh();
   await screen.findByText('Lunch 5');
   expect(screen.queryByText(/^Saved to/)).not.toBeOnTheScreen();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
   expect(shift('Lunch 1, Cash, −৳5.00')).toBe(0);
   await reportInView([
-    [1, row(5)],
-    [2, row(1)],
+    [1, 5],
+    [2, 1],
   ]);
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
 test('a row in view waits for Home to have focus again', async () => {
-  let rows = [row(1)];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
+  await addLunch(1);
   const view = await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await reportInView([[1, row(1)]]);
+  await reportInView([[1, 1]]);
   mockFocused = false;
-  rows = [row(5), row(1)];
-  await act(async () => notifyDataChanged({ id: 5, date: today, accountIds: [1] }));
-  await act(async () => client.invalidateQueries());
+  await act(() => addLunch(5));
+  await refresh();
   await screen.findByText('Lunch 5');
-  await reportInView([[1, row(5)]]);
+  await reportInView([[1, 5]]);
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
   mockFocused = true;
   await view.rerender(list(allAccounts));
@@ -387,29 +369,24 @@ test('a row in view waits for Home to have focus again', async () => {
 });
 
 test('a row that never comes into view shows after a while', async () => {
-  let rows = [row(1)];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
+  await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await reportInView([[1, row(1)]]);
-  jest.useFakeTimers();
-  rows = [row(5), row(1)];
-  await act(async () => notifyDataChanged({ id: 5, date: today, accountIds: [1] }));
-  await act(async () => client.invalidateQueries());
+  await reportInView([[1, 1]]);
+  jest.useFakeTimers({ now });
+  await act(() => addLunch(5));
+  await refresh();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
   await act(async () => jest.advanceTimersByTime(4000));
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
-  jest.useRealTimers();
 });
 
 test('a row saved off screen gets a snackbar, and Show scrolls to it', async () => {
-  let rows = [row(1)];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
+  await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  rows = [row(1), row(6, { date: today - 3 })];
-  await act(async () => notifyDataChanged({ id: 6, date: today - 3, accountIds: [1] }));
-  await act(async () => client.invalidateQueries());
+  await act(() => addLunch(6, { date: daysAgo(3) }));
+  await refresh();
   expect(screen.getByText('Saved to 9 Nov')).toBeOnTheScreen();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 1, itemIndex: 0 })]);
@@ -417,79 +394,62 @@ test('a row saved off screen gets a snackbar, and Show scrolls to it', async () 
 });
 
 test('a row saved to another Account offers to swipe to that Account', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockImplementation(async (scope) =>
-      page([scope === 2 ? row(9, { accountId: 2, accountName: 'Bank' }) : row(1)]),
-    );
-  const view = await render(list(trend(1)));
+  await addLunch(1);
+  const view = await render(list(trend(cash)));
   await screen.findByText('Lunch 1');
-  await act(async () => notifyDataChanged({ id: 9, date: today, accountIds: [2] }));
+  await act(() => addLunch(9, { accountId: bank }));
   expect(screen.getByText('Saved to Bank')).toBeOnTheScreen();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
-  expect(onShowAccount).toHaveBeenCalledWith(2);
-  await view.rerender(list(trend(2)));
+  expect(onShowAccount).toHaveBeenCalledWith(bank);
+  await view.rerender(list(trend(bank)));
   await screen.findByText('Lunch 9');
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
 });
 
 test('the only Account counts spending like All accounts but does not repeat its name', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockResolvedValue(
-      page([row(1, { note: 'with Rahim' }), row(2, { excludeFromReport: 1, amountMinor: 900 })]),
-    );
-  const only: ListScope = { face: 'pace', accountId: 1 };
+  await addLunch(1, { note: 'with Rahim' });
+  await addLunch(2, { excludeFromReport: true, amountMinor: 900 });
+  await addLunch(3, { accountId: bank });
+  const only: ListScope = { face: 'pace', accountId: cash };
   await render(list(only));
   expect(await screen.findByText('Spent ৳5.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'with Rahim, Lunch 1, −৳5.00' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Lunch 2, −৳9.00, Excluded' })).toBeOnTheScreen();
-  expect(homeListPage).toHaveBeenCalledWith(1, expect.anything(), today, 0);
+  expect(screen.queryByText('Lunch 3')).not.toBeOnTheScreen();
 });
 
 test('the only Account with no Transactions shows the first-run message', async () => {
-  jest.mocked(homeListPage).mockResolvedValue(page([]));
-  await render(list({ face: 'pace', accountId: 1 }));
+  await render(list({ face: 'pace', accountId: cash }));
   expect(await screen.findByText('No transactions yet')).toBeOnTheScreen();
 });
 
 test('the first row in an empty list shows without a snackbar', async () => {
-  let rows: ListRow[] = [];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
-  await render(list(trend(2)));
+  await render(list(trend(bank)));
   await screen.findByText('No transactions in Bank yet');
-  rows = [row(5, { accountId: 2, accountName: 'Bank' })];
-  await act(async () => notifyDataChanged({ id: 5, date: today, accountIds: [2] }));
-  await act(async () => client.invalidateQueries());
+  await act(() => addLunch(5, { accountId: bank }));
+  await refresh();
   expect(await screen.findByText('Lunch 5')).toBeOnTheScreen();
   expect(screen.queryByText(/^Saved to/)).not.toBeOnTheScreen();
 });
 
 test('Show for an older date loads periods until the row is in the list', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockImplementation(async (_scope, _setting, _today, steps) =>
-      steps === 0
-        ? page([row(1)], { next: 1 })
-        : page([row(7, { date: today - 20 })], { period: october }),
-    );
+  await addLunch(1);
+  await addLunch(8, { date: daysAgo(60) });
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await act(async () => notifyDataChanged({ id: 7, date: today - 20, accountIds: [1] }));
+  await act(() => addLunch(7, { date: daysAgo(20) }));
   await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
   expect(await screen.findByText('Lunch 7')).toBeOnTheScreen();
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 2, itemIndex: 0 })]);
 });
 
 test('a scroll to a row that is not rendered yet scrolls near it and tries once more', async () => {
-  let rows = [row(1)];
-  jest.mocked(homeListPage).mockImplementation(async () => page(rows));
+  await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  rows = [row(1), row(6, { date: today - 3 })];
-  await act(async () => notifyDataChanged({ id: 6, date: today - 3, accountIds: [1] }));
-  await act(async () => client.invalidateQueries());
-  jest.useFakeTimers();
+  await act(() => addLunch(6, { date: daysAgo(3) }));
+  await refresh();
+  jest.useFakeTimers({ now });
   await userEvent
     .setup({ advanceTimers: jest.advanceTimersByTime })
     .press(screen.getByRole('button', { name: 'Show' }));
@@ -504,27 +464,24 @@ test('a scroll to a row that is not rendered yet scrolls near it and tries once 
 });
 
 test('a failed refresh keeps rows and offers a local retry', async () => {
-  jest.mocked(homeListPage).mockResolvedValue(page([row(1)]));
+  await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  jest.mocked(homeListPage).mockRejectedValueOnce(Error('disk unavailable'));
-  await act(async () => client.invalidateQueries());
+  const stop = failQueries(diskError);
+  await refresh();
   expect(await screen.findByText('Couldn’t refresh account activity')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Lunch 1, Cash, −৳5.00' })).toBeOnTheScreen();
-  jest.mocked(homeListPage).mockResolvedValue(page([row(2)]));
+  stop();
+  await addLunch(2);
   await userEvent.setup().press(screen.getByRole('button', { name: 'Retry refresh' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
   expect(screen.queryByText('Couldn’t refresh account activity')).not.toBeOnTheScreen();
 });
 
 test('the deck and search stay usable while the first period loads', async () => {
-  let resolve: (value: HomeListPage) => void = () => {};
-  jest.mocked(homeListPage).mockImplementation(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  );
+  await addLunch(1, { note: 'with Rahim' });
+  await addLunch(2);
+  const read = holdQueries();
   const openDeck = jest.fn();
   await render(
     list(
@@ -542,7 +499,7 @@ test('the deck and search stay usable while the first period loads', async () =>
     screen.getByRole('search', { name: 'Search transactions from November' }),
     'rahim',
   );
-  await act(async () => resolve(page([row(1, { note: 'with Rahim' }), row(2)])));
+  await act(async () => read.release());
   expect(await screen.findByText('1 result')).toBeOnTheScreen();
   expect(screen.getByRole('search')).toHaveDisplayValue('rahim');
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
@@ -550,34 +507,28 @@ test('the deck and search stay usable while the first period loads', async () =>
 
 test('an account change hides old rows from actions until its period arrives', async () => {
   const user = userEvent.setup();
-  let resolve: (value: HomeListPage) => void = () => {};
-  jest.mocked(homeListPage).mockImplementation(async (account) =>
-    account === 2
-      ? new Promise((done) => {
-          resolve = done;
-        })
-      : page([row(1)]),
-  );
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await addLunch(3, { accountId: bank });
+  await render(<ControlledList initialScope={trend(cash)} />);
   await screen.findByText('Lunch 1');
+  const read = holdQueries();
   await user.press(screen.getByRole('button', { name: 'Show Bank' }));
   expect(screen.queryByLabelText('Loading activity')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Lunch 1, −৳5.00' })).not.toBeOnTheScreen();
   expect(
     screen.getByRole('button', { name: 'Lunch 1, −৳5.00', includeHiddenElements: true }),
   ).toBeDisabled();
-  await act(async () => resolve(page([row(3, { accountId: 2, accountName: 'Bank' })])));
+  await act(async () => read.release());
   expect(await screen.findByRole('button', { name: 'Lunch 3, −৳5.00' })).toBeEnabled();
   expect(screen.queryByText('Lunch 1')).not.toBeOnTheScreen();
 });
 
 test('initial failure retries locally and preserves the search text', async () => {
-  jest
-    .mocked(homeListPage)
-    .mockRejectedValueOnce(Error('disk unavailable'))
-    .mockResolvedValue(page([row(1)]));
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  const stop = failQueries(diskError);
+  await render(<ControlledList initialScope={trend(cash)} />);
   await screen.findByText('Couldn’t load account activity');
+  stop();
   const user = userEvent.setup();
   await user.type(screen.getByRole('search'), 'lunch');
   await user.press(screen.getByRole('button', { name: 'Retry' }));
@@ -586,57 +537,47 @@ test('initial failure retries locally and preserves the search text', async () =
 });
 
 test('returning to an Account whose first read failed tries it again', async () => {
-  let failed = true;
-  jest.mocked(homeListPage).mockImplementation(async (account) => {
-    if (account === 1 && failed) throw Error('disk unavailable');
-    return page([row(account === 2 ? 2 : 1)]);
-  });
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await addLunch(2, { accountId: bank });
+  const stop = failQueries(diskError);
+  await render(<ControlledList initialScope={trend(cash)} />);
   await screen.findByText('Couldn’t load account activity');
+  stop();
   const user = userEvent.setup();
   await user.press(screen.getByRole('button', { name: 'Show Bank' }));
   await screen.findByText('Lunch 2');
-  failed = false;
   await user.press(screen.getByRole('button', { name: 'Show Cash' }));
   expect(await screen.findByText('Lunch 1')).toBeOnTheScreen();
 });
 
 test('Show retains its saved-row target through an Account load failure and retry', async () => {
   const user = userEvent.setup();
-  let failed = true;
-  jest.mocked(homeListPage).mockImplementation(async (account) => {
-    if (account === 2 && failed) throw Error('disk unavailable');
-    return page([account === 2 ? row(9, { accountId: 2, accountName: 'Bank' }) : row(1)]);
-  });
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await render(<ControlledList initialScope={trend(cash)} />);
   await screen.findByText('Lunch 1');
-  await act(async () => notifyDataChanged({ id: 9, date: today, accountIds: [2] }));
+  await act(() => addLunch(9, { accountId: bank }));
+  const stop = failQueries(diskError);
   await user.press(screen.getByRole('button', { name: 'Show' }));
   await screen.findByText('Couldn’t load account activity');
-  failed = false;
+  stop();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   await screen.findByText('Lunch 9');
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
-  await reportInView([[1, row(9, { accountId: 2, accountName: 'Bank' })]]);
+  await reportInView([[1, 9]]);
   expect(shift('Lunch 9, −৳5.00')).toBe(0);
 });
 
 test('a late period read cannot replace the Account selected afterward', async () => {
   const user = userEvent.setup();
-  let resolve: (value: HomeListPage) => void = () => {};
-  jest.mocked(homeListPage).mockImplementation(async (account) =>
-    account === 2
-      ? new Promise((done) => {
-          resolve = done;
-        })
-      : page([row(1)]),
-  );
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1);
+  await addLunch(2, { accountId: bank });
+  await render(<ControlledList initialScope={trend(cash)} />);
   await screen.findByText('Lunch 1');
+  const read = holdQueries();
   await user.press(screen.getByRole('button', { name: 'Show Bank' }));
   await user.press(screen.getByRole('button', { name: 'Show Cash' }));
   expect(await screen.findByRole('button', { name: 'Lunch 1, −৳5.00' })).toBeEnabled();
-  await act(async () => resolve(page([row(2, { accountId: 2, accountName: 'Bank' })])));
+  await act(async () => read.release());
   expect(screen.getByRole('button', { name: 'Lunch 1, −৳5.00' })).toBeEnabled();
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
 });
@@ -645,18 +586,17 @@ test.each(['pending', 'failed'] as const)(
   'a save while the list is %s still offers Show and navigates to its Account',
   async (status) => {
     const user = userEvent.setup();
-    jest.mocked(homeListPage).mockImplementation(async (account) => {
-      if (account === 1) {
-        if (status === 'failed') throw Error('disk unavailable');
-        return new Promise(() => {});
-      }
-      return page([row(9, { accountId: 2, accountName: 'Bank' })]);
-    });
-    await render(<ControlledList initialScope={trend(1)} />);
+    // Of the statements here, only the reads of the list use the people.
+    const listRead =
+      status === 'failed'
+        ? { release: failQueries(diskError, { table: 'people' }) }
+        : holdQueries({ table: 'people' });
+    await render(<ControlledList initialScope={trend(cash)} />);
     if (status === 'failed') await screen.findByText('Couldn’t load account activity');
     else expect(screen.getByLabelText('Loading activity')).toBeOnTheScreen();
-    await act(async () => notifyDataChanged({ id: 9, date: today, accountIds: [2] }));
+    await act(() => addLunch(9, { accountId: bank }));
     expect(await screen.findByText('Saved to Bank')).toBeOnTheScreen();
+    await act(async () => listRead.release());
     await user.press(screen.getByRole('button', { name: 'Show' }));
     expect(await screen.findByText('Lunch 9')).toBeOnTheScreen();
     expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
@@ -665,22 +605,18 @@ test.each(['pending', 'failed'] as const)(
 
 test('an Account change keeps the old list with its search until the new period arrives', async () => {
   const user = userEvent.setup();
-  let resolve: (value: HomeListPage) => void = () => {};
-  jest.mocked(homeListPage).mockImplementation(async (account) =>
-    account === 2
-      ? new Promise((done) => {
-          resolve = done;
-        })
-      : page([row(1, { note: 'with Rahim' }), row(2)]),
-  );
-  await render(<ControlledList initialScope={trend(1)} />);
+  await addLunch(1, { note: 'with Rahim' });
+  await addLunch(2);
+  await addLunch(3, { accountId: bank });
+  await render(<ControlledList initialScope={trend(cash)} />);
   await user.type(await screen.findByRole('search'), 'rahim');
   expect(await screen.findByText('1 result')).toBeOnTheScreen();
+  const read = holdQueries();
   await user.press(screen.getByRole('button', { name: 'Show Bank' }));
   expect(screen.getByRole('search')).toHaveDisplayValue('');
   expect(screen.getByText('1 result')).toBeOnTheScreen();
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
-  await act(async () => resolve(page([row(3, { accountId: 2, accountName: 'Bank' })])));
+  await act(async () => read.release());
   expect(await screen.findByText('Lunch 3')).toBeOnTheScreen();
   expect(screen.queryByText('1 result')).not.toBeOnTheScreen();
 });

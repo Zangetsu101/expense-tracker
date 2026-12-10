@@ -4,7 +4,7 @@ import {
   listManagedAccounts,
   type AccountInput,
 } from '@/lib/accounts';
-import { emptyCardSettings } from '@/lib/account-kind';
+import { emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
 import {
   createCategory,
   listManagedCategories,
@@ -12,6 +12,7 @@ import {
   type CreateCategoryInput,
 } from '@/lib/categories';
 import { subscribeDataChanges } from '@/lib/data-changes';
+import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
 import { loadEditableTransaction } from '@/lib/transaction-edit';
@@ -30,12 +31,18 @@ export const creditCard = (
   name: string,
   parentAccountId: number | null,
   openingBalance = '0',
+  {
+    currencyCode = 'USD',
+    ...days
+  }: Partial<Omit<CreditCardSettings, 'parentAccountId'>> & {
+    currencyCode?: string;
+  } = {},
 ): AccountInput => ({
   name,
-  currencyCode: 'USD',
+  currencyCode,
   openingBalance,
   kind: 'CREDIT_CARD',
-  card: { ...emptyCardSettings, parentAccountId },
+  card: { ...emptyCardSettings, ...days, parentAccountId },
 });
 
 export const investment = (name: string, openingBalance = '0'): AccountInput => ({
@@ -87,6 +94,15 @@ export function recordAddedIds() {
   });
   return { ids, stop };
 }
+
+/** Adds an Expense with no Category, and returns its id. */
+export const addExpense = (accountId: number, amountMinor: number, date: Date) =>
+  addedId(() =>
+    addQuickTransaction(
+      { type: 'EXPENSE', amountMinor, accountId, categoryId: null, date, note: null },
+      '',
+    ),
+  );
 
 /** Saves a lending Transaction or a Write-off that needs no confirmation, and returns its id. */
 export async function addLending(input: LendingInput) {

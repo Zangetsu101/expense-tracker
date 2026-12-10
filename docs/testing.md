@@ -52,6 +52,10 @@ The stand-in also gives the tests control of the store:
   `failCommits(error)` makes transactions roll back.
 - `omitRows(match)` makes matching reads return no rows. It matches SQL text, so use it only
   for a race between two reads that no test can reach through the app.
+- To fail or hold one read of a screen, pass a `table` that only that read uses. To check
+  that a retry reads nothing else, hold a table that the other reads use, and expect
+  `client.isFetching()` to be `0` after the retry. The Home
+  [`screen.test.tsx`](../src/features/home/screen.test.tsx) does this.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
 - `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
 - `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.
