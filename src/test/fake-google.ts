@@ -58,7 +58,7 @@ export function fakeDrive(clock: () => number = Date.now) {
     },
   };
   return {
-    drive,
+    folder: drive,
     files,
     folders,
     deleted,
@@ -97,13 +97,13 @@ export const google = {
   drive: fakeDrive(),
   /** Makes each upload to Drive fail with `error`, until the returned function runs. */
   failUploads(error: Error) {
-    const { drive } = google.drive;
-    const upload = drive.upload;
-    drive.upload = async () => {
+    const { folder } = google.drive;
+    const upload = folder.upload;
+    folder.upload = async () => {
       throw error;
     };
     return () => {
-      drive.upload = upload;
+      folder.upload = upload;
     };
   },
   reset() {
@@ -126,7 +126,6 @@ export const googleSignInStandIn: typeof GoogleSignIn = {
   async signOut() {
     google.signedIn = null;
   },
-  // The Drive stand-in needs no token.
   async accessToken() {
     return '';
   },
@@ -136,10 +135,10 @@ export const googleSignInStandIn: typeof GoogleSignIn = {
 /** Each call goes to the Drive of `google`, so that `google.reset()` gives a new Drive. */
 export const googleDriveStandIn: typeof GoogleDrive = {
   createGoogleDrive: () => ({
-    findOrCreateFolder: () => google.drive.drive.findOrCreateFolder(),
-    list: (folderId) => google.drive.drive.list(folderId),
-    upload: (...args) => google.drive.drive.upload(...args),
-    download: (fileId) => google.drive.drive.download(fileId),
-    remove: (fileId) => google.drive.drive.remove(fileId),
+    findOrCreateFolder: () => google.drive.folder.findOrCreateFolder(),
+    list: (folderId) => google.drive.folder.list(folderId),
+    upload: (...args) => google.drive.folder.upload(...args),
+    download: (fileId) => google.drive.folder.download(fileId),
+    remove: (fileId) => google.drive.folder.remove(fileId),
   }),
 };

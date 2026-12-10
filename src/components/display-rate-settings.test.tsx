@@ -39,7 +39,7 @@ test('the row loads with a placeholder, then shows the rate and the two Currenci
 test('a failed read offers Retry, and Retry reads again', async () => {
   const user = userEvent.setup();
   await useCurrencies('BDT', 'USD');
-  const stop = failQueries(new Error('locked'), { table: 'app_settings' });
+  const stop = failQueries(new Error('locked'));
   await renderWithQueries(<DisplayRateSettings />);
   expect(await screen.findByText('Retry')).toBeOnTheScreen();
   expect(screen.getByText('Could not read the rate.')).toBeOnTheScreen();
@@ -53,7 +53,8 @@ test('the row opens the sheet, and a saved rate shows after the write', async ()
   const user = userEvent.setup();
   await useCurrencies('BDT', 'USD');
   await renderWithQueries(<DisplayRateSettings />);
-  await user.press(await screen.findByRole('button', { name: 'Display Rate' }));
+  await screen.findByText('Not set');
+  await user.press(row());
   await user.type(screen.getByLabelText('Rate, BDT for one USD'), '122.5');
   await user.press(screen.getByRole('button', { name: 'Save' }));
 

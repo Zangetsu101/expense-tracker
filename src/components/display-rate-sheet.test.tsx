@@ -148,7 +148,7 @@ test('while the rate saves, the sheet blocks changes, and a failure keeps the nu
   const field = screen.getByLabelText('Rate, BDT for one USD');
   await user.clear(field);
   await user.type(field, '121');
-  const hold = holdQueries({ table: 'app_settings' });
+  const hold = holdQueries();
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
   expect(screen.getByRole('button', { name: 'Save' })).toBeBusy();

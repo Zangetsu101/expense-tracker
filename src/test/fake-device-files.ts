@@ -5,6 +5,9 @@ import type * as Sharing from 'expo-sharing';
 
 type Shared = { uri: string; text: string; mimeType?: string };
 
+/** The share sheet stays open until this promise settles. */
+let sharingHeld: Promise<void> | undefined;
+
 /**
  * The files, the document picker and the share sheet of the phone, for a Jest test file. Replace
  * the Expo modules with the stand-ins below, then call `deviceFiles.reset()` before each test.
@@ -14,14 +17,13 @@ export const deviceFiles = {
   files: new Map<string, string>(),
   /** The URI of each write, in order. */
   writes: [] as string[],
-  /** The document that the picker returns next, or `null` when the user cancels. */
+  /** The document that the picker returns on each call, or `null` when the user cancels. */
   picked: null as { uri: string; name: string } | null,
   /** The files that the app opened in the share sheet, in order. */
   shared: [] as Shared[],
   /** Whether the user allows the app to write to the folder that they choose. */
   folderAllowed: true,
-  held: undefined as Promise<void> | undefined,
-  /** Puts a file on the phone that the picker returns next. */
+  /** Puts a file on the phone that the picker returns on each call. */
   pick(name: string, text: string) {
     const uri = `content://documents/${name}`;
     deviceFiles.files.set(uri, text);
@@ -30,7 +32,7 @@ export const deviceFiles = {
   /** Keeps the share sheet open until `release()`. */
   holdSharing() {
     const gate = Promise.withResolvers<void>();
-    deviceFiles.held = gate.promise;
+    sharingHeld = gate.promise;
     return { release: () => gate.resolve() };
   },
   reset() {
@@ -39,7 +41,7 @@ export const deviceFiles = {
     deviceFiles.picked = null;
     deviceFiles.shared = [];
     deviceFiles.folderAllowed = true;
-    deviceFiles.held = undefined;
+    sharingHeld = undefined;
   },
 };
 
@@ -89,6 +91,6 @@ export const sharingStandIn = {
   isAvailableAsync: async () => true,
   shareAsync: async (uri: string, options?: { mimeType?: string }) => {
     deviceFiles.shared.push({ uri, text: read(uri), mimeType: options?.mimeType });
-    await deviceFiles.held;
+    await sharingHeld;
   },
 } as unknown as typeof Sharing;

@@ -82,17 +82,21 @@ that the real backup, export and schedule modules run against the database stand
 
 - Replace `@/lib/google-sign-in` and `@/lib/google-drive` with `googleSignInStandIn` and
   `googleDriveStandIn` from [`fake-google.ts`](../src/test/fake-google.ts). `google.chooser`
-  sets the account that the account chooser returns, and `google.drive` is an in-memory Drive.
-  To make a Drive call fail or wait, replace that method on `google.drive.drive`.
+  sets the account that the account chooser returns, and `google.signInError` makes the chooser
+  fail. `google.drive` is an in-memory Drive. `google.drive.addBackup()` puts a backup from
+  another phone in it, and `google.failUploads()` makes the uploads fail. To make another
+  Drive call fail or wait, replace that method on `google.drive.folder`.
 - Replace `expo-document-picker`, `expo-file-system`, `expo-file-system/legacy` and
   `expo-sharing` with the stand-ins in [`fake-device-files.ts`](../src/test/fake-device-files.ts).
-  `deviceFiles.pick()` puts a file in the picker, and `deviceFiles.shared` and
-  `deviceFiles.files` show what the app shared and wrote.
+  `deviceFiles.pick()` puts a file in the picker, and `deviceFiles.folderAllowed` sets the
+  answer to the folder permission. `deviceFiles.holdSharing()` keeps the share sheet open.
+  `deviceFiles.shared`, `deviceFiles.files` and `deviceFiles.writes` show what the app shared
+  and wrote.
 - Replace `expo-task-manager` and `expo-background-task` in the test file when the test
   checks the background schedule.
 
 Call `google.reset()` and `deviceFiles.reset()` before each test. Set up the Drive state with
-the public `driveBackups` functions, such as `connect()`. The Drive HTTP client has its own
+the public `driveBackups` functions, such as `connect()`. The HTTP client for Drive has its own
 tests against a local HTTP server, in [`google-drive.test.ts`](../src/lib/google-drive.test.ts).
 
 ## Pending reads and refreshes

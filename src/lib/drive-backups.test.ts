@@ -45,7 +45,7 @@ function setup(email: string | null = 'you@example.com') {
     signOut: async () => {
       signedIn = null;
     },
-    drive: google.drive,
+    drive: google.folder,
     snapshot: async () => {
       snapshots++;
       return { json: liveJson, transactions: JSON.parse(liveJson).transactions.length };
@@ -316,8 +316,8 @@ describe('failures', () => {
   ] as const)('%s keeps the previous backups and records %s', async (error, kind) => {
     const s = await connected();
     const previous = s.state();
-    const upload = s.google.drive.upload;
-    s.google.drive.upload = async () => {
+    const upload = s.google.folder.upload;
+    s.google.folder.upload = async () => {
       throw error;
     };
     s.advance(day);
@@ -327,7 +327,7 @@ describe('failures', () => {
       files: previous.files,
       lastError: { kind, message: error.message },
     });
-    s.google.drive.upload = upload;
+    s.google.folder.upload = upload;
     // After removed access, only a backup that the user starts can try again.
     const recovered = await s.runDue(kind === 'auth');
     expect(recovered.lastError).toBeNull();
@@ -336,7 +336,7 @@ describe('failures', () => {
 
   test('a backup that does not read back the same is removed and reported', async () => {
     const s = await connected();
-    s.google.drive.download = async () => '{';
+    s.google.folder.download = async () => '{';
     s.advance(day);
     const failed = await s.runDue();
     expect(failed.lastError?.message).toBe('Backup verification failed.');
@@ -353,7 +353,7 @@ describe('failures', () => {
     expect(s.state().files).toHaveLength(7);
     expect(s.google.deleted).toEqual([first]);
 
-    s.google.drive.remove = async () => {
+    s.google.folder.remove = async () => {
       expect(s.state().files).toHaveLength(8);
       throw new DriveError('network', 'offline');
     };
@@ -365,7 +365,7 @@ describe('failures', () => {
     });
     expect(cleanupFailure.files).toHaveLength(8);
 
-    s.google.drive.remove = async (id) => {
+    s.google.folder.remove = async (id) => {
       s.google.files.delete(id);
     };
     s.advance(day);
@@ -376,7 +376,7 @@ describe('failures', () => {
   test('a failed backup replaces the warning about older backups', async () => {
     const s = await connected();
     await s.deps.save({ ...s.state(), removalError: { kind: 'network', message: 'offline' } });
-    s.google.drive.upload = async () => {
+    s.google.folder.upload = async () => {
       throw new DriveError('network', 'offline');
     };
     s.advance(day);

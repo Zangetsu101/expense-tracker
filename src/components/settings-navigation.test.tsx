@@ -3,6 +3,7 @@ import SettingsScreen from '@/app/settings';
 import { setFavoriteAccount } from '@/lib/accounts';
 import { liquid, replaceAccounts } from '@/test/app-data';
 import { deviceFiles } from '@/test/fake-device-files';
+import { google } from '@/test/fake-google';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { AppUpdatesProvider } from './app-updates';
@@ -28,6 +29,7 @@ jest.mock('expo-updates', () => ({ useUpdates: () => ({}), isEnabled: false }));
 beforeEach(async () => {
   await freshDatabase();
   deviceFiles.reset();
+  google.reset();
 });
 
 test('Settings exposes data actions and hides other navigation until a backup finishes', async () => {

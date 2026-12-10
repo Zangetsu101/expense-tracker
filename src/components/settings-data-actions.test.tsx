@@ -1,10 +1,10 @@
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { Platform } from 'react-native';
-import { CSV_HEADER } from '@/lib/export-csv';
 import { addExpense, liquid, replaceAccounts } from '@/test/app-data';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { deviceFiles } from '@/test/fake-device-files';
+import { google } from '@/test/fake-google';
 import { freshDatabase } from '@/test/fresh-database';
 import { SettingsDataActions } from './settings-data-actions';
 
@@ -23,11 +23,13 @@ jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
 
 const csvUri = 'content://downloads/expense-transactions.csv';
+const backupUri = expect.stringMatching(/^file:\/\/\/cache\/expense-backup-.*\.json$/);
 const exportLabel = 'Export transactions CSV';
 const platform = Platform.OS;
 beforeEach(async () => {
   await freshDatabase();
   deviceFiles.reset();
+  google.reset();
   Platform.OS = 'android';
 });
 afterEach(() => {
@@ -64,7 +66,8 @@ test('pending work blocks duplicate actions and leaving, and reports success onl
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
   expect(deviceFiles.writes).toEqual([csvUri]);
   expect(deviceFiles.files.get(csvUri)).toBe(
-    `${CSV_HEADER}\r\n"EXPENSE","-12.50","USD","Wise","","","2026-11-12","","false"\r\n`,
+    'Type,Amount,Currency,Account,Transfer Destination,Category,Date,Note,Exclude Report\r\n' +
+      `"EXPENSE","-12.50","USD","Wise","","","2026-11-12","","false"\r\n`,
   );
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
   expect(leavingBlocked()).toBe(false);
@@ -119,8 +122,8 @@ test('Retry stays blocked during a backup and resumes when the backup finishes',
 
   await act(async () => sharing.release());
   expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
-  expect(deviceFiles.writes.filter((uri) => uri === csvUri)).toEqual([]);
+  expect(deviceFiles.writes).toEqual([backupUri]);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
-  expect(deviceFiles.writes.filter((uri) => uri === csvUri)).toEqual([csvUri]);
+  expect(deviceFiles.writes).toEqual([backupUri, csvUri]);
 });

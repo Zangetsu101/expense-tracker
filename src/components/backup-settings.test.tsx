@@ -34,7 +34,7 @@ jest.mock(
 );
 jest.mock('expo-sharing', () => jest.requireActual('@/test/fake-device-files').sharingStandIn);
 
-/** The background task scheduler of Android. */
+/** The scheduler for background tasks on Android. */
 const mockScheduler = { available: true, registered: new Set<string>() };
 jest.mock('expo-task-manager', () => ({
   defineTask: () => {},
@@ -155,7 +155,7 @@ describe('not connected', () => {
     expect(button('Schedule')).toHaveAccessibilityValue({ text: 'Daily' });
     expect(screen.getByText('Backs up daily. Keeps the latest 7 backups.')).toBeOnTheScreen();
     expect(google.drive.files.size).toBe(1);
-    expect(mockScheduler.registered.size).toBe(1);
+    expect(mockScheduler.registered).toEqual(new Set(['expense-tracker-scheduled-backup']));
   });
 
   test('cancelling the account chooser changes nothing', async () => {
@@ -283,9 +283,9 @@ describe('connected', () => {
     await connectDrive();
     const { onBusyChange } = await mount();
     const user = userEvent.setup();
-    const upload = google.drive.drive.upload;
+    const upload = google.drive.folder.upload;
     const uploading = Promise.withResolvers<void>();
-    google.drive.drive.upload = async (...args) => {
+    google.drive.folder.upload = async (...args) => {
       await uploading.promise;
       return upload(...args);
     };
@@ -339,7 +339,7 @@ describe('connected', () => {
     await user.press(screen.getByRole('button', { name: 'Off' }));
     expect(button('Schedule')).toHaveAccessibilityValue({ text: 'Off' });
     expect(screen.getByText(/^Automatic backups off\./)).toBeOnTheScreen();
-    expect(mockScheduler.registered.size).toBe(0);
+    expect(mockScheduler.registered).toEqual(new Set());
   });
 
   test('Restore lists the Drive backups; cancelling the confirmation keeps the data', async () => {
@@ -356,7 +356,7 @@ describe('connected', () => {
     await user.press(await screen.findByRole('button', { name: 'Restore' }));
     const sheet = within(screen.getByTestId('sheet'));
     expect(sheet.getByText(/1\.2 MB · 1 transaction$/)).toBeOnTheScreen();
-    expect(sheet.getByText(/ KB · 0 transactions$/)).toBeOnTheScreen();
+    expect(sheet.getByText('1 KB · 0 transactions')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: /^Yesterday at / }));
     await chooseAlert('Cancel');
     expect(screen.queryByText(/Backup restored/)).not.toBeOnTheScreen();
@@ -394,7 +394,7 @@ describe('connected', () => {
     await user.press(screen.getByRole('button', { name: 'Disconnect' }));
     expect(await screen.findByRole('button', { name: 'Connect Google Drive' })).toBeOnTheScreen();
     expect(google.signedIn).toBeNull();
-    expect(mockScheduler.registered.size).toBe(0);
+    expect(mockScheduler.registered).toEqual(new Set());
   });
 });
 
@@ -427,7 +427,7 @@ describe('failures', () => {
     for (let index = 1; index <= 7; index++)
       google.drive.addBackup(me, { json, createdAt: Date.now() - index * day, transactions: 0 });
     expect((await driveBackups.connect()).kind).toBe('backupsFound');
-    google.drive.drive.remove = async () => {
+    google.drive.folder.remove = async () => {
       throw new DriveError('network', 'offline');
     };
     await driveBackups.keepLocalData();
@@ -448,7 +448,7 @@ describe('failures', () => {
 
   test('a failed first read can retry in place', async () => {
     await connectDrive();
-    const stop = failQueries(new Error('database locked'), { table: 'app_settings' });
+    const stop = failQueries(new Error('database locked'));
     await mount();
     expect(await screen.findByText('Backup settings couldn’t be loaded.')).toBeOnTheScreen();
     stop();
