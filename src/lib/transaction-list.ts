@@ -101,6 +101,16 @@ export function categoryPath(row: ListRow) {
   );
 }
 
+/** The last name in a Category path: "Food › Coffee" gives "Coffee". */
+const childOf = (path: string | null | undefined) => path?.split(' › ').at(-1) || null;
+
+/** A row names only its child Category. The parents are in the search and the picker. */
+function childCategory(row: ListRow) {
+  return (
+    row.categoryName || childOf(row.categoryPath) || (row.type === 'INCOME' ? 'Income' : 'Expense')
+  );
+}
+
 export function expenseDetail(row: ListRow) {
   return [row.note, shortDay(row.date), row.accountName].filter(Boolean).join(' · ');
 }
@@ -134,7 +144,7 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
     return {
       title: reimbursementTitle(reimbursement.personName),
       detail: joinDetail([
-        `for ${reimbursement.categoryPath ?? 'Expense'}`,
+        `for ${childOf(reimbursement.categoryPath) ?? 'Expense'}`,
         shortDay(reimbursement.expenseDate),
         account,
       ]),
@@ -157,9 +167,9 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
     title = transactionTitle(row);
     detail = joinDetail([account, note]);
   } else {
-    const path = categoryPath(row);
-    title = note || path;
-    detail = joinDetail([note && path, account]);
+    const category = childCategory(row);
+    title = note || category;
+    detail = joinDetail([note && category, account]);
   }
   return {
     title,
