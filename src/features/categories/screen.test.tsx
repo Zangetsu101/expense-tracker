@@ -1,39 +1,23 @@
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
+import { createCategory, listManagedCategories, updateCategory } from '@/lib/categories';
+import { addCategory } from '@/test/app-data';
 import {
-  applyCategoryEmojiSuggestions,
-  listManagedCategories,
-  createCategory,
-  type ManagedCategory,
-} from '@/lib/categories';
-import { notifyDataChanged } from '@/lib/data-changes';
+  failQueries,
+  failReadsAfterNextCommit,
+  holdQueries,
+  holdQueriesAfterNextCommit,
+} from '@/test/expo-sqlite-stand-in';
+import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { CategoriesScreen } from './index';
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
-jest.mock('@/lib/categories', () => ({
-  ...jest.requireActual('@/lib/categories'),
-  applyCategoryEmojiSuggestions: jest.fn(),
-  listCategoryEmojiDismissals: jest.fn().mockResolvedValue([]),
-  listManagedCategories: jest.fn(),
-  createCategory: jest.fn(),
-  updateCategory: jest.fn(),
-}));
 
-const category = (id: number, name: string, type: ManagedCategory['type']): ManagedCategory => ({
-  id,
-  name,
-  type,
-  parentId: null,
-  parentName: null,
-  emoji: null,
-});
-const lunch = category(1, 'Lunch', 'EXPENSE');
-const salary = category(2, 'Salary', 'INCOME');
-
-beforeEach(() => {
-  jest.mocked(listManagedCategories).mockReset();
+beforeEach(async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  await freshDatabase();
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -43,25 +27,30 @@ async function renderScreen() {
   return view;
 }
 
+/** Reads the saved Category with this name. */
+const storedCategory = async (name: string) =>
+  (await listManagedCategories()).find((category) => category.name === name);
+
 test('first load shows a skeleton and then the categories', async () => {
-  const read = Promise.withResolvers<ManagedCategory[]>();
-  jest.mocked(listManagedCategories).mockReturnValue(read.promise);
+  await addCategory('Lunch', 'EXPENSE');
+  const read = holdQueries();
   await renderScreen();
 
   expect(screen.getByLabelText('Loading categories')).toBeOnTheScreen();
-  await act(async () => read.resolve([lunch]));
+  await act(async () => read.release());
 
+  expect(await screen.findByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.queryByLabelText('Loading categories')).not.toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
 });
 
 test('a failed first load shows an error, and Retry reads again', async () => {
   const user = userEvent.setup();
-  jest.mocked(listManagedCategories).mockRejectedValueOnce(new Error('Disk error'));
+  await addCategory('Lunch', 'EXPENSE');
+  const stopFailing = failQueries(new Error('Disk error'));
   await renderScreen();
 
   expect(await screen.findByText('Could not load categories.')).toBeOnTheScreen();
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([lunch]);
+  stopFailing();
   await user.press(screen.getByRole('button', { name: 'Retry loading categories' }));
 
   expect(await screen.findByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
@@ -70,63 +59,65 @@ test('a failed first load shows an error, and Retry reads again', async () => {
 
 test('a data change shows the new categories and keeps the search text', async () => {
   const user = userEvent.setup();
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([lunch, salary]);
+  await addCategory('Lunch', 'EXPENSE');
+  await addCategory('Salary', 'INCOME');
   await renderScreen();
   await user.type(await screen.findByLabelText('Search categories'), 'Lun');
 
-  const refresh = Promise.withResolvers<ManagedCategory[]>();
-  jest.mocked(listManagedCategories).mockReturnValueOnce(refresh.promise);
-  await act(async () => notifyDataChanged());
+  const refresh = holdQueriesAfterNextCommit();
+  await act(() => createCategory({ name: 'Lunch out', type: 'EXPENSE' }));
 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled());
   expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^Lunch out, EXPENSE/ })).not.toBeOnTheScreen();
   expect(screen.queryByLabelText('Loading categories')).not.toBeOnTheScreen();
 
-  await act(async () => refresh.resolve([lunch, category(3, 'Lunch out', 'EXPENSE')]));
+  await act(async () => refresh.release());
 
   expect(await screen.findByRole('button', { name: /^Lunch out, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.getByLabelText('Search categories')).toHaveDisplayValue('Lun');
   expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
 });
 
-test('a data change to an empty list replaces the categories', async () => {
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([lunch]);
+test('a data change replaces a renamed category', async () => {
+  const lunch = await addCategory('Lunch', 'EXPENSE');
   await renderScreen();
   await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
 
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([]);
-  await act(async () => notifyDataChanged());
+  await act(() => updateCategory(lunch, 'Brunch'));
 
-  expect(
-    await screen.findByText('No categories yet. Use Add to create a root category.'),
-  ).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: /^Brunch, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Lunch, EXPENSE/ })).not.toBeOnTheScreen();
 });
 
 test('a failed refresh keeps the categories and shows an alert with Retry', async () => {
   const user = userEvent.setup();
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([lunch]);
+  await addCategory('Lunch', 'EXPENSE');
   await renderScreen();
   await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
 
-  jest.mocked(listManagedCategories).mockRejectedValueOnce(new Error('Disk error'));
-  await act(async () => notifyDataChanged());
+  const stopFailing = failReadsAfterNextCommit(new Error('Disk error'));
+  await act(() => createCategory({ name: 'Salary', type: 'INCOME' }));
 
   expect(await screen.findByText('Could not refresh categories.')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^Salary, INCOME/ })).not.toBeOnTheScreen();
 
-  jest.mocked(listManagedCategories).mockResolvedValueOnce([lunch, salary]);
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
+  // A failing disk also fails the read of icon suggestions. Each alert has a Retry button.
+  expect(screen.getByText('Could not load icon suggestions.')).toBeOnTheScreen();
+
+  stopFailing();
+  for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await user.press(retry);
 
   expect(await screen.findByRole('button', { name: /^Salary, INCOME/ })).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh categories.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Could not load icon suggestions.')).not.toBeOnTheScreen();
 });
 
 test('batch review starts checked and applies only the categories still selected', async () => {
   const user = userEvent.setup();
-  const deposit = category(3, 'Deposit', 'INCOME');
-  jest.mocked(listManagedCategories).mockResolvedValue([salary, deposit]);
-  jest.mocked(applyCategoryEmojiSuggestions).mockResolvedValueOnce(1);
+  await addCategory('Salary', 'INCOME');
+  await addCategory('Deposit', 'INCOME');
   await renderScreen();
 
   await user.press(await screen.findByRole('button', { name: 'Review suggested icons' }));
@@ -134,16 +125,13 @@ test('batch review starts checked and applies only the categories still selected
   await user.press(salaryRow);
   await user.press(screen.getByRole('button', { name: 'Apply 1' }));
 
-  expect(applyCategoryEmojiSuggestions).toHaveBeenCalledWith(
-    [expect.objectContaining({ id: salary.id }), expect.objectContaining({ id: deposit.id })],
-    [deposit.id],
-  );
   expect(await screen.findByText('1 category icon applied.')).toBeOnTheScreen();
+  expect((await storedCategory('Salary'))?.emoji).toBeNull();
+  expect((await storedCategory('Deposit'))?.emoji).not.toBeNull();
 });
 
 test('choosing an editor suggestion fills the Emoji field and waits for Save', async () => {
   const user = userEvent.setup();
-  jest.mocked(listManagedCategories).mockResolvedValue([]);
   await renderScreen();
 
   await user.press(await screen.findByRole('button', { name: 'Add' }));
@@ -151,11 +139,11 @@ test('choosing an editor suggestion fills the Emoji field and waits for Save', a
   await user.press(screen.getByRole('button', { name: 'Use 🥦' }));
 
   expect(screen.getByLabelText('Emoji')).toHaveDisplayValue('🥦');
-  expect(createCategory).not.toHaveBeenCalled();
+  expect(await storedCategory('Supermarket')).toBeUndefined();
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
-  expect(createCategory).toHaveBeenCalledWith({
-    name: 'Supermarket',
+  expect(await screen.findByRole('button', { name: /^Supermarket, EXPENSE/ })).toBeOnTheScreen();
+  expect(await storedCategory('Supermarket')).toMatchObject({
     type: 'EXPENSE',
     parentId: null,
     emoji: '🥦',
