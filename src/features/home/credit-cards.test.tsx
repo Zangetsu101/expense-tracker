@@ -18,28 +18,6 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   useFocusEffect: () => {},
 }));
-jest.mock('@/components/app-sheet', () => {
-  const { View, Pressable } = jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    AppSheet: ({ children, onDismiss }: import('@/components/app-sheet').AppSheetProps) => (
-      <View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss sheet"
-          onPress={onDismiss}
-        />
-        {children}
-      </View>
-    ),
-  };
-});
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
-jest.mock('react-native-reanimated', () => ({
-  ...jest.requireActual('react-native-reanimated/mock'),
-  useReducedMotion: () => false,
-}));
 jest.mock('@/lib/drive-backup-adapter', () => ({
   driveBackups: { status: async () => ({ status: 'disconnected' }) },
 }));

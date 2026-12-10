@@ -11,7 +11,6 @@ jest.mock('expo-router', () => ({
   useFocusEffect: () => {},
 }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('expo-updates', () => ({ useUpdates: () => ({}), isEnabled: false }));
 jest.mock('@/lib/backup', () => ({ shareBackup: jest.fn(), restoreBackup: jest.fn() }));
 jest.mock('@/lib/backup-adapter', () => ({ backupStore: {}, backupDocuments: {} }));

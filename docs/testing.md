@@ -95,9 +95,20 @@ the screen. Do not replace `console.error` in a test, because that also hides
 
 ## Native interactions
 
-Keep platform mocks local until multiple tests need them. Preserve rendered
-children and public callback contracts. Exercise native dialog choices through the
-buttons supplied to the native alert function.
+`src/test/setup.ts` mocks native modules for every UI test. Read it before you mock a
+native module in a test file.
+
+Use each shared shim as it is. When one test needs other behavior, override the shim
+with a local `jest.mock()` in that test file. For example, a test that checks non-zero
+insets mocks `react-native-safe-area-context`.
+
+Move a mock to `src/test/setup.ts` when it keeps no state, multiple test files need
+it, and each file needs the same version. Keep a mock local to its test file when a
+test asserts on it, such as navigation spies from `expo-router`, or when a test opts
+in to it, such as the database stand-in for `expo-sqlite`.
+
+In each mock, preserve rendered children and public callback contracts. Exercise
+native dialog choices through the buttons supplied to the native alert function.
 
 Use device checks for native gestures, focus behavior, animation timing, and visual
 layout.

@@ -10,7 +10,6 @@ jest.mock('expo-router', () => ({
   ),
 }));
 jest.mock('expo-constants', () => ({ executionEnvironment: 'standalone' }));
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('expo-updates', () => ({
   isEnabled: true,
   UpdateCheckResultNotAvailableReason: {

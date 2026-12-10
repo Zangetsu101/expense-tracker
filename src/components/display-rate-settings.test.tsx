@@ -6,10 +6,6 @@ import { getDisplayRate, saveDisplayRate } from '@/lib/display-rate-store';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { DisplayRateSettings } from './display-rate-settings';
 
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
-jest.mock('@/components/app-sheet', () => jest.requireActual('./app-sheet.tsx'));
 jest.mock('@/lib/accounts', () => ({ listManagedAccounts: jest.fn() }));
 jest.mock('@/lib/display-rate-store', () => ({
   getDisplayRate: jest.fn(),

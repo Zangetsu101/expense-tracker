@@ -1,6 +1,5 @@
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import type { AppSheetProps } from '@/components/app-sheet';
 import { listManagedAccounts, type ManagedAccount } from '@/lib/accounts';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { rangeReport, spendDays } from '@/lib/reports';
@@ -15,13 +14,6 @@ jest.mock('expo-router', () => ({
   },
   router: { push: jest.fn() },
 }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
-jest.mock('@/components/app-sheet', () => {
-  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { AppSheet: ({ children }: AppSheetProps) => <View>{children}</View> };
-});
 jest.mock('@expo/ui/community/datetime-picker', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
   return {

@@ -48,13 +48,6 @@ jest.mock('expo-router/react-navigation', () => ({
   useHeaderHeight: () => 0,
   usePreventRemove: jest.fn(),
 }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ bottom: 0 }),
-  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
-}));
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
-jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
 /** The time of each test. Past Transactions are dated relative to it. */
 const now = new Date(2026, 10, 25, 12);

@@ -7,6 +7,18 @@ jest.mock('react-native-reanimated/src/initializers', () => ({
 jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
+// For when to add a shim here, see docs/testing.md.
+// Jest cannot render SF Symbols or Material Symbols.
+jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
+// The library mock gives zero insets unless a SafeAreaProvider supplies metrics.
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+);
+// Jest resolves app-sheet.ios.tsx, which needs @expo/ui. The shared sheet is a
+// React Native Modal, which the test renderer can render.
+jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-sheet.tsx'));
+
 // Touchable dispatches native button events, which userEvent cannot synthesize.
 jest.mock('react-native-gesture-handler', () => {
   const actual = jest.requireActual('react-native-gesture-handler');

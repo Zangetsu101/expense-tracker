@@ -30,12 +30,6 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => ({ accountId: mockAccountId }),
 }));
-jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}));
-// Jest resolves the iOS sheet. The shared sheet is a React Native Modal that RNTL renders.
-jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-sheet.tsx'));
 
 const pastDay = new Date(2026, 10, 9, 12);
 

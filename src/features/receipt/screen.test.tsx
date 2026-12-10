@@ -72,8 +72,6 @@ jest.mock('expo-router/react-navigation', () => ({
   useNavigation: () => mockNavigation,
   usePreventRemove: jest.fn(),
 }));
-jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
-jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 // The date field opens the native date picker, which Jest cannot render.
 jest.mock('@/components/quick-add-date', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
