@@ -1,13 +1,15 @@
 import { screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { epochDay } from '@/lib/database';
+import { setFavoriteAccount } from '@/lib/accounts';
+import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
+import { addTransfer } from '@/lib/transfers';
+import { addAccounts, addExpense, creditCard, liquid, replaceAccounts } from '@/test/app-data';
+import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
-import { homeDeckData, homeListPage, homePace, homeTrend } from './read-home';
-import type { DeckCreditCard, DeckAccount } from './deck';
-import type { DisplayRate } from '@/lib/display-rate';
 import HomeScreen from './screen';
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   Stack: {
@@ -22,93 +24,65 @@ jest.mock('@/lib/drive-backup-adapter', () => ({
   driveBackups: { status: async () => ({ status: 'disconnected' }) },
 }));
 jest.mock('@/lib/backup-background-task', () => ({ subscribeBackupSchedule: () => () => {} }));
-jest.mock('./read-home', () => ({
-  homeDeckData: jest.fn(),
-  homeListPage: jest.fn(),
-  homePace: jest.fn(),
-  homeTrend: jest.fn(),
-  homeSearch: jest.fn(async () => []),
-  savePeriodSetting: jest.fn(),
-}));
 
-const bank: DeckAccount = {
-  id: 1,
-  name: 'Bank',
-  currencyCode: 'BDT',
-  balanceMinor: 30000,
-  isFavorite: 1,
-  archived: false,
-  lastUsedDay: null,
-  kind: 'LIQUID',
-};
-const cash: DeckAccount = { ...bank, id: 6, name: 'Cash', balanceMinor: 5000, isFavorite: 0 };
-const visa: DeckCreditCard = {
-  id: 2,
-  name: 'Visa',
-  currencyCode: 'BDT',
-  balanceMinor: -11000,
-  isFavorite: 0,
-  archived: false,
-  lastUsedDay: null,
-  kind: 'CREDIT_CARD',
-  card: { parentAccountId: 1, statementDay: 24, dueDay: 9 },
-  bill: {
-    accountId: 2,
-    parentAccountId: 1,
-    statementDay: 24,
-    dueDay: 9,
-    billMinor: 7000,
-    owedMinor: 11000,
-    unbilledMinor: 4000,
-    creditMinor: 0,
-    statementMinor: 9000,
-    beforeFirstStatement: false,
-    statementDate: epochDay(new Date(2026, 9, 24)),
-    nextStatementDate: epochDay(new Date(2026, 10, 24)),
-    dueDate: epochDay(new Date(2026, 10, 9)),
-    overdue: true,
-  },
-};
-const newCard: DeckCreditCard = {
-  ...visa,
-  balanceMinor: -1200,
-  bill: {
-    ...visa.bill,
-    billMinor: 0,
-    owedMinor: 1200,
-    unbilledMinor: 1200,
-    statementMinor: 0,
-    beforeFirstStatement: true,
-    overdue: false,
-  },
-};
-const period = { range: 'month', monthStart: 1 } as const;
+/** Today in each test: after the 24 Oct statement and the 9 Nov due day of the cards. */
+const now = new Date(2026, 10, 14, 12);
+/** A day after the 24 Oct statement. */
+const afterStatement = new Date(2026, 10, 1, 12);
+/** A day before the 24 Oct statement. */
+const beforeStatement = new Date(2026, 9, 10, 12);
+/** Statement day 24 and due day 9, in BDT. */
+const billed = { statementDay: 24, dueDay: 9, currencyCode: 'BDT' };
 
-function deck(accounts: DeckAccount[], displayRate: DisplayRate | null = null) {
-  const allCurrencies = [...new Set(accounts.map((account) => account.currencyCode))];
-  jest.mocked(homeDeckData).mockResolvedValue({ accounts, allCurrencies, displayRate, period });
+beforeEach(async () => {
+  jest.useFakeTimers({ now });
+  await freshDatabase();
+});
+afterEach(() => jest.useRealTimers());
+
+/** Replaces the Accounts with Bank, the favorite, which holds ৳300.00 after it pays `paidMinor`. */
+async function addBank(paidMinor = 0) {
+  const [bank] = await replaceAccounts(liquid('Bank', String(300 + paidMinor / 100), 'BDT'));
+  await setFavoriteAccount(bank);
+  return bank;
 }
 
-beforeEach(() => {
-  deck([bank, visa]);
-  jest.mocked(homeListPage).mockResolvedValue({
-    periods: [{ period: { start: 20000, end: 20001, label: 'November' }, rows: [] }],
-    firstDay: null,
-    next: null,
-  });
-  jest.mocked(homePace).mockResolvedValue([]);
-  jest.mocked(homeTrend).mockResolvedValue([30000, 30000]);
-});
+const pay = (fromAccountId: number, toAccountId: number, amountMinor: number) =>
+  addTransfer({ fromAccountId, toAccountId, amountMinor, note: null, date: afterStatement });
+
+/** What `addVisa` pays to Visa after its statement. */
+const visaPayment = 2000;
+
+/**
+ * Adds Visa, paid from `parent`. Its statement owed ৳90.00. After the statement, `parent` paid
+ * ৳20.00 and Visa spent ৳40.00. So the Bill is ৳70.00, overdue, and ৳110.00 is owed.
+ */
+async function addVisa(parent: number | null, payer = parent) {
+  const [visa] = await addAccounts(creditCard('Visa', parent, '-90', billed));
+  if (payer !== null) await pay(payer, visa, visaPayment);
+  await addExpense(visa, 4000, afterStatement);
+  return visa;
+}
+
+/** Adds a card with no statement yet, which spent 12.00 after the 24 Oct statement. */
+async function addNewCard(name: string, parent: number | null, currencyCode = 'BDT') {
+  const [card] = await addAccounts(creditCard(name, parent, '0', { ...billed, currencyCode }));
+  await addExpense(card, 1200, afterStatement);
+  return card;
+}
+
 async function renderHome() {
   await renderWithQueries(
-    <QueryTimeContext value={new Date(2026, 10, 14)}>
+    <QueryTimeContext value={now}>
       <HomeScreen />
     </QueryTimeContext>,
   );
 }
 
 test('the card shows all owed, the Bill left after a part payment, and spending not billed yet', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  const bank = await addBank(visaPayment);
+  const visa = await addVisa(bank);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByText('Owed now')).toBeOnTheScreen();
@@ -122,36 +96,27 @@ test('the card shows all owed, the Bill left after a part payment, and spending 
   await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/quick-add',
-    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '7000' },
+    params: { mode: 'TRANSFER', accountId: String(bank), toId: String(visa), amountMinor: '7000' },
   });
 });
 
 test('a card without a default source settles from a Liquid Account, not from another card', async () => {
-  const user = userEvent.setup();
-  const amex: DeckCreditCard = {
-    ...newCard,
-    id: 8,
-    name: 'Amex',
-    card: { ...newCard.card, parentAccountId: null },
-    bill: { ...newCard.bill, accountId: 8, parentAccountId: null },
-  };
-  const unpaid = {
-    ...visa,
-    card: { ...visa.card, parentAccountId: null },
-    bill: { ...visa.bill, parentAccountId: null },
-  };
-  deck([amex, bank, unpaid]);
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  const bank = await addBank(visaPayment);
+  // Amex comes before Bank by name.
+  await addNewCard('Amex', null);
+  const visa = await addVisa(null, bank);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/quick-add',
-    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '7000' },
+    params: { mode: 'TRANSFER', accountId: String(bank), toId: String(visa), amountMinor: '7000' },
   });
 });
 
 test('a new card with spending only after its last statement shows the amount owed and no Bill yet', async () => {
-  deck([bank, newCard]);
+  await addNewCard('Visa', await addBank());
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByLabelText('৳12.00')).toBeOnTheScreen();
@@ -162,14 +127,10 @@ test('a new card with spending only after its last statement shows the amount ow
 });
 
 test('a settled Bill stays visible while new spending is not billed yet', async () => {
-  deck([
-    bank,
-    {
-      ...visa,
-      balanceMinor: -4000,
-      bill: { ...visa.bill, billMinor: 0, owedMinor: 4000, overdue: false },
-    },
-  ]);
+  const bank = await addBank(9000);
+  const [visa] = await addAccounts(creditCard('Visa', bank, '-90', billed));
+  await pay(bank, visa, 9000);
+  await addExpense(visa, 4000, afterStatement);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByLabelText('৳40.00')).toBeOnTheScreen();
@@ -179,14 +140,17 @@ test('a settled Bill stays visible while new spending is not billed yet', async 
 });
 
 test('a statement with nothing owed shows its Bill as settled', async () => {
-  deck([
-    bank,
-    {
-      ...visa,
-      balanceMinor: -4000,
-      bill: { ...visa.bill, billMinor: 0, owedMinor: 4000, statementMinor: 0, overdue: false },
-    },
-  ]);
+  const bank = await addBank(1000);
+  const [visa] = await addAccounts(creditCard('Visa', bank, '0', billed));
+  await addExpense(visa, 1000, beforeStatement);
+  await addTransfer({
+    fromAccountId: bank,
+    toAccountId: visa,
+    amountMinor: 1000,
+    note: null,
+    date: beforeStatement,
+  });
+  await addExpense(visa, 4000, afterStatement);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByText('Settled ✓')).toBeOnTheScreen();
@@ -194,21 +158,8 @@ test('a statement with nothing owed shows its Bill as settled', async () => {
 });
 
 test('with a due day and no statement day, the Bill shows its due date and says that no statement day is set', async () => {
-  deck([
-    bank,
-    {
-      ...visa,
-      bill: {
-        ...visa.bill,
-        statementDay: null,
-        statementDate: null,
-        nextStatementDate: null,
-        billMinor: 11000,
-        unbilledMinor: 0,
-        statementMinor: 0,
-      },
-    },
-  ]);
+  const bank = await addBank();
+  await addAccounts(creditCard('Visa', bank, '-110', { ...billed, statementDay: null }));
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByText('Overdue since 9 Nov · no statement day set')).toBeOnTheScreen();
@@ -216,7 +167,9 @@ test('with a due day and no statement day, the Bill shows its due date and says 
 });
 
 test('without a due day the Bill says so', async () => {
-  deck([bank, { ...visa, bill: { ...visa.bill, dueDay: null, dueDate: null, overdue: false } }]);
+  const bank = await addBank(visaPayment);
+  const [visa] = await addAccounts(creditCard('Visa', bank, '-90', { ...billed, dueDay: null }));
+  await pay(bank, visa, visaPayment);
   await renderHome();
   expect(
     within(await screen.findByLabelText('Visa')).getByText(
@@ -226,24 +179,10 @@ test('without a due day the Bill says so', async () => {
 });
 
 test('without a statement day all owed is the Bill and nothing is waiting to be billed', async () => {
-  deck([
-    bank,
-    {
-      ...visa,
-      bill: {
-        ...visa.bill,
-        statementDay: null,
-        dueDay: null,
-        statementDate: null,
-        nextStatementDate: null,
-        dueDate: null,
-        billMinor: 11000,
-        unbilledMinor: 0,
-        statementMinor: 0,
-        overdue: false,
-      },
-    },
-  ]);
+  const bank = await addBank();
+  await addAccounts(
+    creditCard('Visa', bank, '-110', { currencyCode: 'BDT', statementDay: null, dueDay: null }),
+  );
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   expect(within(card).getByText('Bill')).toBeOnTheScreen();
@@ -252,21 +191,9 @@ test('without a statement day all owed is the Bill and nothing is waiting to be 
 });
 
 test('shows overpayment as credit, excludes it from cash and offers no settlement', async () => {
-  deck([
-    bank,
-    {
-      ...visa,
-      balanceMinor: 5000,
-      bill: {
-        ...visa.bill,
-        billMinor: 0,
-        owedMinor: 0,
-        unbilledMinor: 0,
-        creditMinor: 5000,
-        overdue: false,
-      },
-    },
-  ]);
+  const bank = await addBank(14000);
+  const [visa] = await addAccounts(creditCard('Visa', bank, '-90', billed));
+  await pay(bank, visa, 14000);
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByLabelText('৳300.00')).toBeOnTheScreen();
@@ -278,7 +205,9 @@ test('shows overpayment as credit, excludes it from cash and offers no settlemen
 });
 
 test('the parent and All accounts show what is left after cards, also with nothing billed yet', async () => {
-  deck([bank, cash, newCard]);
+  const bank = await addBank();
+  await addAccounts(liquid('Cash', '50', 'BDT'));
+  await addNewCard('Visa', bank);
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByLabelText('৳350.00')).toBeOnTheScreen();
@@ -291,6 +220,7 @@ test('the parent and All accounts show what is left after cards, also with nothi
 });
 
 test('the after-cards line shows the Bill that is due apart from spending not billed yet', async () => {
+  await addVisa(await addBank(visaPayment));
   await renderHome();
   const parent = await screen.findByLabelText('Bank');
   expect(within(parent).getByRole('button', { name: '৳190.00 after cards' })).toBeOnTheScreen();
@@ -300,7 +230,8 @@ test('the after-cards line shows the Bill that is due apart from spending not bi
 });
 
 test('with one card, a tap on the after-cards line moves Home to that card', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  await addVisa(await addBank(visaPayment));
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   await user.press(within(all).getByRole('button', { name: '৳190.00 after cards' }));
@@ -308,23 +239,15 @@ test('with one card, a tap on the after-cards line moves Home to that card', asy
 });
 
 test('sums cards once per Currency without a Display Rate, and lists two cards in a sheet', async () => {
-  const user = userEvent.setup();
-  const usdParent = { ...bank, id: 3, name: 'USD bank', currencyCode: 'USD', isFavorite: 0 };
-  const first = {
-    ...visa,
-    id: 4,
-    name: 'First card',
-    currencyCode: 'USD',
-    bill: { ...visa.bill, accountId: 4, parentAccountId: 3, billMinor: 1000 },
-  };
-  const second = {
-    ...newCard,
-    id: 5,
-    name: 'Second card',
-    currencyCode: 'USD',
-    bill: { ...newCard.bill, accountId: 5, parentAccountId: 3 },
-  };
-  deck([bank, usdParent, first, second]);
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  await addBank();
+  const [usdBank] = await addAccounts(liquid('USD bank', '380', 'USD'));
+  // The statement of First card owed $90.00, $80.00 is paid, and $100.00 is not billed yet.
+  const usd = { ...billed, currencyCode: 'USD' };
+  const [first] = await addAccounts(creditCard('First card', usdBank, '-90', usd));
+  await pay(usdBank, first, 8000);
+  await addExpense(first, 10000, afterStatement);
+  const second = await addNewCard('Second card', usdBank, 'USD');
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByRole('button', { name: '$122.00 on cards' })).toBeOnTheScreen();
@@ -342,44 +265,50 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
   await waitFor(() =>
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/quick-add',
-      params: { mode: 'TRANSFER', accountId: '3', toId: '5', amountMinor: '1200' },
+      params: {
+        mode: 'TRANSFER',
+        accountId: String(usdBank),
+        toId: String(second),
+        amountMinor: '1200',
+      },
     }),
   );
 });
 
 test('converts what is owed on foreign-currency cards using Display Rate', async () => {
-  deck([bank, { ...visa, currencyCode: 'USD', bill: { ...visa.bill, parentAccountId: null } }], {
-    base: 'USD',
-    quote: 'BDT',
-    rate: 120,
-  });
+  await addBank();
+  const [visa] = await addAccounts(
+    creditCard('Visa', null, '-70', { ...billed, currencyCode: 'USD' }),
+  );
+  await addExpense(visa, 4000, afterStatement);
+  await saveDisplayRate({ base: 'USD', quote: 'BDT', rate: 120 });
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByRole('button', { name: '≈ −৳12,900.00 after cards' })).toBeOnTheScreen();
 });
 
 test('Settle keeps a parent in another Currency and passes the Bill in the card Currency', async () => {
-  const user = userEvent.setup();
-  deck([bank, { ...visa, currencyCode: 'USD' }]);
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  const bank = await addBank();
+  const [visa] = await addAccounts(
+    creditCard('Visa', bank, '-70', { ...billed, currencyCode: 'USD' }),
+  );
+  await addExpense(visa, 4000, afterStatement);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
   await user.press(within(card).getByRole('button', { name: 'Settle Visa' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/quick-add',
-    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '7000' },
+    params: { mode: 'TRANSFER', accountId: String(bank), toId: String(visa), amountMinor: '7000' },
   });
 });
 
 test('without one total for the Accounts, All accounts converts what is owed on cards', async () => {
-  const euro = { ...bank, id: 7, name: 'Euro', currencyCode: 'EUR', isFavorite: 0 };
-  const usdCard = {
-    ...newCard,
-    id: 8,
-    name: 'USD card',
-    currencyCode: 'USD',
-    bill: { ...newCard.bill, accountId: 8, parentAccountId: null },
-  };
-  deck([bank, euro, visa, usdCard], { base: 'USD', quote: 'BDT', rate: 100 });
+  const bank = await addBank(visaPayment);
+  await addAccounts(liquid('Euro', '300', 'EUR'));
+  await addVisa(bank);
+  await addNewCard('USD card', null, 'USD');
+  await saveDisplayRate({ base: 'USD', quote: 'BDT', rate: 100 });
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   expect(within(all).getByRole('button', { name: '≈ ৳1,310.00 on cards' })).toBeOnTheScreen();

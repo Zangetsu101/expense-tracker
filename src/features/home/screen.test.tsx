@@ -1,18 +1,19 @@
-import { spendHistory } from '@/lib/reports';
-import { periodsBack, usualPeriods, type PeriodKind } from '@/lib/usual-spending';
 import { AppState } from 'react-native';
 import { focusManager, notifyManager, type QueryClient } from '@tanstack/react-query';
-import { notifyDataChanged } from '@/lib/data-changes';
-import { saveDisplayRate } from '@/lib/display-rate-store';
 import { act, fireEvent, screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { archiveAccount, createAccount, setFavoriteAccount } from '@/lib/accounts';
+import { getDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
+import { deleteTransaction } from '@/lib/transaction-delete';
+import { addCategory, addExpense, addIncome, liquid, replaceAccounts } from '@/test/app-data';
+import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
+import { freshDatabase } from '@/test/fresh-database';
+import { homeReadTables } from '@/test/home-read-tables';
 import { renderWithQueries } from '@/test/render-with-queries';
-import { homeDeckData, homeListPage, homePace, homeTrend, savePeriodSetting } from './read-home';
-import type { DeckAccount } from './deck';
 import HomeScreen from './screen';
-jest.mock('@/lib/reports', () => ({ spendHistory: jest.fn() }));
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   Stack: {
@@ -34,18 +35,7 @@ jest.mock('@/lib/drive-backup-adapter', () => ({
   driveBackups: { status: async () => ({ status: 'disconnected' }) },
 }));
 jest.mock('@/lib/backup-background-task', () => ({ subscribeBackupSchedule: () => () => {} }));
-jest.mock('./read-home', () => ({
-  homeDeckData: jest.fn(),
-  homeListPage: jest.fn(),
-  homePace: jest.fn(),
-  homeTrend: jest.fn(),
-  homeSearch: jest.fn(async () => []),
-  savePeriodSetting: jest.fn(),
-}));
-
-jest.mock('@/lib/display-rate-store', () => ({ saveDisplayRate: jest.fn() }));
-jest.mock('@/lib/transfer-rate-store', () => ({ loadLastTransferRate: async () => null }));
-
+// The chart reads a day on a long press and a drag. RNTL cannot send that gesture.
 jest.mock('./trend-chart.tsx', () => {
   const { Pressable } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
@@ -65,107 +55,114 @@ jest.mock('./trend-chart.tsx', () => {
     ),
   };
 });
-const account = (id: number, name: string): DeckAccount => ({
-  id,
-  name,
-  isFavorite: id === 1 ? 1 : 0,
-  archived: false,
-  currencyCode: 'BDT',
-  balanceMinor: 100000,
-  lastUsedDay: null,
-  kind: 'LIQUID',
-});
-const accounts = [account(1, 'Cash'), account(2, 'Bank'), account(3, 'Savings')];
-const deck = {
-  accounts,
-  allCurrencies: ['BDT'],
-  displayRate: null,
-  period: { range: 'month', monthStart: 1 } as const,
-};
-const today = Date.UTC(2026, 10, 14) / 86400000;
-function spending(kind: PeriodKind, amountMinor = 6000) {
-  const periods = periodsBack(kind, today, 1, usualPeriods);
-  return {
-    periods,
-    rows: [
-      {
-        currencyCode: 'BDT',
-        categoryId: 1,
-        categoryName: 'Food',
-        topId: 1,
-        topName: 'Food',
-        date: today,
-        amountMinor,
-      },
-    ],
-  };
-}
-const pace = [{ currencyCode: 'BDT', spentMinor: 6000, sameMinor: 5000, previousMinor: 9000 }];
-beforeAll(() => notifyManager.setScheduler(queueMicrotask));
-afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
-beforeEach(() => {
-  jest.useFakeTimers();
-  jest
-    .mocked(spendHistory)
-    .mockReset()
-    .mockImplementation(async (_, kind) => spending(kind));
-  jest.mocked(homeDeckData).mockResolvedValue(deck);
-  jest.mocked(homePace).mockResolvedValue(pace);
-  jest.mocked(homeTrend).mockResolvedValue([1000, 1200, 1100]);
-  jest.mocked(homeListPage).mockResolvedValue({
-    periods: [{ period: { start: 20000, end: 20001, label: 'November' }, rows: [] }],
-    firstDay: null,
-    next: null,
-  });
+
+/** Saturday 14 November 2026. */
+const now = new Date(2026, 10, 14, 12);
+const offline = Error('offline');
+
+let cash: number;
+let bank: number;
+let savings: number;
+let lunch: number;
+
+/**
+ * Cash (the favorite), Bank and Savings each hold ৳1,000.00. Cash opened with ৳1,060.00 and
+ * spent ৳60.00 on Food today.
+ */
+beforeEach(async () => {
+  jest.useFakeTimers({ now });
+  await freshDatabase();
+  [cash, bank, savings] = await replaceAccounts(
+    liquid('Cash', '1060', 'BDT'),
+    liquid('Bank', '1000', 'BDT'),
+    liquid('Savings', '1000', 'BDT'),
+  );
+  await setFavoriteAccount(cash);
+  const food = await addCategory('Food', 'EXPENSE');
+  lunch = await addExpense(cash, 6000, now, { categoryId: food });
 });
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
+beforeAll(() => notifyManager.setScheduler(queueMicrotask));
+afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
+
 const open = (client?: QueryClient) =>
   renderWithQueries(
-    <QueryTimeContext value={new Date(2026, 10, 14)}>
+    <QueryTimeContext value={now}>
       <HomeScreen />
     </QueryTimeContext>,
     client,
   );
+const setup = () => userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const periodButton = (name: string | RegExp) =>
   within(screen.getByLabelText('All accounts')).getByRole('button', { name });
+/** Finds the spending on the All accounts card. */
+const allSpent = async (amount: string, options?: { includeHiddenElements: boolean }) =>
+  within(await screen.findByLabelText('All accounts')).findByText(`Spent ${amount}`, options);
+/** The row of the Food Expense in the list of All accounts. */
+const foodRow = /^Food, Cash, −৳60.00/;
+
+test.each([
+  ['deck', 'deck'],
+  ['list', 'list'],
+  ['spending', 'usual'],
+] as const)('of the reads on Home, only the %s read uses its table', async (read, key) => {
+  const view = await open();
+  await allSpent('৳60.00');
+  await screen.findByRole('button', { name: foodRow });
+  const hold = holdQueries(homeReadTables[read]);
+  await act(async () => void view.client.invalidateQueries());
+  const fetching = () =>
+    view.client
+      .getQueryCache()
+      .findAll({ fetchStatus: 'fetching' })
+      .map((query) => query.queryKey[1]);
+  await waitFor(() => expect(fetching()).toEqual([key]));
+  await act(async () => hold.release());
+});
+
 test('loading and failed Home reads block adding until Retry loads the saved deck', async () => {
-  const user = userEvent.setup();
-  const read = Promise.withResolvers<typeof deck>();
-  jest.mocked(homeDeckData).mockReturnValueOnce(read.promise);
+  const user = setup();
+  const read = holdQueries();
   await open();
   expect(button('Add transaction')).toBeDisabled();
   expect(screen.getByLabelText('Loading activity')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /choose account/ })).toBeNull();
-  expect(homeListPage).not.toHaveBeenCalled();
-  await act(async () => read.reject(Error('offline')));
+  await act(async () => read.fail(offline));
   await screen.findByText('Couldn’t load Home');
   await user.press(button('Retry'));
   expect(await screen.findByRole('button', { name: 'All accounts, choose account' })).toBeEnabled();
-  expect(homeListPage).toHaveBeenCalledWith(null, deck.period, expect.any(Number), 0);
+  expect(await screen.findByRole('button', { name: foodRow })).toBeOnTheScreen();
   expect(screen.getByLabelText('Card 1 of 4')).toBeOnTheScreen();
 });
+
 test('failed card retains its balance and retries independently of the list', async () => {
-  const user = userEvent.setup();
-  jest.mocked(spendHistory).mockRejectedValueOnce(Error('unavailable'));
-  await open();
+  const user = setup();
+  const stop = failQueries(Error('unavailable'), homeReadTables.spending);
+  const view = await open();
   await screen.findByText('Couldn’t load this card');
   const all = within(screen.getByLabelText('All accounts'));
   expect(all.getByLabelText('৳3,000.00')).toBeOnTheScreen();
-  const reads = jest.mocked(homeListPage).mock.calls.length;
+  await screen.findByRole('button', { name: foodRow });
+  stop();
+  // A read of the list or of the deck would wait for this hold.
+  const others = holdQueries({ table: 'legs' });
   await user.press(all.getByRole('button', { name: 'Retry' }));
   expect(await all.findByText('Spent ৳60.00')).toBeOnTheScreen();
-  expect(homeListPage).toHaveBeenCalledTimes(reads);
+  expect(view.client.isFetching()).toBe(0);
+  await act(async () => others.release());
 });
+
 test('changing the period saves the range and keeps previous spending visible until replacement arrives', async () => {
-  const user = userEvent.setup();
+  const user = setup();
+  // 2 November is in this month but before this week.
+  await addExpense(cash, 5000, new Date(2026, 10, 2, 12));
   const view = await open();
-  await screen.findByText('Spent ৳60.00');
-  const read = Promise.withResolvers<ReturnType<typeof spending>>();
-  jest.mocked(spendHistory).mockReturnValueOnce(read.promise);
+  await allSpent('৳110.00');
+  const read = holdQueries(homeReadTables.spending);
   await user.press(periodButton('Period, November'));
   await user.press(screen.getByRole('radio', { name: 'This week' }));
   expect(screen.queryByRole('radio', { name: 'This week' })).toBeNull();
@@ -175,16 +172,10 @@ test('changing the period saves the range and keeps previous spending visible un
       busy: true,
     }),
   ).toBeEnabled();
-  expect(screen.getByText('Spent ৳60.00', { includeHiddenElements: true })).toBeOnTheScreen();
-  expect(screen.queryByText('Spent ৳60.00')).toBeNull();
-  await waitFor(() =>
-    expect(savePeriodSetting).toHaveBeenCalledWith(
-      expect.objectContaining({ range: 'week' }),
-      expect.anything(),
-    ),
-  );
-  await act(async () => read.resolve(spending('week', 1000)));
-  expect(await screen.findByText('Spent ৳10.00')).toBeOnTheScreen();
+  expect(await allSpent('৳110.00', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(within(screen.getByLabelText('All accounts')).queryByText('Spent ৳110.00')).toBeNull();
+  await act(async () => read.release());
+  expect(await allSpent('৳60.00')).toBeOnTheScreen();
   expect(
     within(screen.getByLabelText('All accounts')).getByRole('button', {
       name: /Period, Week of/,
@@ -192,43 +183,47 @@ test('changing the period saves the range and keeps previous spending visible un
     }),
   ).toBeOnTheScreen();
   await view.unmount();
-  await open(view.client);
-  expect(periodButton(/Period, Week of/)).toBeOnTheScreen();
+  await open();
+  expect(
+    await within(await screen.findByLabelText('All accounts')).findByRole('button', {
+      name: /Period, Week of/,
+    }),
+  ).toBeOnTheScreen();
 });
+
 test('changing period recovers a failed card including when returning to its original range', async () => {
-  const user = userEvent.setup();
-  jest.mocked(spendHistory).mockRejectedValueOnce(Error('offline'));
+  const user = setup();
+  const stop = failQueries(offline, homeReadTables.spending);
   await open();
   await screen.findByText('Couldn’t load this card');
+  stop();
   for (const name of ['This year', 'This month']) {
     await user.press(periodButton(/^Period,/));
     await user.press(screen.getByRole('radio', { name }));
-    expect(await screen.findByText('Spent ৳60.00')).toBeOnTheScreen();
+    expect(await allSpent('৳60.00')).toBeOnTheScreen();
   }
 });
+
 test('cached accounts stay visible through a failed refresh and a pending retry', async () => {
-  const user = userEvent.setup();
+  const user = setup();
   await open();
-  await screen.findByText('Spent ৳60.00');
-  jest.mocked(homeDeckData).mockRejectedValueOnce(Error('offline'));
-  await act(async () => notifyDataChanged());
+  await allSpent('৳60.00');
+  const stop = failQueries(offline, homeReadTables.deck);
+  await act(() => addIncome(cash, 150000, now));
   await screen.findByText('Couldn’t refresh accounts');
-  const read = Promise.withResolvers<typeof deck>();
-  jest.mocked(homeDeckData).mockReturnValueOnce(read.promise);
+  const read = holdQueries(homeReadTables.deck);
   await user.press(button('Retry refresh'));
   expect(screen.getByText('Couldn’t refresh accounts')).toBeOnTheScreen();
   expect(within(screen.getByLabelText('Cash')).getByLabelText('৳1,000.00')).toBeOnTheScreen();
-  await act(async () => read.reject(Error('still offline')));
-  jest.mocked(homeDeckData).mockResolvedValue({
-    ...deck,
-    accounts: [{ ...accounts[0], balanceMinor: 250000 }, ...accounts.slice(1)],
-  });
+  await act(async () => read.fail(Error('still offline')));
+  stop();
   await user.press(button('Retry refresh'));
   await waitFor(() => expect(screen.queryByText('Couldn’t refresh accounts')).toBeNull());
   expect(within(screen.getByLabelText('Cash')).getByLabelText('৳2,500.00')).toBeOnTheScreen();
 });
+
 test('settings and quick add follow the selected account across focus and deck changes', async () => {
-  const user = userEvent.setup();
+  const user = setup();
   const initial = focusManager.isFocused();
   const listener = jest.spyOn(AppState, 'addEventListener');
   const view = await open();
@@ -238,14 +233,14 @@ test('settings and quick add follow the selected account across focus and deck c
   await user.press(button('Add transaction'));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/quick-add',
-    params: { accountId: '1' },
+    params: { accountId: String(cash) },
   });
   await user.press(button('All accounts, choose account'));
   await user.press(button('Bank'));
   await user.press(button('Add transaction'));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/quick-add',
-    params: { accountId: '2' },
+    params: { accountId: String(bank) },
   });
   const subscription = listener.mock.calls.find(([event]) => event === 'change');
   if (!subscription) throw Error('Missing AppState listener');
@@ -253,15 +248,11 @@ test('settings and quick add follow the selected account across focus and deck c
     await act(() => subscription[1](state));
     expect(button('Bank, choose account')).toBeOnTheScreen();
   }
-  jest.mocked(homeDeckData).mockResolvedValue({
-    ...deck,
-    accounts: [...accounts.slice(0, 2), { ...accounts[2], lastUsedDay: 20000 }],
-  });
-  await act(async () => notifyDataChanged());
-  expect(await screen.findByLabelText('Card 4 of 4')).toBeOnTheScreen();
+  // Recent use moves Savings before Bank in the deck.
+  await act(() => addExpense(savings, 100, now));
+  await waitFor(() => expect(screen.getByLabelText('Card 4 of 4')).toBeOnTheScreen());
   expect(button('Bank, choose account')).toBeOnTheScreen();
-  jest.mocked(homeDeckData).mockResolvedValue({ ...deck, accounts: [accounts[0], accounts[2]] });
-  await act(async () => notifyDataChanged());
+  await act(() => archiveAccount(bank));
   await screen.findByRole('button', { name: 'All accounts, choose account' });
   expect(screen.getByLabelText('Card 1 of 3')).toBeOnTheScreen();
   await act(() => subscription[1]('background'));
@@ -269,57 +260,34 @@ test('settings and quick add follow the selected account across focus and deck c
   await view.unmount();
   expect(focusManager.isFocused()).toBe(initial);
 });
+
 test('one account has a Pace card and an action to add an account', async () => {
-  const user = userEvent.setup();
-  jest.mocked(homeDeckData).mockResolvedValue({ ...deck, accounts: [accounts[0]] });
+  const user = setup();
+  await deleteTransaction(lunch);
+  const [only] = await replaceAccounts(liquid('Cash', '1000', 'BDT'));
+  await addExpense(only, 6000, now);
   await open();
   await screen.findByRole('button', { name: 'Cash, choose account' });
   expect(screen.queryByLabelText(/^Card \d of/)).toBeNull();
-  expect(await screen.findByText('Spent ৳60.00')).toBeOnTheScreen();
+  expect(await within(screen.getByLabelText('Cash')).findByText('Spent ৳60.00')).toBeOnTheScreen();
   await user.press(screen.getByText('+ Add an account'));
   expect(router.push).toHaveBeenCalledWith('/accounts');
 });
 
 test('scrubbing the chart shows the selected balance and releasing restores the current balance', async () => {
-  const user = userEvent.setup();
+  const user = setup();
   await open();
-  const cash = within(await screen.findByLabelText('Cash'));
-  await user.press(await cash.findByRole('button', { name: 'Scrub first point' }));
-  expect(cash.getByText('৳10.00')).toBeOnTheScreen();
-  await user.press(cash.getByRole('button', { name: 'Release chart' }));
-  expect(cash.getByLabelText('৳1,000.00')).toBeOnTheScreen();
+  const card = within(await screen.findByLabelText('Cash'));
+  // The first point is the balance at the end of 31 October.
+  await user.press(await card.findByRole('button', { name: 'Scrub first point' }));
+  expect(card.getByText('৳1,060.00')).toBeOnTheScreen();
+  await user.press(card.getByRole('button', { name: 'Release chart' }));
+  expect(card.getByLabelText('৳1,000.00')).toBeOnTheScreen();
 });
+
 test('refresh keeps the current row actionable and search scoped until the new page arrives', async () => {
-  const page: Awaited<ReturnType<typeof homeListPage>> = {
-    periods: [
-      {
-        period: { start: 20000, end: 20001, label: 'November' },
-        rows: [
-          {
-            id: 1,
-            date: 20000,
-            type: 'EXPENSE',
-            accountId: 1,
-            amountMinor: 500,
-            currencyCode: 'BDT',
-            accountName: 'Cash',
-            transferAccountId: null,
-            transferAccountName: null,
-            categoryName: 'Lunch',
-            categoryEmoji: null,
-            parentCategoryName: null,
-            note: null,
-            excludeFromReport: 0,
-          },
-        ],
-      },
-    ],
-    firstDay: 20000,
-    next: null,
-  };
-  jest.mocked(homeListPage).mockResolvedValue(page);
   await open();
-  await screen.findByText('Lunch');
+  await screen.findByRole('button', { name: foodRow });
   expect(
     screen.getByRole('search', { name: /Search transactions from November/ }),
   ).toBeOnTheScreen();
@@ -333,64 +301,64 @@ test('refresh keeps the current row actionable and search scoped until the new p
     'Import, export and backup',
   ])
     expect(screen.queryByText(name)).toBeNull();
-  const request = Promise.withResolvers<typeof page>();
-  jest.mocked(homeListPage).mockReturnValueOnce(request.promise);
-  await act(async () => notifyDataChanged());
-  expect(screen.getByRole('button', { name: /Lunch, Cash/ })).toBeEnabled();
+  const read = holdQueries(homeReadTables.list);
+  await act(() => deleteTransaction(lunch));
+  expect(screen.getByRole('button', { name: foodRow })).toBeEnabled();
   expect(screen.queryByLabelText('Loading')).toBeNull();
-  await act(async () =>
-    request.resolve({ ...page, periods: [{ ...page.periods[0], rows: [] }], firstDay: null }),
-  );
+  await act(async () => read.release());
   expect(await screen.findByText('No transactions yet')).toBeOnTheScreen();
 });
+
 test('settling a swipe changes which account Quick add uses', async () => {
-  const user = userEvent.setup();
+  const user = setup();
   jest
     .spyOn(jest.requireActual('react-native'), 'useWindowDimensions')
     .mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
   await open();
   await screen.findByRole('button', { name: 'All accounts, choose account' });
+  const cardWidth = 348;
+  // The deck shows All accounts, Cash, Bank and Savings.
   await fireEvent(screen.getByTestId('home-account-deck'), 'momentumScrollEnd', {
-    nativeEvent: { contentOffset: { x: 696, y: 0 } },
+    nativeEvent: { contentOffset: { x: 2 * cardWidth, y: 0 } },
   });
   expect(button('Bank, choose account')).toBeOnTheScreen();
   await user.press(button('Add transaction'));
-  expect(router.push).toHaveBeenCalledWith({ pathname: '/quick-add', params: { accountId: '2' } });
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/quick-add',
+    params: { accountId: String(bank) },
+  });
 });
+
 test('Quick add without accounts opens an unscoped draft', async () => {
-  const user = userEvent.setup();
-  jest.mocked(homeDeckData).mockResolvedValue({ ...deck, accounts: [] });
+  const user = setup();
+  await deleteTransaction(lunch);
+  await replaceAccounts();
   await open();
   await user.press(await screen.findByRole('button', { name: 'Add transaction', disabled: false }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/quick-add', params: {} });
 });
 
 test('retrying failed activity reloads the list without rereading the deck', async () => {
-  const user = userEvent.setup();
-  jest.mocked(homeListPage).mockRejectedValueOnce(Error('offline'));
-  await open();
+  const user = setup();
+  const stop = failQueries(offline, homeReadTables.list);
+  const view = await open();
   await screen.findByText('Couldn’t load account activity');
-  const reads = jest.mocked(homeDeckData).mock.calls.length;
+  stop();
+  const deck = holdQueries(homeReadTables.deck);
   await user.press(button('Retry'));
-  expect(await screen.findByText('No transactions yet')).toBeOnTheScreen();
-  expect(homeDeckData).toHaveBeenCalledTimes(reads);
+  expect(await screen.findByRole('button', { name: foodRow })).toBeOnTheScreen();
+  expect(view.client.isFetching()).toBe(0);
+  await act(async () => deck.release());
 });
 
 test('monthly spending compares against prior months and opens Pace in Reports', async () => {
-  const user = userEvent.setup();
+  const user = setup();
   await open();
   await screen.findByText('Needs 3 full months · 3 more ›');
-  const data = spending('month');
-  jest.mocked(spendHistory).mockResolvedValue({
-    ...data,
-    rows: [
-      ...data.rows,
-      ...data.periods
-        .slice(1, 4)
-        .map((period) => ({ ...data.rows[0], date: period.start, amountMinor: 2000 })),
-    ],
+  // ৳20.00 on the first day of each of the three months before.
+  await act(async () => {
+    for (const month of [7, 8, 9]) await addExpense(cash, 2000, new Date(2026, month, 1, 12));
   });
-  await act(async () => notifyDataChanged());
   await user.press(
     await screen.findByRole('button', { name: /৳40.00 more than usual by this point/ }),
   );
@@ -401,33 +369,29 @@ test('monthly spending compares against prior months and opens Pace in Reports',
 });
 
 test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them without showing the rate', async () => {
-  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const wise = { ...account(4, 'Wise'), currencyCode: 'USD', balanceMinor: 1000 };
-  const twoCurrencies = { ...deck, accounts: [...accounts, wise], allCurrencies: ['BDT', 'USD'] };
-  jest.mocked(homeDeckData).mockResolvedValue(twoCurrencies);
-  jest.mocked(saveDisplayRate).mockImplementation(async (rate) => {
-    jest.mocked(homeDeckData).mockResolvedValue({ ...twoCurrencies, displayRate: rate });
-    notifyDataChanged();
-  });
+  const user = setup();
+  await createAccount(liquid('Wise', '10', 'USD'));
   await open();
   const all = within(await screen.findByLabelText('All accounts'));
   await user.press(await all.findByRole('button', { name: 'Set a Display Rate to combine USD ›' }));
   await user.type(screen.getByLabelText('Rate, BDT for one USD'), '120');
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
-  expect(saveDisplayRate).toHaveBeenCalledWith({ base: 'USD', quote: 'BDT', rate: 120 });
   await waitFor(() => expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull());
-  expect(all.getByText(/ \+ /)).toBeOnTheScreen();
+  expect(await getDisplayRate()).toEqual({ base: 'USD', quote: 'BDT', rate: 120 });
+  expect(all.getByLabelText('≈ ৳4,200.00')).toBeOnTheScreen();
+  expect(all.getByText('৳3,000.00 + $10.00')).toBeOnTheScreen();
   expect(all.queryByText(/1 USD = 120.00 BDT/)).toBeNull();
 });
 
 test('with three Currencies, All accounts shows no Display Rate link', async () => {
-  const wise = { ...account(4, 'Wise'), currencyCode: 'USD' };
+  await createAccount(liquid('Wise', '0', 'USD'));
   // An investment account in EUR is not on the deck, but its Currency counts.
-  jest.mocked(homeDeckData).mockResolvedValue({
-    ...deck,
-    accounts: [...accounts, wise],
-    allCurrencies: ['BDT', 'EUR', 'USD'],
+  await createAccount({
+    name: 'Fund',
+    currencyCode: 'EUR',
+    openingBalance: '0',
+    kind: 'INVESTMENT',
   });
   await open();
   const all = within(await screen.findByLabelText('All accounts'));

@@ -58,6 +58,14 @@ The stand-in also gives the tests control of the store:
   Use `sqlite` only for rows that no public read returns, for state at the moment of a data
   change, or for a write that the screen must not see.
 
+To block one read of a screen, give `holdQueries` or `failQueries` a `table` that only that
+read uses. The match is on the SQL text, so a view such as `report_transactions` is a table of
+its own. Name each of these tables once, and add a test that fails when another read starts to
+use it. For an example, see [`home-read-tables.ts`](../src/test/home-read-tables.ts) and its
+check in the Home [`screen.test.tsx`](../src/features/home/screen.test.tsx). To check that a
+retry reads nothing more, hold a table that the other reads use. Then expect
+`client.isFetching()` to be `0` after the retry.
+
 A data function that takes a connection can run on a `node:sqlite` database of its own.
 Pass it `expoQueries(db)`, or `expoConnection(db)` when it needs transactions, from
 [`expo-queries.ts`](../src/test/expo-queries.ts).
