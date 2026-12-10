@@ -112,9 +112,10 @@ insets mocks `react-native-safe-area-context`.
 Promote a mock to `src/test/setup.ts` only when it keeps no state, multiple tests
 need it, and each test needs the same version. Keep these mocks local to each test
 file: mocks that a test asserts on, such as navigation spies from `expo-router`, and
-opt-in stand-ins, such as the database from `expo-sqlite`. Preserve rendered
-children and public callback contracts. Exercise native dialog choices through the
-buttons supplied to the native alert function.
+opt-in stand-ins, such as the database from `expo-sqlite`.
+
+In each mock, preserve rendered children and public callback contracts. Exercise
+native dialog choices through the buttons supplied to the native alert function.
 
 Use device checks for native gestures, focus behavior, animation timing, and visual
 layout.

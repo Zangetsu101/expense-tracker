@@ -7,7 +7,7 @@ jest.mock('react-native-reanimated/src/initializers', () => ({
 jest.mock('react-native-worklets', () => jest.requireActual('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
-// A test can override a shim with its own jest.mock(). See docs/testing.md.
+// For when to add a shim here, see docs/testing.md.
 // Jest cannot render SF Symbols or Material Symbols.
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 // The library mock gives zero insets unless a SafeAreaProvider supplies metrics.
