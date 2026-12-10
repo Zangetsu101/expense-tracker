@@ -4,12 +4,12 @@ import { act, fireEvent, screen, userEvent, within, waitFor } from '@testing-lib
 import { router } from 'expo-router';
 import { archiveAccount, createAccount, setFavoriteAccount } from '@/lib/accounts';
 import { getDisplayRate } from '@/lib/display-rate-store';
-import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { QueryTimeContext } from '@/lib/query-time';
 import { deleteTransaction } from '@/lib/transaction-delete';
-import { addCategory, addExpense, addedId, liquid, replaceAccounts } from '@/test/app-data';
+import { addCategory, addExpense, addIncome, liquid, replaceAccounts } from '@/test/app-data';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
+import { homeReadTables } from '@/test/home-read-tables';
 import { renderWithQueries } from '@/test/render-with-queries';
 import HomeScreen from './screen';
 
@@ -79,19 +79,7 @@ beforeEach(async () => {
   );
   await setFavoriteAccount(cash);
   const food = await addCategory('Food', 'EXPENSE');
-  lunch = await addedId(() =>
-    addQuickTransaction(
-      {
-        type: 'EXPENSE',
-        amountMinor: 6000,
-        accountId: cash,
-        categoryId: food,
-        date: now,
-        note: null,
-      },
-      '',
-    ),
-  );
+  lunch = await addExpense(cash, 6000, now, { categoryId: food });
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -117,6 +105,25 @@ const allSpent = async (amount: string, options?: { includeHiddenElements: boole
 /** The row of the Food Expense in the list of All accounts. */
 const foodRow = /^Food, Cash, −৳60.00/;
 
+test.each([
+  ['deck', 'deck'],
+  ['list', 'list'],
+  ['spending', 'usual'],
+] as const)('of the reads on Home, only the %s read uses its table', async (read, key) => {
+  const view = await open();
+  await allSpent('৳60.00');
+  await screen.findByRole('button', { name: foodRow });
+  const hold = holdQueries(homeReadTables[read]);
+  await act(async () => void view.client.invalidateQueries());
+  const fetching = () =>
+    view.client
+      .getQueryCache()
+      .findAll({ fetchStatus: 'fetching' })
+      .map((query) => query.queryKey[1]);
+  await waitFor(() => expect(fetching()).toEqual([key]));
+  await act(async () => hold.release());
+});
+
 test('loading and failed Home reads block adding until Retry loads the saved deck', async () => {
   const user = setup();
   const read = holdQueries();
@@ -134,7 +141,7 @@ test('loading and failed Home reads block adding until Retry loads the saved dec
 
 test('failed card retains its balance and retries independently of the list', async () => {
   const user = setup();
-  const stop = failQueries(Error('unavailable'), { table: 'report_transactions' });
+  const stop = failQueries(Error('unavailable'), homeReadTables.spending);
   const view = await open();
   await screen.findByText('Couldn’t load this card');
   const all = within(screen.getByLabelText('All accounts'));
@@ -155,7 +162,7 @@ test('changing the period saves the range and keeps previous spending visible un
   await addExpense(cash, 5000, new Date(2026, 10, 2, 12));
   const view = await open();
   await allSpent('৳110.00');
-  const read = holdQueries({ table: 'report_transactions' });
+  const read = holdQueries(homeReadTables.spending);
   await user.press(periodButton('Period, November'));
   await user.press(screen.getByRole('radio', { name: 'This week' }));
   expect(screen.queryByRole('radio', { name: 'This week' })).toBeNull();
@@ -186,7 +193,7 @@ test('changing the period saves the range and keeps previous spending visible un
 
 test('changing period recovers a failed card including when returning to its original range', async () => {
   const user = setup();
-  const stop = failQueries(offline, { table: 'report_transactions' });
+  const stop = failQueries(offline, homeReadTables.spending);
   await open();
   await screen.findByText('Couldn’t load this card');
   stop();
@@ -201,23 +208,10 @@ test('cached accounts stay visible through a failed refresh and a pending retry'
   const user = setup();
   await open();
   await allSpent('৳60.00');
-  // Of the reads on Home, only the deck reads the settings.
-  const stop = failQueries(offline, { table: 'app_settings' });
-  await act(async () => {
-    await addQuickTransaction(
-      {
-        type: 'INCOME',
-        amountMinor: 150000,
-        accountId: cash,
-        categoryId: null,
-        date: now,
-        note: null,
-      },
-      '',
-    );
-  });
+  const stop = failQueries(offline, homeReadTables.deck);
+  await act(() => addIncome(cash, 150000, now));
   await screen.findByText('Couldn’t refresh accounts');
-  const read = holdQueries({ table: 'app_settings' });
+  const read = holdQueries(homeReadTables.deck);
   await user.press(button('Retry refresh'));
   expect(screen.getByText('Couldn’t refresh accounts')).toBeOnTheScreen();
   expect(within(screen.getByLabelText('Cash')).getByLabelText('৳1,000.00')).toBeOnTheScreen();
@@ -307,8 +301,7 @@ test('refresh keeps the current row actionable and search scoped until the new p
     'Import, export and backup',
   ])
     expect(screen.queryByText(name)).toBeNull();
-  // Of the reads on Home, only the list reads the people.
-  const read = holdQueries({ table: 'people' });
+  const read = holdQueries(homeReadTables.list);
   await act(() => deleteTransaction(lunch));
   expect(screen.getByRole('button', { name: foodRow })).toBeEnabled();
   expect(screen.queryByLabelText('Loading')).toBeNull();
@@ -323,9 +316,10 @@ test('settling a swipe changes which account Quick add uses', async () => {
     .mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
   await open();
   await screen.findByRole('button', { name: 'All accounts, choose account' });
-  // The deck shows All accounts, Cash, Bank and Savings. Each card is 348 wide.
+  const cardWidth = 348;
+  // The deck shows All accounts, Cash, Bank and Savings.
   await fireEvent(screen.getByTestId('home-account-deck'), 'momentumScrollEnd', {
-    nativeEvent: { contentOffset: { x: 696, y: 0 } },
+    nativeEvent: { contentOffset: { x: 2 * cardWidth, y: 0 } },
   });
   expect(button('Bank, choose account')).toBeOnTheScreen();
   await user.press(button('Add transaction'));
@@ -346,11 +340,11 @@ test('Quick add without accounts opens an unscoped draft', async () => {
 
 test('retrying failed activity reloads the list without rereading the deck', async () => {
   const user = setup();
-  const stop = failQueries(offline, { table: 'people' });
+  const stop = failQueries(offline, homeReadTables.list);
   const view = await open();
   await screen.findByText('Couldn’t load account activity');
   stop();
-  const deck = holdQueries({ table: 'app_settings' });
+  const deck = holdQueries(homeReadTables.deck);
   await user.press(button('Retry'));
   expect(await screen.findByRole('button', { name: foodRow })).toBeOnTheScreen();
   expect(view.client.isFetching()).toBe(0);
@@ -385,7 +379,8 @@ test('with two Currencies, All accounts links to the Display Rate sheet, and a s
 
   await waitFor(() => expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull());
   expect(await getDisplayRate()).toEqual({ base: 'USD', quote: 'BDT', rate: 120 });
-  expect(all.getByText(/ \+ /)).toBeOnTheScreen();
+  expect(all.getByLabelText('≈ ৳4,200.00')).toBeOnTheScreen();
+  expect(all.getByText('৳3,000.00 + $10.00')).toBeOnTheScreen();
   expect(all.queryByText(/1 USD = 120.00 BDT/)).toBeNull();
 });
 

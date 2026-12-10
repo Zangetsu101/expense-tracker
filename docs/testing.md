@@ -55,7 +55,9 @@ The stand-in also gives the tests control of the store:
 - To fail or hold one read of a screen, pass a `table` that only that read uses. To check
   that a retry reads nothing else, hold a table that the other reads use, and expect
   `client.isFetching()` to be `0` after the retry. The Home
-  [`screen.test.tsx`](../src/features/home/screen.test.tsx) does this.
+  [`screen.test.tsx`](../src/features/home/screen.test.tsx) does this with the tables in
+  [`home-read-tables.ts`](../src/test/home-read-tables.ts), and checks that only one read uses
+  each table.
 - `failReadsAfterNextCommit(error)` lets a write succeed and makes the refresh after it fail.
 - `holdQueriesAfterNextCommit()` lets a write succeed and keeps the refresh after it pending.
 - `sqlite` is the store itself. Prefer the screen or a public read, such as `loadTransfer()`.

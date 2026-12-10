@@ -4,7 +4,7 @@ import {
   listManagedAccounts,
   type AccountInput,
 } from '@/lib/accounts';
-import { emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
+import type { CreditCardSettings } from '@/lib/account-kind';
 import {
   createCategory,
   listManagedCategories,
@@ -12,7 +12,7 @@ import {
   type CreateCategoryInput,
 } from '@/lib/categories';
 import { subscribeDataChanges } from '@/lib/data-changes';
-import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { addQuickTransaction, type QuickAddInput } from '@/lib/quick-add-tags';
 import { saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
 import { loadEditableTransaction } from '@/lib/transaction-edit';
@@ -33,16 +33,15 @@ export const creditCard = (
   openingBalance = '0',
   {
     currencyCode = 'USD',
-    ...days
-  }: Partial<Omit<CreditCardSettings, 'parentAccountId'>> & {
-    currencyCode?: string;
-  } = {},
+    statementDay = null,
+    dueDay = null,
+  }: Partial<Omit<CreditCardSettings, 'parentAccountId'>> & { currencyCode?: string } = {},
 ): AccountInput => ({
   name,
   currencyCode,
   openingBalance,
   kind: 'CREDIT_CARD',
-  card: { ...emptyCardSettings, ...days, parentAccountId },
+  card: { parentAccountId, statementDay, dueDay },
 });
 
 export const investment = (name: string, openingBalance = '0'): AccountInput => ({
@@ -95,14 +94,34 @@ export function recordAddedIds() {
   return { ids, stop };
 }
 
-/** Adds an Expense with no Category, and returns its id. */
-export const addExpense = (accountId: number, amountMinor: number, date: Date) =>
+type QuickAddOptions = Partial<Pick<QuickAddInput, 'categoryId' | 'note' | 'excludeFromReport'>>;
+
+/** Adds an Expense or an Income with no Category and no note, unless `options` give them. */
+const addQuick = (
+  type: QuickAddInput['type'],
+  accountId: number,
+  amountMinor: number,
+  date: Date,
+  options: QuickAddOptions = {},
+) =>
   addedId(() =>
     addQuickTransaction(
-      { type: 'EXPENSE', amountMinor, accountId, categoryId: null, date, note: null },
+      { type, amountMinor, accountId, categoryId: null, date, note: null, ...options },
       '',
     ),
   );
+
+/** Adds an Expense, and returns its id. */
+export const addExpense = (
+  accountId: number,
+  amountMinor: number,
+  date: Date,
+  options?: QuickAddOptions,
+) => addQuick('EXPENSE', accountId, amountMinor, date, options);
+
+/** Adds an Income, and returns its id. */
+export const addIncome = (accountId: number, amountMinor: number, date: Date) =>
+  addQuick('INCOME', accountId, amountMinor, date);
 
 /** Saves a lending Transaction or a Write-off that needs no confirmation, and returns its id. */
 export async function addLending(input: LendingInput) {

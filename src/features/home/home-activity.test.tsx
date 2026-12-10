@@ -8,11 +8,12 @@ import {
   notifyManager,
   type QueryClient,
 } from '@tanstack/react-query';
-import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { createQueryClient } from '@/lib/query-client';
-import { addCategory, addedId, liquid, replaceAccounts } from '@/test/app-data';
+import { addCategory, addExpense, liquid, replaceAccounts } from '@/test/app-data';
+import { required } from '@/test/required';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
+import { homeReadTables } from '@/test/home-read-tables';
 import type { DeckAccount } from './deck.ts';
 import type { ListScope } from './list.ts';
 import { HomeActivity } from './home-activity.tsx';
@@ -51,24 +52,18 @@ async function addLunch(
   {
     date = now,
     accountId = cash,
-    note = null,
     amountMinor = 500,
-    excludeFromReport = false,
+    ...options
   }: {
     date?: Date;
     accountId?: number;
-    note?: string | null;
     amountMinor?: number;
+    note?: string;
     excludeFromReport?: boolean;
   } = {},
 ) {
   const categoryId = await addCategory(`Lunch ${n}`, 'EXPENSE');
-  const id = await addedId(() =>
-    addQuickTransaction(
-      { type: 'EXPENSE', amountMinor, accountId, categoryId, date, note, excludeFromReport },
-      '',
-    ),
-  );
+  const id = await addExpense(accountId, amountMinor, date, { categoryId, ...options });
   lunchIds.set(n, id);
   return id;
 }
@@ -169,7 +164,7 @@ function ControlledList({ initialScope }: { initialScope: ListScope }) {
  */
 async function reportInView(cells: [index: number, lunch: number][]) {
   const tokens = cells.map(([index, n]) => {
-    const id = lunchIds.get(n);
+    const id = required(lunchIds.get(n));
     return { item: { kind: 'row', row: { id } }, key: String(id), index, isViewable: true };
   });
   await fireEvent(screen.getByText(`Lunch ${cells[0][1]}`), 'viewableItemsChanged', {
@@ -582,26 +577,29 @@ test('a late period read cannot replace the Account selected afterward', async (
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
 });
 
-test.each(['pending', 'failed'] as const)(
-  'a save while the list is %s still offers Show and navigates to its Account',
-  async (status) => {
-    const user = userEvent.setup();
-    // Of the statements here, only the reads of the list use the people.
-    const listRead =
-      status === 'failed'
-        ? { release: failQueries(diskError, { table: 'people' }) }
-        : holdQueries({ table: 'people' });
-    await render(<ControlledList initialScope={trend(cash)} />);
-    if (status === 'failed') await screen.findByText('Couldn’t load account activity');
-    else expect(screen.getByLabelText('Loading activity')).toBeOnTheScreen();
-    await act(() => addLunch(9, { accountId: bank }));
-    expect(await screen.findByText('Saved to Bank')).toBeOnTheScreen();
-    await act(async () => listRead.release());
-    await user.press(screen.getByRole('button', { name: 'Show' }));
-    expect(await screen.findByText('Lunch 9')).toBeOnTheScreen();
-    expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
-  },
-);
+/** Saves to Bank, then shows Bank with Show. Call it while the list of Cash cannot load. */
+async function showSaveToBank(unblock: () => void) {
+  await act(() => addLunch(9, { accountId: bank }));
+  expect(await screen.findByText('Saved to Bank')).toBeOnTheScreen();
+  await act(async () => unblock());
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
+  expect(await screen.findByText('Lunch 9')).toBeOnTheScreen();
+  expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
+}
+
+test('a save while the list is pending still offers Show and navigates to its Account', async () => {
+  const read = holdQueries(homeReadTables.list);
+  await render(<ControlledList initialScope={trend(cash)} />);
+  expect(screen.getByLabelText('Loading activity')).toBeOnTheScreen();
+  await showSaveToBank(read.release);
+});
+
+test('a save while the list is failed still offers Show and navigates to its Account', async () => {
+  const stop = failQueries(diskError, homeReadTables.list);
+  await render(<ControlledList initialScope={trend(cash)} />);
+  await screen.findByText('Couldn’t load account activity');
+  await showSaveToBank(stop);
+});
 
 test('an Account change keeps the old list with its search until the new period arrives', async () => {
   const user = userEvent.setup();

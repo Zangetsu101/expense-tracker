@@ -220,7 +220,7 @@ function seedDeckAccounts() {
     INSERT INTO app_settings (key, value) VALUES ('favoriteAccountId', '1');`);
 }
 /**
- * Adds the deck Accounts. Cash spends 200 on 2 November 2026, Bank sends 300 to Cash on the
+ * Replaces the Accounts with the deck Accounts. Cash spends 200 on 2 November 2026, Bank sends 300 to Cash on the
  * 5th, and Bank gets a future Income of 900 on the 20th.
  */
 function seedDeck() {

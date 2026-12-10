@@ -50,13 +50,16 @@ async function addBank(paidMinor = 0) {
 const pay = (fromAccountId: number, toAccountId: number, amountMinor: number) =>
   addTransfer({ fromAccountId, toAccountId, amountMinor, note: null, date: afterStatement });
 
+/** What `addVisa` pays to Visa after its statement. */
+const visaPayment = 2000;
+
 /**
  * Adds Visa, paid from `parent`. Its statement owed ৳90.00. After the statement, `parent` paid
  * ৳20.00 and Visa spent ৳40.00. So the Bill is ৳70.00, overdue, and ৳110.00 is owed.
  */
 async function addVisa(parent: number | null, payer = parent) {
   const [visa] = await addAccounts(creditCard('Visa', parent, '-90', billed));
-  if (payer !== null) await pay(payer, visa, 2000);
+  if (payer !== null) await pay(payer, visa, visaPayment);
   await addExpense(visa, 4000, afterStatement);
   return visa;
 }
@@ -78,7 +81,7 @@ async function renderHome() {
 
 test('the card shows all owed, the Bill left after a part payment, and spending not billed yet', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const bank = await addBank(2000);
+  const bank = await addBank(visaPayment);
   const visa = await addVisa(bank);
   await renderHome();
   const card = await screen.findByLabelText('Visa');
@@ -99,7 +102,7 @@ test('the card shows all owed, the Bill left after a part payment, and spending 
 
 test('a card without a default source settles from a Liquid Account, not from another card', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const bank = await addBank(2000);
+  const bank = await addBank(visaPayment);
   // Amex comes before Bank by name.
   await addNewCard('Amex', null);
   const visa = await addVisa(null, bank);
@@ -164,9 +167,9 @@ test('with a due day and no statement day, the Bill shows its due date and says 
 });
 
 test('without a due day the Bill says so', async () => {
-  const bank = await addBank(2000);
+  const bank = await addBank(visaPayment);
   const [visa] = await addAccounts(creditCard('Visa', bank, '-90', { ...billed, dueDay: null }));
-  await pay(bank, visa, 2000);
+  await pay(bank, visa, visaPayment);
   await renderHome();
   expect(
     within(await screen.findByLabelText('Visa')).getByText(
@@ -217,7 +220,7 @@ test('the parent and All accounts show what is left after cards, also with nothi
 });
 
 test('the after-cards line shows the Bill that is due apart from spending not billed yet', async () => {
-  await addVisa(await addBank(2000));
+  await addVisa(await addBank(visaPayment));
   await renderHome();
   const parent = await screen.findByLabelText('Bank');
   expect(within(parent).getByRole('button', { name: '৳190.00 after cards' })).toBeOnTheScreen();
@@ -228,7 +231,7 @@ test('the after-cards line shows the Bill that is due apart from spending not bi
 
 test('with one card, a tap on the after-cards line moves Home to that card', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  await addVisa(await addBank(2000));
+  await addVisa(await addBank(visaPayment));
   await renderHome();
   const all = await screen.findByLabelText('All accounts');
   await user.press(within(all).getByRole('button', { name: '৳190.00 after cards' }));
@@ -301,7 +304,7 @@ test('Settle keeps a parent in another Currency and passes the Bill in the card 
 });
 
 test('without one total for the Accounts, All accounts converts what is owed on cards', async () => {
-  const bank = await addBank(2000);
+  const bank = await addBank(visaPayment);
   await addAccounts(liquid('Euro', '300', 'EUR'));
   await addVisa(bank);
   await addNewCard('USD card', null, 'USD');
