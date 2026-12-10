@@ -40,9 +40,11 @@ function RetryButton({ label, retry }: { label: string; retry: () => void }) {
 export function RefreshAlert({
   retry,
   label = 'Could not refresh categories.',
+  retryLabel = 'Retry',
 }: {
   retry: () => void;
   label?: string;
+  retryLabel?: string;
 }) {
   return (
     <View
@@ -58,7 +60,7 @@ export function RefreshAlert({
       <Text accessibilityRole="alert" style={{ flex: 1, color: c.warning }}>
         {label}
       </Text>
-      <RetryButton label="Retry" retry={retry} />
+      <RetryButton label={retryLabel} retry={retry} />
     </View>
   );
 }

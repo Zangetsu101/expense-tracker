@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
 import { required } from '../test/required.ts';
 import type { SavedTransaction } from './data-changes.ts';
@@ -7,12 +7,20 @@ import type { LendingInput, LendingKind } from './lending.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
+const { freshDatabase } = await import('../test/fresh-database.ts');
+const { addAccounts, liquid, storedAccount } = await import('../test/app-data.ts');
 const api = await import('./lending.ts');
-const { database } = await import('./database.ts');
 const { accountBalances, rangeReport } = await import('./reports.ts');
 const monthlyReport = (year: number, month: number) =>
   rangeReport(Date.UTC(year, month - 1, 1) / 86400000, Date.UTC(year, month, 1) / 86400000);
-await database();
+let cash: number;
+/** Each test starts from a new install, which has only the Cash Account in BDT. */
+beforeEach(async () => {
+  await freshDatabase();
+  cash = required(await storedAccount('Cash')).id;
+});
+/** Adds an Account in USD, and returns its id. */
+const addUsdAccount = async () => (await addAccounts(liquid('Wallet', '0', 'USD')))[0];
 /** Saves a lending entry that needs no confirmation, and returns the saved result. */
 async function saveEntry(entry: LendingInput) {
   const result = await api.saveLendingEntry(entry);
@@ -30,7 +38,7 @@ const input = (
   amountMinor,
   date: 20000,
   note: null,
-  accountId: 1,
+  accountId: cash,
   ...extra,
 });
 test('saved people and every money direction preserve balances but never enter reports', async () => {
@@ -89,9 +97,9 @@ test('aggregate overpayment warnings cover edits, person/currency moves, and pri
     (await api.saveLendingEntry(input(q.id, 'LEND', 500, { id: principal.id }))).status,
     'confirmation_required',
   );
-  sqlite.exec("INSERT INTO accounts(id,name,currencyCode) VALUES (9,'USD','USD')");
+  const usd = await addUsdAccount();
   assert.equal(
-    (await api.saveLendingEntry(input(p.id, 'LEND', 500, { id: principal.id, accountId: 9 })))
+    (await api.saveLendingEntry(input(p.id, 'LEND', 500, { id: principal.id, accountId: usd })))
       .status,
     'confirmation_required',
   );
@@ -106,9 +114,10 @@ test('aggregate overpayment warnings cover edits, person/currency moves, and pri
 });
 test('writeoffs retain currency, dates and notes, affect no account, and never net people, directions or currencies', async () => {
   const p = await api.createPerson('Writeoffs');
+  const usd = await addUsdAccount();
   await api.saveLendingEntry(input(p.id, 'LEND', 1000));
   await api.saveLendingEntry(input(p.id, 'BORROW', 300));
-  await api.saveLendingEntry(input(p.id, 'LEND', 700, { accountId: 9 }));
+  await api.saveLendingEntry(input(p.id, 'LEND', 700, { accountId: usd }));
   const before = await accountBalances();
   const reportsBefore = await monthlyReport(2024, 10);
   const w = await saveEntry(
@@ -217,8 +226,9 @@ test('create stores the ID that the caller chose and rejects an ID that is in us
 
 test('rename trims the name and keeps the person and their totals', async () => {
   const p = await api.createPerson('Old name');
+  const usd = await addUsdAccount();
   await api.saveLendingEntry(input(p.id, 'BORROW', 100));
-  await api.saveLendingEntry(input(p.id, 'LEND', 500, { accountId: 9 }));
+  await api.saveLendingEntry(input(p.id, 'LEND', 500, { accountId: usd }));
   await assert.rejects(api.renamePerson(p.id, '  '), /Enter a person name/);
   await assert.rejects(api.renamePerson(9999, 'Missing'), /Person not found/);
   assert.deepEqual(await api.renamePerson(p.id, ' Kay '), { id: p.id, name: 'Kay' });

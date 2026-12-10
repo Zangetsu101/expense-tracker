@@ -59,6 +59,7 @@ export default function CategoriesScreen() {
       {dismissals.isError && (
         <RefreshAlert
           label="Could not load icon suggestions."
+          retryLabel="Retry icon suggestions"
           retry={() => void dismissals.refetch()}
         />
       )}
