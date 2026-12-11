@@ -1,25 +1,23 @@
 import { useState } from 'react';
-import { screen, userEvent } from '@testing-library/react-native';
-import { listLendingTotals, listPeople, type Person } from '@/lib/lending';
+import { screen, userEvent, within } from '@testing-library/react-native';
+import { epochDay } from '@/lib/database';
+import { createPerson, type Person } from '@/lib/lending';
+import { addLending, storedAccount, storedPerson } from '@/test/app-data';
+import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
+import { required } from '@/test/required';
 import { PersonBlock } from './person-block';
 
-jest.mock('@/lib/lending', () => ({
-  listPeople: jest.fn(),
-  listLendingTotals: jest.fn(),
-}));
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 
-const people: Person[] = ['Alice', 'Bob', 'Cara', 'Dan', 'Eve'].map((name, index) => ({
-  id: index + 1,
-  name,
-}));
-
-beforeEach(() => {
-  jest.mocked(listPeople).mockResolvedValue(people);
-  jest.mocked(listLendingTotals).mockResolvedValue([]);
+/**
+ * Saves the people out of name order, so that the screen must sort them. The lowercase name checks
+ * that the sort ignores case.
+ */
+beforeEach(async () => {
+  await freshDatabase();
+  for (const name of ['Eve', 'dan', 'Cara', 'Bob', 'Alice']) await createPerson(name);
 });
-
-afterEach(() => jest.clearAllMocks());
 
 function Harness({
   onSelect,
@@ -36,7 +34,7 @@ function Harness({
       personId={selected?.id}
       query={query}
       onQuery={setQuery}
-      currency="USD"
+      currency="BDT"
       disabled={false}
       onSelect={(person) => {
         setSelected(person);
@@ -47,9 +45,17 @@ function Harness({
   );
 }
 
-test('shows at most four people and reveals others when searched', async () => {
+test('shows at most four people by name with their balances, and reveals others when searched', async () => {
   const user = userEvent.setup();
   const onSelect = jest.fn();
+  await addLending({
+    personId: required(await storedPerson('Bob')).id,
+    kind: 'LEND',
+    amountMinor: 2500,
+    date: epochDay(new Date(2026, 0, 5, 12)),
+    note: null,
+    accountId: required(await storedAccount('Cash')).id,
+  });
   await renderWithQueries(<Harness onSelect={onSelect} />);
 
   await screen.findByRole('button', { name: 'Alice' });
@@ -57,13 +63,19 @@ test('shows at most four people and reveals others when searched', async () => {
     'Alice',
     'Bob',
     'Cara',
-    'Dan',
+    'dan',
   ]);
   expect(screen.queryByRole('button', { name: 'Eve' })).toBeNull();
+  expect(
+    within(screen.getByRole('button', { name: 'Bob' })).getByText('owes you BDT 25'),
+  ).toBeOnTheScreen();
+  expect(
+    within(screen.getByRole('button', { name: 'Alice' })).getByText('No recorded balance in BDT'),
+  ).toBeOnTheScreen();
 
   await user.type(screen.getByLabelText('Search people'), 'eve');
   await user.press(screen.getByRole('button', { name: 'Eve' }));
-  expect(onSelect).toHaveBeenCalledWith({ id: 5, name: 'Eve' });
+  expect(onSelect).toHaveBeenCalledWith(await storedPerson('Eve'));
   expect(screen.getByText('With Eve')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Eve', selected: true })).toBeOnTheScreen();
 });

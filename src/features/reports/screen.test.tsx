@@ -13,7 +13,7 @@ import {
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { localNoon } from '@/test/days';
-import { fetchingQueryNames, renderWithQueries } from '@/test/render-with-queries';
+import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
 import { ReportsScreen } from './index';
 import { reportSettings, saveFiscalStart } from './read-reports.ts';
@@ -108,7 +108,9 @@ test.each([
     await screen.findByRole('button', { name: /^Net worth, / });
     const hold = holdQueries(reportsReadTables[read]);
     await act(async () => void view.client.invalidateQueries());
-    await waitFor(() => expect(fetchingQueryNames(view.client)).toEqual(names));
+    await waitFor(() =>
+      expect(fetchingReads(view.client, ([, name]) => name).sort()).toEqual(names),
+    );
     await act(async () => hold.release());
   },
 );

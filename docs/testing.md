@@ -75,6 +75,30 @@ replaces the Accounts of a new install, and `addedId()` returns the id of the Tr
 a write adds. To read what a screen saved, call `recordAddedIds()` before the screen opens,
 and read each id with a public read.
 
+## Backups at the external seams
+
+For backup, export and import tests, replace only Google and the phone. The real backup,
+export and schedule modules then run against the database stand-in:
+
+- Google: replace `@/lib/google-sign-in` and `@/lib/google-drive` with `googleSignInStandIn`
+  and `googleDriveStandIn` from [`fake-google.ts`](../src/test/fake-google.ts), for example
+  `jest.mock('@/lib/google-drive', () => jest.requireActual('@/test/fake-google').googleDriveStandIn)`.
+  `google` sets the account chooser and holds an in-memory Drive. To make one Drive call
+  fail or wait, replace that method on `google.drive.folder`.
+- Device files: replace `expo-document-picker`, `expo-file-system`, `expo-file-system/legacy`
+  and `expo-sharing` with the stand-ins in
+  [`fake-device-files.ts`](../src/test/fake-device-files.ts). `deviceFiles` sets the picked
+  file and the folder permission, holds the share sheet open, and records what the app
+  wrote and shared.
+- Background schedule: mock `expo-task-manager` and `expo-background-task` in the test file
+  that checks the schedule.
+
+Each fake file describes its controls in comments. Call `google.reset()` and
+`deviceFiles.reset()` before each test. Connect Drive with the public `driveBackups`
+functions, such as `connect()`. `freshDatabase()` erases the saved Drive state, so make any
+backup file that needs a fresh database before you connect Drive. The Drive HTTP client
+has its own tests against a local HTTP server, so UI tests replace the client, not `fetch`.
+
 ## Pending reads and refreshes
 
 For a pending read or write, use a promise the test can resolve or reject, or a hold from

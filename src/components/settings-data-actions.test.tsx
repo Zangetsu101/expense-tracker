@@ -1,118 +1,129 @@
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { exportTransactionsCsv } from '@/lib/export-csv';
+import { Platform } from 'react-native';
+import { addExpense, liquid, replaceAccounts } from '@/test/app-data';
+import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
+import { deviceFiles } from '@/test/fake-device-files';
+import { google } from '@/test/fake-google';
+import { freshDatabase } from '@/test/fresh-database';
 import { SettingsDataActions } from './settings-data-actions';
 
+jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
+jest.mock(
+  '@/lib/google-sign-in',
+  () => jest.requireActual('@/test/fake-google').googleSignInStandIn,
+);
+jest.mock('@/lib/google-drive', () => jest.requireActual('@/test/fake-google').googleDriveStandIn);
+jest.mock(
+  'expo-file-system/legacy',
+  () => jest.requireActual('@/test/fake-device-files').legacyFileSystemStandIn,
+);
+jest.mock('expo-sharing', () => jest.requireActual('@/test/fake-device-files').sharingStandIn);
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
-jest.mock('@/components/backup-settings', () => {
-  const { Pressable, View } = jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    BackupSettings: ({
-      disabled,
-      onBusyChange,
-    }: {
-      disabled: boolean;
-      onBusyChange: (busy: boolean) => void;
-    }) => (
-      <View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Start backup"
-          disabled={disabled}
-          onPress={() => onBusyChange(true)}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Finish backup"
-          onPress={() => onBusyChange(false)}
-        />
-      </View>
-    ),
-  };
-});
-jest.mock('@/lib/export-csv', () => ({ exportTransactionsCsv: jest.fn() }));
 
-beforeEach(() => jest.resetAllMocks());
+const csvUri = 'content://downloads/expense-transactions.csv';
+const backupUri = expect.stringMatching(/^file:\/\/\/cache\/expense-backup-.*\.json$/);
+const exportLabel = 'Export transactions CSV';
+const platform = Platform.OS;
+beforeEach(async () => {
+  await freshDatabase();
+  deviceFiles.reset();
+  google.reset();
+  Platform.OS = 'android';
+});
+afterEach(() => {
+  Platform.OS = platform;
+});
+
+/** Opens the actions after the backup card has read the Drive state. */
+async function open(onBusyChange?: (busy: boolean) => void) {
+  await render(<SettingsDataActions onBusyChange={onBusyChange} />);
+  await screen.findByRole('button', { name: 'Connect Google Drive' });
+}
+const leavingBlocked = () => jest.mocked(usePreventRemove).mock.calls.at(-1)?.[0];
 
 test('pending work blocks duplicate actions and leaving, and reports success only after completion', async () => {
+  const [wise] = await replaceAccounts(liquid('Wise'));
+  await addExpense(wise, 1250, new Date(2026, 10, 12));
   const user = userEvent.setup();
   const onBusyChange = jest.fn();
-  const completion = Promise.withResolvers<string | null>();
-  jest.mocked(exportTransactionsCsv).mockReturnValue(completion.promise);
-  await render(<SettingsDataActions onBusyChange={onBusyChange} />);
+  await open(onBusyChange);
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
-  await user.press(screen.getByRole('button', { name: 'Export transactions CSV' }));
+  const hold = holdQueries();
+  await user.press(screen.getByRole('button', { name: exportLabel }));
 
-  expect(screen.getByRole('button', { name: 'Export transactions CSV' })).toBeBusy();
-  for (const name of ['Export transactions CSV', 'Start backup'])
+  expect(screen.getByRole('button', { name: exportLabel })).toBeBusy();
+  for (const name of [exportLabel, 'Share a backup file', 'Restore', 'Connect Google Drive'])
     expect(screen.getByRole('button', { name })).toBeDisabled();
   expect(screen.getByText('Export transactions CSV in progress…')).toBeOnTheScreen();
   expect(screen.queryByText('Transactions CSV exported.')).not.toBeOnTheScreen();
   expect(onBusyChange).toHaveBeenLastCalledWith(true);
-  await user.press(screen.getByRole('button', { name: 'Export transactions CSV' }));
-  expect(exportTransactionsCsv).toHaveBeenCalledTimes(1);
+  expect(leavingBlocked()).toBe(true);
+  await user.press(screen.getByRole('button', { name: exportLabel }));
 
-  expect(jest.mocked(usePreventRemove).mock.calls.at(-1)?.[0]).toBe(true);
-
-  await act(async () => completion.resolve('content://csv'));
+  await act(async () => hold.release());
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
+  expect(deviceFiles.writes).toEqual([csvUri]);
+  expect(deviceFiles.files.get(csvUri)).toBe(
+    'Type,Amount,Currency,Account,Transfer Destination,Category,Date,Note,Exclude Report\r\n' +
+      `"EXPENSE","-12.50","USD","Wise","","","2026-11-12","","false"\r\n`,
+  );
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
-  expect(jest.mocked(usePreventRemove).mock.calls.at(-1)?.[0]).toBe(false);
-  for (const name of ['Export transactions CSV', 'Start backup'])
+  expect(leavingBlocked()).toBe(false);
+  for (const name of [exportLabel, 'Share a backup file'])
     expect(screen.getByRole('button', { name })).toBeEnabled();
 });
 
 test('cancelling CSV export never reports success', async () => {
   const user = userEvent.setup();
-  jest.mocked(exportTransactionsCsv).mockResolvedValue(null);
-  await render(<SettingsDataActions />);
-  await user.press(screen.getByRole('button', { name: 'Export transactions CSV' }));
+  deviceFiles.folderAllowed = false;
+  await open();
+  await user.press(screen.getByRole('button', { name: exportLabel }));
 
   expect(await screen.findByText('Export transactions CSV cancelled.')).toBeOnTheScreen();
   expect(screen.queryByText('Transactions CSV exported.')).not.toBeOnTheScreen();
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Export transactions CSV' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: exportLabel })).toBeEnabled();
+  expect(deviceFiles.writes).toEqual([]);
 });
 
-test('Retry runs the export again after a failure', async () => {
+/** Opens the actions and runs an export that fails, as a failing disk does. */
+async function failExport() {
   const user = userEvent.setup();
-  jest
-    .mocked(exportTransactionsCsv)
-    .mockRejectedValueOnce(new Error('Write failed'))
-    .mockResolvedValueOnce('content://csv');
-  await render(<SettingsDataActions />);
-  await user.press(screen.getByRole('button', { name: 'Export transactions CSV' }));
+  await open();
+  const stop = failQueries(new Error('disk unavailable'));
+  await user.press(screen.getByRole('button', { name: exportLabel }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Export transactions CSV failed. Write failed',
+    'Export transactions CSV failed. disk unavailable',
   );
+  stop();
+  return user;
+}
+
+test('Retry runs the export again after a failure', async () => {
+  const user = await failExport();
+  expect(deviceFiles.writes).toEqual([]);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
 
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
-  expect(exportTransactionsCsv).toHaveBeenCalledTimes(2);
+  expect(deviceFiles.writes).toEqual([csvUri]);
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
 });
 
 test('Retry stays blocked during a backup and resumes when the backup finishes', async () => {
-  const user = userEvent.setup();
-  jest
-    .mocked(exportTransactionsCsv)
-    .mockRejectedValueOnce(new Error('Write failed'))
-    .mockResolvedValueOnce('content://csv');
-  await render(<SettingsDataActions />);
-  await user.press(screen.getByRole('button', { name: 'Export transactions CSV' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Export transactions CSV failed. Write failed',
-  );
-
-  await user.press(screen.getByRole('button', { name: 'Start backup' }));
+  const user = await failExport();
+  const sharing = deviceFiles.holdSharing();
+  await user.press(screen.getByRole('button', { name: 'Share a backup file' }));
+  expect(await screen.findByText('Preparing backup file…')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+  expect(leavingBlocked()).toBe(true);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
-  expect(exportTransactionsCsv).toHaveBeenCalledTimes(1);
 
-  await user.press(screen.getByRole('button', { name: 'Finish backup' }));
+  await act(async () => sharing.release());
   expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  expect(deviceFiles.writes).toEqual([backupUri]);
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
-  expect(exportTransactionsCsv).toHaveBeenCalledTimes(2);
+  expect(deviceFiles.writes).toEqual([backupUri, csvUri]);
 });

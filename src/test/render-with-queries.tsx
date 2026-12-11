@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react-native';
 import { AppQueryLifecycle } from '@/components/app-queries';
 import { createQueryClient } from '@/lib/query-client';
@@ -27,13 +27,12 @@ export async function renderWithQueries(ui: ReactElement, client = createQueryCl
 }
 
 /**
- * The name of each query that is fetching now, in alphabetical order. The name is the second
- * part of the query key, such as `range` in `['reports', 'range', ...]`.
+ * Returns the name of each read that is fetching. `readName` gets the name from a query key. A
+ * test that holds one table can then check that only the read that owns the table waits.
  */
-export function fetchingQueryNames(client: QueryClient) {
+export function fetchingReads(client: QueryClient, readName: (key: QueryKey) => unknown) {
   return client
     .getQueryCache()
     .findAll({ fetchStatus: 'fetching' })
-    .map((query) => String(query.queryKey[1]))
-    .sort();
+    .map((query) => readName(query.queryKey));
 }
