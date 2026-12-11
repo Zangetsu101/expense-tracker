@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import type { TestTransaction } from '../test/ledger-rows.ts';
 import { registerSqliteStandIn } from '../test/node-sqlite-stand-in.ts';
 import { required } from '../test/required.ts';
 
 registerSqliteStandIn();
 const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
-const { database, epochDay } = await import('./database.ts');
+const { freshDatabase } = await import('../test/fresh-database.ts');
+const { epochDay } = await import('./database.ts');
 const { addTransaction } = await import('../test/ledger-rows.ts');
 const { accountBalances, rangeReport, spendDays } = await import('./reports.ts');
 // setUTCFullYear keeps years 1–99, unlike the Date constructor with many arguments.
@@ -20,11 +21,10 @@ const monthRange = (year: number, month: number): [number, number] => {
 const monthlyReport = (year: number, month: number, accountId?: number) =>
   rangeReport(...monthRange(year, month), accountId);
 const { combinedMinor, combinedCategorySpending } = await import('./display-rate.ts');
-await database();
-sqlite.exec(`DELETE FROM transactions; DELETE FROM categories; DELETE FROM accounts;
+const seed = `DELETE FROM categories; DELETE FROM accounts;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'USD', 1000), (2, 'Bank', 'USD', -200), (3, 'Wallet', 'BDT', 5000), (4, 'Empty', 'EUR', 75);
-  INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE'), (2, 'Salary', 'INCOME'), (3, 'Rent', 'EXPENSE');`);
+  INSERT INTO categories (id, name, type) VALUES (1, 'Food', 'EXPENSE'), (2, 'Salary', 'INCOME'), (3, 'Rent', 'EXPENSE');`;
 const day = (year: number, month: number, date: number) =>
   epochDay(new Date(year, month - 1, date));
 const add = (
@@ -50,21 +50,26 @@ const add = (
     reimburses,
   });
 
-add(1, 'EXPENSE', 100, day(2025, 1, 1), 1, 1);
-sqlite
-  .prepare("INSERT INTO line_items (transactionId, name, amountMinor) VALUES (1, 'Partial', 25)")
-  .run();
-add(2, 'EXPENSE', 50, day(2025, 1, 31), 1, null);
-add(3, 'INCOME', 400, day(2025, 1, 15), 1, 2);
-add(4, 'TRANSFER', 250, day(2025, 1, 15), 1, null, 0, 2);
-add(5, 'TRANSFER', 30, day(2025, 1, 15), 2, null, 1, 1);
-add(6, 'EXPENSE', 20, day(2025, 1, 10), 1, 1, 1);
-add(7, 'INCOME', 60, day(2025, 1, 10), 1, 2, 1);
-add(8, 'EXPENSE', 10000, day(2025, 1, 5), 3, 1);
-add(9, 'EXPENSE', 5000, day(2025, 1, 6), 3, 3);
-add(10, 'INCOME', 20000, day(2025, 1, 7), 3, 2);
-add(11, 'EXPENSE', 10, day(2024, 12, 31), 1, 1);
-add(12, 'EXPENSE', 15, day(2025, 2, 1), 1, 1);
+/** Each test starts with four Accounts, three Categories and the Transactions below. */
+beforeEach(async () => {
+  await freshDatabase();
+  sqlite.exec(seed);
+  add(1, 'EXPENSE', 100, day(2025, 1, 1), 1, 1);
+  sqlite
+    .prepare("INSERT INTO line_items (transactionId, name, amountMinor) VALUES (1, 'Partial', 25)")
+    .run();
+  add(2, 'EXPENSE', 50, day(2025, 1, 31), 1, null);
+  add(3, 'INCOME', 400, day(2025, 1, 15), 1, 2);
+  add(4, 'TRANSFER', 250, day(2025, 1, 15), 1, null, 0, 2);
+  add(5, 'TRANSFER', 30, day(2025, 1, 15), 2, null, 1, 1);
+  add(6, 'EXPENSE', 20, day(2025, 1, 10), 1, 1, 1);
+  add(7, 'INCOME', 60, day(2025, 1, 10), 1, 2, 1);
+  add(8, 'EXPENSE', 10000, day(2025, 1, 5), 3, 1);
+  add(9, 'EXPENSE', 5000, day(2025, 1, 6), 3, 3);
+  add(10, 'INCOME', 20000, day(2025, 1, 7), 3, 2);
+  add(11, 'EXPENSE', 10, day(2024, 12, 31), 1, 1);
+  add(12, 'EXPENSE', 15, day(2025, 2, 1), 1, 1);
+});
 
 test('balances include opening amounts and both transfer legs, even for excluded transactions', async () => {
   assert.deepEqual(await accountBalances(day(2025, 2, 1)), [
@@ -78,23 +83,19 @@ test('balances include opening amounts and both transfer legs, even for excluded
 test('balances include today and omit future Expenses, Income and both Transfer legs', async () => {
   const today = day(2025, 2, 1);
   const baseline = await accountBalances(today);
-  try {
-    add(80, 'EXPENSE', 101, today + 1, 1, 1);
-    add(81, 'INCOME', 203, today + 1, 2, 2);
-    add(82, 'TRANSFER', 307, today + 1, 1, null, 0, 2);
-    add(83, 'TRANSFER', 409, today + 1, 2, null, 0, 1);
-    add(84, 'EXPENSE', 503, today + 1, 4);
-    assert.deepEqual(await accountBalances(today), baseline);
-    assert.deepEqual(
-      await accountBalances(today + 1),
-      baseline.map((row) => ({
-        ...row,
-        balanceMinor: row.balanceMinor + ({ 1: 1, 2: 101, 4: -503 }[row.id] ?? 0),
-      })),
-    );
-  } finally {
-    sqlite.prepare('DELETE FROM transactions WHERE id BETWEEN 80 AND 84').run();
-  }
+  add(80, 'EXPENSE', 101, today + 1, 1, 1);
+  add(81, 'INCOME', 203, today + 1, 2, 2);
+  add(82, 'TRANSFER', 307, today + 1, 1, null, 0, 2);
+  add(83, 'TRANSFER', 409, today + 1, 2, null, 0, 1);
+  add(84, 'EXPENSE', 503, today + 1, 4);
+  assert.deepEqual(await accountBalances(today), baseline);
+  assert.deepEqual(
+    await accountBalances(today + 1),
+    baseline.map((row) => ({
+      ...row,
+      balanceMinor: row.balanceMinor + ({ 1: 1, 2: 101, 4: -503 }[row.id] ?? 0),
+    })),
+  );
 });
 
 test('default balance cutoff follows the local date across midnight in different timezones', async (t) => {
@@ -215,25 +216,21 @@ test('range reports scope both totals to one Account, excluding transfers and ex
 });
 
 test('Account scope does not combine another Account using the same Currency', async () => {
-  try {
-    add(90, 'EXPENSE', 700, day(2025, 1, 15), 2, 1);
-    add(91, 'INCOME', 900, day(2025, 1, 15), 2, 2);
-    assert.deepEqual(await monthlyReport(2025, 1, 2), {
-      spending: [
-        {
-          categoryId: 1,
-          categoryName: 'Food',
-          topId: 1,
-          topName: 'Food',
-          currencyCode: 'USD',
-          amountMinor: 700,
-        },
-      ],
-      summaries: [{ currencyCode: 'USD', incomeMinor: 900, expenseMinor: 700 }],
-    });
-  } finally {
-    sqlite.prepare('DELETE FROM transactions WHERE id IN (90, 91)').run();
-  }
+  add(90, 'EXPENSE', 700, day(2025, 1, 15), 2, 1);
+  add(91, 'INCOME', 900, day(2025, 1, 15), 2, 2);
+  assert.deepEqual(await monthlyReport(2025, 1, 2), {
+    spending: [
+      {
+        categoryId: 1,
+        categoryName: 'Food',
+        topId: 1,
+        topName: 'Food',
+        currencyCode: 'USD',
+        amountMinor: 700,
+      },
+    ],
+    summaries: [{ currencyCode: 'USD', incomeMinor: 900, expenseMinor: 700 }],
+  });
 });
 
 test('calendar months include leap days and December rollover, including years 1–99', async () => {
@@ -246,31 +243,27 @@ test('calendar months include leap days and December rollover, including years 1
     [103, '2024-02-29', 14],
     [104, '2024-03-01', 15],
   ] as const;
-  try {
-    for (const [id, iso, amount] of fixtures) add(id, 'EXPENSE', amount, isoDay(iso), 1, 1);
-    for (const [year, month, amount] of [
-      [1, 1, 11],
-      [99, 12, 12],
-      [100, 1, 13],
-      [2024, 2, 14],
-      [2024, 3, 15],
-    ]) {
-      assert.deepEqual(await monthlyReport(year, month, 1), {
-        spending: [
-          {
-            categoryId: 1,
-            categoryName: 'Food',
-            topId: 1,
-            topName: 'Food',
-            currencyCode: 'USD',
-            amountMinor: amount,
-          },
-        ],
-        summaries: [{ currencyCode: 'USD', incomeMinor: 0, expenseMinor: amount }],
-      });
-    }
-  } finally {
-    sqlite.prepare('DELETE FROM transactions WHERE id >= 100').run();
+  for (const [id, iso, amount] of fixtures) add(id, 'EXPENSE', amount, isoDay(iso), 1, 1);
+  for (const [year, month, amount] of [
+    [1, 1, 11],
+    [99, 12, 12],
+    [100, 1, 13],
+    [2024, 2, 14],
+    [2024, 3, 15],
+  ]) {
+    assert.deepEqual(await monthlyReport(year, month, 1), {
+      spending: [
+        {
+          categoryId: 1,
+          categoryName: 'Food',
+          topId: 1,
+          topName: 'Food',
+          currencyCode: 'USD',
+          amountMinor: amount,
+        },
+      ],
+      summaries: [{ currencyCode: 'USD', incomeMinor: 0, expenseMinor: amount }],
+    });
   }
 });
 
@@ -296,32 +289,28 @@ test('range reports reject invalid ranges and Account identifiers', async () => 
 });
 
 test('range reports give each Category the Category at the top of its tree', async () => {
-  try {
-    sqlite.exec(`INSERT INTO categories (id, name, type, parentId) VALUES
-      (40, 'Groceries', 'EXPENSE', 1), (41, 'Fruit', 'EXPENSE', 40),
-      (42, 'Loop A', 'EXPENSE', 43), (43, 'Loop B', 'EXPENSE', 42)`);
-    add(110, 'EXPENSE', 30, day(2025, 3, 2), 1, 40);
-    add(111, 'EXPENSE', 20, day(2025, 3, 3), 1, 41);
-    add(112, 'EXPENSE', 5, day(2025, 3, 4), 1, 42);
-    add(113, 'EXPENSE', 7, day(2025, 3, 31), 1, 1);
-    const { spending } = await rangeReport(day(2025, 3, 2), day(2025, 4, 1));
-    assert.deepEqual(
-      spending.map((row) => [row.categoryName, row.topId, row.topName, row.amountMinor]),
-      [
-        ['Groceries', 1, 'Food', 30],
-        ['Fruit', 1, 'Food', 20],
-        ['Food', 1, 'Food', 7],
-        ['Loop A', 42, 'Loop A', 5],
-      ],
-    );
-    const firstDay = await rangeReport(day(2025, 3, 2), day(2025, 3, 3));
-    assert.deepEqual(
-      firstDay.spending.map((row) => row.amountMinor),
-      [30],
-    );
-  } finally {
-    sqlite.exec('DELETE FROM transactions WHERE id >= 110; DELETE FROM categories WHERE id >= 40');
-  }
+  sqlite.exec(`INSERT INTO categories (id, name, type, parentId) VALUES
+    (40, 'Groceries', 'EXPENSE', 1), (41, 'Fruit', 'EXPENSE', 40),
+    (42, 'Loop A', 'EXPENSE', 43), (43, 'Loop B', 'EXPENSE', 42)`);
+  add(110, 'EXPENSE', 30, day(2025, 3, 2), 1, 40);
+  add(111, 'EXPENSE', 20, day(2025, 3, 3), 1, 41);
+  add(112, 'EXPENSE', 5, day(2025, 3, 4), 1, 42);
+  add(113, 'EXPENSE', 7, day(2025, 3, 31), 1, 1);
+  const { spending } = await rangeReport(day(2025, 3, 2), day(2025, 4, 1));
+  assert.deepEqual(
+    spending.map((row) => [row.categoryName, row.topId, row.topName, row.amountMinor]),
+    [
+      ['Groceries', 1, 'Food', 30],
+      ['Fruit', 1, 'Food', 20],
+      ['Food', 1, 'Food', 7],
+      ['Loop A', 42, 'Loop A', 5],
+    ],
+  );
+  const firstDay = await rangeReport(day(2025, 3, 2), day(2025, 3, 3));
+  assert.deepEqual(
+    firstDay.spending.map((row) => row.amountMinor),
+    [30],
+  );
 });
 
 test('range report boundaries do not shift with the local timezone', async () => {
