@@ -129,6 +129,10 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
     currency: useDeferredValue(currency),
   };
   const key = requestKey(deferred);
+  const reportRead = useQuery({
+    ...rangeReportQuery(deferred.range, deferred.accountId),
+    enabled: false,
+  });
   const title = rangeTitle(range, today, settings);
   const change = (next: ReportRange) => {
     reset();
@@ -229,13 +233,21 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
               muted={key !== requestKey(request)}
             />
           </QueryBoundary>
-          <TrendCards
-            accountId={deferred.accountId}
-            currency={deferred.currency}
-            monthStart={settings.monthStart}
-            today={today}
-            muted={deferred.accountId !== accountId || deferred.currency !== currency}
-          />
+          {/*
+            The Trend cards do not suspend while the report loads. When Totals and the cards
+            suspend together on thrown promises and the range changes, React 19.3 can retry them
+            without end: https://github.com/react/react/issues/37556
+            Remove this check when React fixes that issue.
+          */}
+          {reportRead.status !== 'pending' && (
+            <TrendCards
+              accountId={deferred.accountId}
+              currency={deferred.currency}
+              monthStart={settings.monthStart}
+              today={today}
+              muted={deferred.accountId !== accountId || deferred.currency !== currency}
+            />
+          )}
         </>
       )}
       <Note>

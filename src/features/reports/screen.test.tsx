@@ -557,31 +557,40 @@ describe('a change of range', () => {
     expect(await screen.findByLabelText('Income, $220.00')).toBeOnTheScreen();
   });
 
-  // The Trend cards load first. When they and the first report read suspend together, a change
-  // of range makes React 19.3 retry the render without end: https://github.com/react/react/issues/37556
+  test('during the first report read and the Trend reads shows the totals of the new range', async () => {
+    const user = userEvent.setup();
+    const read = holdQueries(reportsReadTables.spending);
+    await renderScreen();
+    await screen.findByRole('button', { name: 'Choose range, March 2026' });
+
+    await user.press(screen.getByRole('button', { name: 'Previous range' }));
+    await screen.findByRole('button', { name: 'Choose range, February 2026' });
+    await act(async () => read.release());
+
+    expect(await screen.findByLabelText('Income, $220.00')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: /^Pace, / })).toBeOnTheScreen();
+  });
+
   test('during a pending read shows only the totals of the new range', async () => {
     const user = userEvent.setup();
     await addIncome(cash, 33000, localNoon(2026, 1, 10));
-    await addIncome(cash, 44000, localNoon(2025, 12, 10));
     const view = await renderScreen();
     await screen.findByLabelText('Income, $120.00');
 
+    const february = holdQueries(reportsReadTables.spending);
     await user.press(screen.getByRole('button', { name: 'Previous range' }));
-    await screen.findByLabelText('Income, $220.00');
+    await screen.findByRole('button', { name: 'Choose range, February 2026' });
     const january = holdQueries(reportsReadTables.spending);
     await user.press(screen.getByRole('button', { name: 'Previous range' }));
     await screen.findByRole('button', { name: 'Choose range, January 2026' });
-    const december = holdQueries(reportsReadTables.spending);
-    await user.press(screen.getByRole('button', { name: 'Previous range' }));
-    await screen.findByRole('button', { name: 'Choose range, December 2025' });
-    await act(async () => december.release());
-    expect(await screen.findByLabelText('Income, $440.00')).toBeOnTheScreen();
-
     await act(async () => january.release());
+    expect(await screen.findByLabelText('Income, $330.00')).toBeOnTheScreen();
+
+    await act(async () => february.release());
     await waitFor(() => expect(view.client.isFetching()).toBe(0));
-    expect(screen.getByLabelText('Income, $440.00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Income, $330.00')).toBeOnTheScreen();
     expect(
-      screen.queryByLabelText('Income, $330.00', { includeHiddenElements: true }),
+      screen.queryByLabelText('Income, $220.00', { includeHiddenElements: true }),
     ).not.toBeOnTheScreen();
   });
 
@@ -604,6 +613,6 @@ test('the Trend label says that the range does not change the cards', async () =
   await addMarch();
   await renderScreen();
   await screen.findByLabelText('Income, $120.00');
-  expect(screen.getByText('The range does not change these.')).toBeOnTheScreen();
+  expect(await screen.findByText('The range does not change these.')).toBeOnTheScreen();
   expect(screen.getAllByRole('radio', { name: /^Show / })).toHaveLength(2);
 });
