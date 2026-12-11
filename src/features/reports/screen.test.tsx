@@ -1,3 +1,4 @@
+import type { QueryKey } from '@tanstack/react-query';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { archiveAccount, deleteAccount, setFavoriteAccount } from '@/lib/accounts';
@@ -13,7 +14,7 @@ import {
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { localNoon } from '@/test/days';
-import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
+import { cachedReads, fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
 import { ReportsScreen } from './index';
 import { reportSettings, saveFiscalStart } from './read-reports.ts';
@@ -86,10 +87,16 @@ async function addMarch() {
 /** Cash gets $220.00 in February. */
 const addFebruary = () => addIncome(cash, 22000, localNoon(2026, 2, 10));
 
+/** The Pace card with only the Expenses of `addMarch()`. */
+const marchPace = /^Pace, \$35\.00 so far, Needs 3 full months · 3 more/;
+
 /** The 2nd day of each month from December to February. */
 const usualMonths = [localNoon(2025, 12, 2), localNoon(2026, 1, 2), localNoon(2026, 2, 2)];
 
 const renderScreen = () => renderWithQueries(<ReportsScreen />);
+
+/** The name of a Reports read, such as `range` in `['reports', 'range', ...]`. */
+const readName = ([, name]: QueryKey) => name;
 
 async function chooseAccount(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
@@ -108,9 +115,7 @@ test.each([
     await screen.findByRole('button', { name: /^Net worth, / });
     const hold = holdQueries(reportsReadTables[read]);
     await act(async () => void view.client.invalidateQueries());
-    await waitFor(() =>
-      expect(fetchingReads(view.client, ([, name]) => name).sort()).toEqual(names),
-    );
+    await waitFor(() => expect(fetchingReads(view.client, readName).sort()).toEqual(names));
     await act(async () => hold.release());
   },
 );
@@ -128,6 +133,25 @@ test('first load shows a skeleton and then the totals of this month in the main 
   expect(screen.getByRole('button', { name: 'Choose range, March 2026' })).toBeOnTheScreen();
   expect(screen.getByRole('radio', { name: 'Show USD' })).toBeChecked();
   expect(screen.queryByLabelText('Loading reports')).not.toBeOnTheScreen();
+});
+
+test('first load starts the report read and the Trend reads together', async () => {
+  await addMarch();
+  const read = holdQueries(reportsReadTables.spending);
+  const view = await renderScreen();
+
+  await waitFor(() =>
+    expect(fetchingReads(view.client, readName).sort()).toEqual(['range', 'trend']),
+  );
+  expect(cachedReads(view.client, readName).sort()).toEqual([
+    'accounts',
+    'netWorth',
+    'range',
+    'settings',
+    'trend',
+  ]);
+  await act(async () => read.release());
+  expect(await screen.findByRole('button', { name: marchPace })).toBeOnTheScreen();
 });
 
 test('the arrows move the range by one month, and the next arrow stops at this month', async () => {
@@ -568,7 +592,7 @@ describe('a change of range', () => {
     await act(async () => read.release());
 
     expect(await screen.findByLabelText('Income, $220.00')).toBeOnTheScreen();
-    expect(await screen.findByRole('button', { name: /^Pace, / })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: marchPace })).toBeOnTheScreen();
   });
 
   test('during a pending read shows only the totals of the new range', async () => {
@@ -613,6 +637,6 @@ test('the Trend label says that the range does not change the cards', async () =
   await addMarch();
   await renderScreen();
   await screen.findByLabelText('Income, $120.00');
-  expect(await screen.findByText('The range does not change these.')).toBeOnTheScreen();
+  expect(screen.getByText('The range does not change these.')).toBeOnTheScreen();
   expect(screen.getAllByRole('radio', { name: /^Show / })).toHaveLength(2);
 });

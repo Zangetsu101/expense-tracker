@@ -26,6 +26,14 @@ export async function renderWithQueries(ui: ReactElement, client = createQueryCl
   return { ...view, client };
 }
 
+/** Returns the name of each read in the cache. `readName` works as in `fetchingReads`. */
+export function cachedReads(client: QueryClient, readName: (key: QueryKey) => unknown) {
+  return client
+    .getQueryCache()
+    .getAll()
+    .map((query) => readName(query.queryKey));
+}
+
 /**
  * Returns the name of each read that is fetching. `readName` gets the name from a query key. A
  * test that holds one table can then check that only the read that owns the table waits.

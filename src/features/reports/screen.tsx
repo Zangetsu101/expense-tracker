@@ -31,7 +31,7 @@ import {
   type ReportRange,
 } from './range.ts';
 import { saveFiscalStart } from './read-reports.ts';
-import { TrendCards } from './trends.tsx';
+import { TrendCards, TrendCardsSkeleton, usePrefetchTrendCards } from './trends.tsx';
 import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
 import {
   LoadError,
@@ -133,6 +133,7 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
     ...rangeReportQuery(deferred.range, deferred.accountId),
     enabled: false,
   });
+  usePrefetchTrendCards({ accountId: deferred.accountId, monthStart: settings.monthStart, today });
   const title = rangeTitle(range, today, settings);
   const change = (next: ReportRange) => {
     reset();
@@ -234,12 +235,15 @@ function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
             />
           </QueryBoundary>
           {/*
-            The Trend cards do not suspend while the report loads. When Totals and the cards
-            suspend together on thrown promises and the range changes, React 19.3 can retry them
-            without end: https://github.com/react/react/issues/37556
-            Remove this check when React fixes that issue.
+            The Trend cards do not suspend while the report loads. Totals and the cards can
+            suspend together on thrown promises. If the range then changes, React 19.3 can retry
+            them without end: https://github.com/react/react/issues/37556
+            Remove this check, the skeleton and the prefetch of the cards when React fixes that
+            issue.
           */}
-          {reportRead.status !== 'pending' && (
+          {reportRead.status === 'pending' ? (
+            <TrendCardsSkeleton />
+          ) : (
             <TrendCards
               accountId={deferred.accountId}
               currency={deferred.currency}
