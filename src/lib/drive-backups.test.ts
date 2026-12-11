@@ -6,8 +6,8 @@ import {
   needsAttention,
   type ConnectedBackupState,
   type DriveBackupState,
-  type DriveFolder,
 } from './drive-backups';
+import { fakeDrive } from '@/test/fake-google';
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -21,62 +21,6 @@ const backupJson = (transactions = 0) =>
     transactions: Array.from({ length: transactions }, (_, id) => ({ id })),
   });
 
-/** An in-memory Drive. Each account has its own folders, as `drive.file` access does. */
-function fakeDrive(clock: () => number) {
-  const files = new Map<
-    string,
-    { account: string; folderId: string; json: string; createdAt: number; transactions: number }
-  >();
-  const folders = new Map<string, string>();
-  let serial = 0;
-  let account = '';
-  const deleted: string[] = [];
-  const drive: DriveFolder = {
-    async findOrCreateFolder() {
-      const existing = folders.get(account);
-      if (existing) return existing;
-      const id = `folder-${++serial}`;
-      folders.set(account, id);
-      return id;
-    },
-    async list(folderId) {
-      return [...files]
-        .filter(([, file]) => file.folderId === folderId)
-        .map(([id, file]) => ({
-          id,
-          createdAt: file.createdAt,
-          size: file.json.length,
-          transactions: file.transactions,
-        }));
-    },
-    async upload(folderId, _name, json, transactions) {
-      if (![...folders.values()].includes(folderId))
-        throw new DriveError('notFound', 'File not found');
-      const id = `file-${++serial}`;
-      files.set(id, { account, folderId, json, createdAt: clock(), transactions });
-      return { id, createdAt: clock() };
-    },
-    async download(id) {
-      const file = files.get(id);
-      if (!file) throw new DriveError('notFound', 'File not found');
-      return file.json;
-    },
-    async remove(id) {
-      deleted.push(id);
-      files.delete(id);
-    },
-  };
-  return {
-    drive,
-    files,
-    folders,
-    deleted,
-    useAccount: (next: string) => {
-      account = next;
-    },
-  };
-}
-
 function setup(email: string | null = 'you@example.com') {
   let state: DriveBackupState = structuredClone(disconnectedState);
   let now = Date.UTC(2026, 10, 7, 12);
@@ -84,19 +28,24 @@ function setup(email: string | null = 'you@example.com') {
   let liveJson = backupJson(2);
   let snapshots = 0;
   const replaced: unknown[] = [];
-  const signIn = jest.fn(async () => {
-    if (!email) return null;
-    google.useAccount(email);
-    return { email, photoUrl: `https://photos.example/${email}` };
-  });
+  let signedIn: string | null = null;
+  let saveError: Error | null = null;
   const deps = {
-    load: jest.fn(async () => structuredClone(state)),
-    save: jest.fn(async (next: DriveBackupState) => {
+    load: async () => structuredClone(state),
+    save: async (next: DriveBackupState) => {
+      if (saveError) throw saveError;
       state = structuredClone(next);
-    }),
-    signIn,
-    signOut: jest.fn(async () => {}),
-    drive: google.drive,
+    },
+    signIn: async () => {
+      if (!email) return null;
+      signedIn = email;
+      google.useAccount(email);
+      return { email, photoUrl: `https://photos.example/${email}` };
+    },
+    signOut: async () => {
+      signedIn = null;
+    },
+    drive: google.folder,
     snapshot: async () => {
       snapshots++;
       return { json: liveJson, transactions: JSON.parse(liveJson).transactions.length };
@@ -122,6 +71,11 @@ function setup(email: string | null = 'you@example.com') {
     setLive: (json: string) => (liveJson = json),
     signInAs: (next: string | null) => {
       email = next;
+    },
+    signedIn: () => signedIn,
+    /** Makes each save of the state reject with `error`, until it is called with `null`. */
+    failSaves: (error: Error | null) => {
+      saveError = error;
     },
   };
 }
@@ -273,7 +227,7 @@ describe('reconnect and account changes', () => {
   test('after Disconnect the same account uses the first-connect rules', async () => {
     const s = await connected();
     expect(await s.backups.disconnect()).toEqual(disconnectedState);
-    expect(s.deps.signOut).toHaveBeenCalled();
+    expect(s.signedIn()).toBeNull();
     expect(s.google.files.size).toBe(1);
     expect((await s.backups.connect()).kind).toBe('backupsFound');
   });
@@ -362,8 +316,8 @@ describe('failures', () => {
   ] as const)('%s keeps the previous backups and records %s', async (error, kind) => {
     const s = await connected();
     const previous = s.state();
-    const upload = s.google.drive.upload;
-    s.google.drive.upload = async () => {
+    const upload = s.google.folder.upload;
+    s.google.folder.upload = async () => {
       throw error;
     };
     s.advance(day);
@@ -373,7 +327,7 @@ describe('failures', () => {
       files: previous.files,
       lastError: { kind, message: error.message },
     });
-    s.google.drive.upload = upload;
+    s.google.folder.upload = upload;
     // After removed access, only a backup that the user starts can try again.
     const recovered = await s.runDue(kind === 'auth');
     expect(recovered.lastError).toBeNull();
@@ -382,7 +336,7 @@ describe('failures', () => {
 
   test('a backup that does not read back the same is removed and reported', async () => {
     const s = await connected();
-    s.google.drive.download = async () => '{';
+    s.google.folder.download = async () => '{';
     s.advance(day);
     const failed = await s.runDue();
     expect(failed.lastError?.message).toBe('Backup verification failed.');
@@ -399,7 +353,7 @@ describe('failures', () => {
     expect(s.state().files).toHaveLength(7);
     expect(s.google.deleted).toEqual([first]);
 
-    s.google.drive.remove = async () => {
+    s.google.folder.remove = async () => {
       expect(s.state().files).toHaveLength(8);
       throw new DriveError('network', 'offline');
     };
@@ -411,7 +365,7 @@ describe('failures', () => {
     });
     expect(cleanupFailure.files).toHaveLength(8);
 
-    s.google.drive.remove = async (id) => {
+    s.google.folder.remove = async (id) => {
       s.google.files.delete(id);
     };
     s.advance(day);
@@ -422,7 +376,7 @@ describe('failures', () => {
   test('a failed backup replaces the warning about older backups', async () => {
     const s = await connected();
     await s.deps.save({ ...s.state(), removalError: { kind: 'network', message: 'offline' } });
-    s.google.drive.upload = async () => {
+    s.google.folder.upload = async () => {
       throw new DriveError('network', 'offline');
     };
     s.advance(day);
@@ -435,15 +389,12 @@ describe('failures', () => {
   test('a failed metadata save never removes recovery points, and the queue recovers', async () => {
     const s = await connected();
     const previous = s.state();
-    const save = s.deps.save.getMockImplementation()!;
-    s.deps.save.mockImplementation(async () => {
-      throw new Error('disk full');
-    });
+    s.failSaves(new Error('disk full'));
     s.advance(day);
     await expect(s.backups.runDue()).rejects.toThrow('disk full');
     expect(s.state()).toEqual(previous);
     expect(s.google.deleted).toEqual([]);
-    s.deps.save.mockImplementation(save);
+    s.failSaves(null);
     expect((await s.runDue()).files).toHaveLength(2);
   });
 
