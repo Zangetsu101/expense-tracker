@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { QueryBoundary } from '@/components/query-error-boundary';
@@ -115,8 +115,27 @@ type Scope = {
   today: number;
 };
 
+type ReadScope = Omit<Scope, 'currency'>;
+
+/** The spending history that Pace and Movers read. */
+const spendingRead = ({ accountId, monthStart, today }: ReadScope) =>
+  trendQuery(accountId ?? null, 'month', monthStart, today);
+
+const netWorthRead = ({ accountId, today }: Omit<ReadScope, 'monthStart'>) =>
+  netWorthQuery(accountId ?? null, today);
+
+/**
+ * Starts the reads of the Trend cards before the cards render. Reports renders the cards only
+ * after the report read settles, because of https://github.com/react/react/issues/37556.
+ * Remove this hook together with that check.
+ */
+export function usePrefetchTrendCards(scope: ReadScope) {
+  usePrefetchQuery(spendingRead(scope));
+  usePrefetchQuery(netWorthRead(scope));
+}
+
 function PaceCard({ accountId, currency, monthStart, today }: Scope) {
-  const { data } = useSuspenseQuery(trendQuery(accountId ?? null, 'month', monthStart, today));
+  const { data } = useSuspenseQuery(spendingRead({ accountId, monthStart, today }));
   const pace = paceResult(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('pace', accountId, currency));
   if (pace.status === 'notEnough')
@@ -153,7 +172,7 @@ function PaceCard({ accountId, currency, monthStart, today }: Scope) {
 }
 
 function MoversCard({ accountId, currency, monthStart, today }: Scope) {
-  const { data } = useSuspenseQuery(trendQuery(accountId ?? null, 'month', monthStart, today));
+  const { data } = useSuspenseQuery(spendingRead({ accountId, monthStart, today }));
   const movers = periodSoFar(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('movers', accountId, currency));
   if (movers.status === 'notEnough')
@@ -189,7 +208,7 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
 
 /** One total, or one total and one line for each Currency when no Display Rate combines them. */
 function NetWorthCard({ accountId, currency, today }: Omit<Scope, 'monthStart'>) {
-  const { data } = useSuspenseQuery(netWorthQuery(accountId ?? null, today));
+  const { data } = useSuspenseQuery(netWorthRead({ accountId, today }));
   const { series } = netWorth(data, 12);
   const [first] = series;
   const manyCurrencies = series.length > 1;
@@ -222,44 +241,63 @@ function NetWorthCard({ accountId, currency, today }: Omit<Scope, 'monthStart'>)
   );
 }
 
+const trendTitles = ['Pace', 'Movers', 'Net worth'] as const;
+
+function TrendsHeader() {
+  return (
+    <View style={{ gap: theme.spacing.xs }}>
+      <Text
+        style={{
+          color: c.muted,
+          fontSize: theme.type.caption,
+          letterSpacing: 0.7,
+          textTransform: 'uppercase',
+        }}
+      >
+        Trends
+      </Text>
+      <Note>The range does not change these.</Note>
+    </View>
+  );
+}
+
+export function TrendCardsSkeleton() {
+  return (
+    <View style={{ gap: theme.spacing.md }}>
+      <TrendsHeader />
+      {trendTitles.map((title) => (
+        <CardSkeleton key={title} title={title} />
+      ))}
+    </View>
+  );
+}
+
 /**
  * Pace, Movers and Net worth. They follow the Account, but not the range. While the cards
  * of a new Account or Currency load, the old cards stay `muted`.
  */
 export function TrendCards({ muted, ...scope }: Scope & { muted: boolean }) {
-  const cards = [
-    ['Pace', <PaceCard key="pace" {...scope} />],
-    ['Movers', <MoversCard key="movers" {...scope} />],
-    ['Net worth', <NetWorthCard key="net" {...scope} />],
-  ] as const;
+  const cards: Record<(typeof trendTitles)[number], ReactNode> = {
+    Pace: <PaceCard {...scope} />,
+    Movers: <MoversCard {...scope} />,
+    'Net worth': <NetWorthCard {...scope} />,
+  };
   return (
     <View style={{ gap: theme.spacing.md }}>
-      <View style={{ gap: theme.spacing.xs }}>
-        <Text
-          style={{
-            color: c.muted,
-            fontSize: theme.type.caption,
-            letterSpacing: 0.7,
-            textTransform: 'uppercase',
-          }}
-        >
-          Trends
-        </Text>
-        <Note>The range does not change these.</Note>
-      </View>
+      <TrendsHeader />
       <View
         accessibilityElementsHidden={muted}
         importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
         style={{ gap: theme.spacing.md, opacity: muted ? 0.4 : 1 }}
       >
-        {cards.map(([title, card]) => (
+        {trendTitles.map((title) => (
           <QueryBoundary
             key={title}
             resetKey={`${scope.accountId ?? 'all'}-${scope.currency}`}
             pending={<CardSkeleton title={title} />}
             error={(retry) => <LoadError message={`Could not load ${title}.`} retry={retry} />}
           >
-            {card}
+            {cards[title]}
           </QueryBoundary>
         ))}
       </View>

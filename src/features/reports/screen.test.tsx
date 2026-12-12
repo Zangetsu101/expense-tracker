@@ -1,3 +1,4 @@
+import type { QueryKey } from '@tanstack/react-query';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { archiveAccount, deleteAccount, setFavoriteAccount } from '@/lib/accounts';
@@ -13,7 +14,7 @@ import {
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { localNoon } from '@/test/days';
-import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
+import { cachedReads, fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
 import { ReportsScreen } from './index';
 import { reportSettings, saveFiscalStart } from './read-reports.ts';
@@ -86,10 +87,16 @@ async function addMarch() {
 /** Cash gets $220.00 in February. */
 const addFebruary = () => addIncome(cash, 22000, localNoon(2026, 2, 10));
 
+/** The Pace card with only the Expenses of `addMarch()`. */
+const marchPace = /^Pace, \$35\.00 so far, Needs 3 full months · 3 more/;
+
 /** The 2nd day of each month from December to February. */
 const usualMonths = [localNoon(2025, 12, 2), localNoon(2026, 1, 2), localNoon(2026, 2, 2)];
 
 const renderScreen = () => renderWithQueries(<ReportsScreen />);
+
+/** The name of a Reports read, such as `range` in `['reports', 'range', ...]`. */
+const readName = ([, name]: QueryKey) => name;
 
 async function chooseAccount(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
@@ -108,9 +115,7 @@ test.each([
     await screen.findByRole('button', { name: /^Net worth, / });
     const hold = holdQueries(reportsReadTables[read]);
     await act(async () => void view.client.invalidateQueries());
-    await waitFor(() =>
-      expect(fetchingReads(view.client, ([, name]) => name).sort()).toEqual(names),
-    );
+    await waitFor(() => expect(fetchingReads(view.client, readName).sort()).toEqual(names));
     await act(async () => hold.release());
   },
 );
@@ -128,6 +133,25 @@ test('first load shows a skeleton and then the totals of this month in the main 
   expect(screen.getByRole('button', { name: 'Choose range, March 2026' })).toBeOnTheScreen();
   expect(screen.getByRole('radio', { name: 'Show USD' })).toBeChecked();
   expect(screen.queryByLabelText('Loading reports')).not.toBeOnTheScreen();
+});
+
+test('first load starts the report read and the Trend reads together', async () => {
+  await addMarch();
+  const read = holdQueries(reportsReadTables.spending);
+  const view = await renderScreen();
+
+  await waitFor(() =>
+    expect(fetchingReads(view.client, readName).sort()).toEqual(['range', 'trend']),
+  );
+  expect(cachedReads(view.client, readName).sort()).toEqual([
+    'accounts',
+    'netWorth',
+    'range',
+    'settings',
+    'trend',
+  ]);
+  await act(async () => read.release());
+  expect(await screen.findByRole('button', { name: marchPace })).toBeOnTheScreen();
 });
 
 test('the arrows move the range by one month, and the next arrow stops at this month', async () => {
@@ -557,31 +581,40 @@ describe('a change of range', () => {
     expect(await screen.findByLabelText('Income, $220.00')).toBeOnTheScreen();
   });
 
-  // The Trend cards load first. When they and the first report read suspend together, a change
-  // of range makes React 19.3 retry the render without end: https://github.com/react/react/issues/37556
+  test('during the first report read and the Trend reads shows the totals of the new range', async () => {
+    const user = userEvent.setup();
+    const read = holdQueries(reportsReadTables.spending);
+    await renderScreen();
+    await screen.findByRole('button', { name: 'Choose range, March 2026' });
+
+    await user.press(screen.getByRole('button', { name: 'Previous range' }));
+    await screen.findByRole('button', { name: 'Choose range, February 2026' });
+    await act(async () => read.release());
+
+    expect(await screen.findByLabelText('Income, $220.00')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: marchPace })).toBeOnTheScreen();
+  });
+
   test('during a pending read shows only the totals of the new range', async () => {
     const user = userEvent.setup();
     await addIncome(cash, 33000, localNoon(2026, 1, 10));
-    await addIncome(cash, 44000, localNoon(2025, 12, 10));
     const view = await renderScreen();
     await screen.findByLabelText('Income, $120.00');
 
+    const february = holdQueries(reportsReadTables.spending);
     await user.press(screen.getByRole('button', { name: 'Previous range' }));
-    await screen.findByLabelText('Income, $220.00');
+    await screen.findByRole('button', { name: 'Choose range, February 2026' });
     const january = holdQueries(reportsReadTables.spending);
     await user.press(screen.getByRole('button', { name: 'Previous range' }));
     await screen.findByRole('button', { name: 'Choose range, January 2026' });
-    const december = holdQueries(reportsReadTables.spending);
-    await user.press(screen.getByRole('button', { name: 'Previous range' }));
-    await screen.findByRole('button', { name: 'Choose range, December 2025' });
-    await act(async () => december.release());
-    expect(await screen.findByLabelText('Income, $440.00')).toBeOnTheScreen();
-
     await act(async () => january.release());
+    expect(await screen.findByLabelText('Income, $330.00')).toBeOnTheScreen();
+
+    await act(async () => february.release());
     await waitFor(() => expect(view.client.isFetching()).toBe(0));
-    expect(screen.getByLabelText('Income, $440.00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Income, $330.00')).toBeOnTheScreen();
     expect(
-      screen.queryByLabelText('Income, $330.00', { includeHiddenElements: true }),
+      screen.queryByLabelText('Income, $220.00', { includeHiddenElements: true }),
     ).not.toBeOnTheScreen();
   });
 
