@@ -29,6 +29,7 @@ import {
   holdQueriesAfterNextCommit,
 } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
+import { required } from '@/test/required';
 import { renderWithQueries } from '@/test/render-with-queries';
 import TransactionScreen from './screen';
 
@@ -459,7 +460,7 @@ describe('Transaction edit', () => {
     const user = userEvent.setup();
     await renderScreen(await addExpense());
     await openEditor(user);
-    await user.type(screen.getByLabelText('Tags, separated by commas'), 'food');
+    await user.type(screen.getByLabelText('Add a tag'), 'food');
 
     expect(preventRemove()[0]).toBe(true);
     await act(async () => preventRemove()[1]!({ data: { action: { type: 'GO_BACK' } }, repeat }));
@@ -584,7 +585,7 @@ describe('Transaction edit', () => {
     await user.press(screen.getByRole('button', { name: 'Add line item' }));
     await user.type(screen.getByLabelText('Line item 2 name'), 'Free');
     await user.type(screen.getByLabelText('Line item 2 amount'), '0');
-    await user.type(screen.getByLabelText('Tags, separated by commas'), 'food, weekly');
+    await user.type(screen.getByLabelText('Add a tag'), 'food, weekly');
     await fireEvent(screen.getByLabelText('Exclude from reports'), 'valueChange', true);
     await user.press(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled();
@@ -1249,4 +1250,72 @@ test('the edit form of a Dividend offers only Dividend destinations', async () =
   await openEditor(user);
   expect(await screen.findByRole('button', { name: 'Bank, USD' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Card, EUR' })).not.toBeOnTheScreen();
+});
+
+describe('Tags', () => {
+  /** Adds a Food Expense from Cash with these tags, and returns its id. */
+  const addTagged = (tagText: string, input: Partial<QuickAdd> = {}) =>
+    addedId(() =>
+      addQuickTransaction(
+        {
+          type: 'EXPENSE',
+          amountMinor: 1000,
+          accountId: cash,
+          categoryId: food,
+          date: dateFromEpochDay(day),
+          note: 'Dinner',
+          ...input,
+        },
+        tagText,
+      ),
+    );
+  const tagId = async (id: number, name: string) =>
+    required(required(await loadEditableTransaction(id)).tags.find((tag) => tag.name === name)).id;
+
+  test('each tag is a chip that opens the Transactions with only that tag', async () => {
+    const user = userEvent.setup();
+    const id = await addTagged('japan-trip, food');
+    await renderScreen(id);
+
+    expect(await screen.findByRole('button', { name: '#japan-trip' })).toBeOnTheScreen();
+    expect(screen.getByText('Tap a tag to see all its Transactions.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: '#food' }));
+
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/transactions',
+      params: { tagId: String(await tagId(id, 'food')) },
+    });
+  });
+
+  test('a Transfer shows its tags as chips too', async () => {
+    const user = userEvent.setup();
+    const id = await addCashToBank({ tagText: 'savings' });
+    await renderScreen(id);
+
+    await user.press(await screen.findByRole('button', { name: '#savings' }));
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/transactions',
+      params: { tagId: String(required(required(await loadTransfer(id)).tags[0]).id) },
+    });
+  });
+
+  test('a Transaction with no tags says so, with no chips', async () => {
+    await renderScreen(await addTagged(''));
+
+    expect(await screen.findByText('No tags')).toBeOnTheScreen();
+    expect(screen.queryByText('Tap a tag to see all its Transactions.')).not.toBeOnTheScreen();
+  });
+
+  test('the card of the reimbursed Expense shows the tags of the Expense', async () => {
+    const rafi = await createPerson('Rafi');
+    const expense = await addTagged('office, reimbursable, client', {
+      shares: [{ personId: rafi.id, amountMinor: 400 }],
+    });
+    await renderScreen(await addReimbursement(expense, rafi.id, 150));
+
+    const card = await screen.findByRole('button', { name: /^Dinner, Food/ });
+    expect(card).toHaveAccessibleName(/Tags: office, reimbursable, client$/);
+    expect(within(card).getByText('#office')).toBeOnTheScreen();
+    expect(within(card).getByText('+1')).toBeOnTheScreen();
+  });
 });

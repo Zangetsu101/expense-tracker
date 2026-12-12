@@ -85,6 +85,10 @@ export function formatMoney(
   return `${sign}${currencySymbol(currency)}${new Intl.NumberFormat('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100)}`;
 }
 
+/** The amount with no sign, as a Transfer amount shows. */
+export const formatUnsignedMoney = (minor: number, currency: string) =>
+  formatMoney('TRANSFER', minor, currency);
+
 export function formatSignedMoney(minor: number, currency: string): string {
   return formatMoney(minor < 0 ? 'EXPENSE' : 'INCOME', Math.abs(minor), currency);
 }

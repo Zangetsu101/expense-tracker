@@ -1,6 +1,6 @@
 import { savedTransferRate, formatTransferRate } from '@/lib/transfer-amounts';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import type { WriteOffEntry } from '@/lib/lending';
 import { lendingKindLabels } from '@/lib/lending-labels';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -206,13 +206,51 @@ function ReceiptNote({ note }: { note: string | null }) {
   );
 }
 
+/** Opens the Transactions screen with only this tag as its filter. */
+const showTag = (tagId: number) =>
+  router.push({ pathname: '/transactions', params: { tagId: String(tagId) } });
+
+/** Each tag is a chip that opens the Transactions with that tag. */
 function ReceiptTags({ tags }: { tags: EditableTransaction['tags'] }) {
   return (
     <View style={{ gap: 8 }}>
       <Label>Tags</Label>
-      <Value muted={!tags.length}>
-        {tags.map((tag) => `#${tag.name}`).join('  ') || 'No tags'}
-      </Value>
+      {tags.length ? (
+        <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {tags.map((tag) => (
+              <Pressable
+                key={tag.id}
+                accessibilityRole="button"
+                accessibilityLabel={`#${tag.name}`}
+                accessibilityHint="Shows all the Transactions with this tag"
+                onPress={() => showTag(tag.id)}
+                style={({ pressed }) => ({
+                  minHeight: 32,
+                  maxWidth: '100%',
+                  justifyContent: 'center',
+                  paddingHorizontal: 11,
+                  paddingVertical: 5,
+                  borderRadius: 14,
+                  backgroundColor: color.raised,
+                  opacity: pressed ? 0.65 : 1,
+                })}
+                hitSlop={6}
+              >
+                <Text style={{ color: color.ink, fontSize: 14 }}>
+                  <Text style={{ color: color.muted }}>#</Text>
+                  {tag.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={{ color: color.muted, fontSize: 12 }}>
+            Tap a tag to see all its Transactions.
+          </Text>
+        </>
+      ) : (
+        <Value muted>No tags</Value>
+      )}
     </View>
   );
 }

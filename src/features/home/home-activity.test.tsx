@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  within,
+} from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { AccessibilityInfo, SectionList, StyleSheet, View, Pressable, Text } from 'react-native';
 import {
@@ -8,7 +16,9 @@ import {
   notifyManager,
   type QueryClient,
 } from '@tanstack/react-query';
+import { database } from '@/lib/database';
 import { createQueryClient } from '@/lib/query-client';
+import { replaceTransactionTags } from '@/lib/tag-store';
 import { addCategory, addExpense, liquid, replaceAccounts } from '@/test/app-data';
 import { required } from '@/test/required';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
@@ -327,6 +337,35 @@ test('search filters the range of the cards in place and can widen to all dates'
   await user.type(screen.getByRole('search'), 'rahim');
   await view.rerender(list(trend(bank)));
   expect(screen.getByRole('search')).toHaveDisplayValue('');
+});
+
+test('Home rows show their tags, and the search of the range matches tag names', async () => {
+  const ramenId = await addLunch(1, { note: 'Ramen' });
+  await replaceTransactionTags(await database(), ramenId, ['food', 'japan-trip', 'dinner']);
+  await addLunch(2, { note: 'Bus' });
+  await addLunch(3, { note: 'japan-trip notes' });
+  await render(list(allAccounts));
+  const user = userEvent.setup();
+  const ramen = await screen.findByRole('button', { name: /^Ramen,/ });
+  expect(within(ramen).getByText('#food')).toBeOnTheScreen();
+  expect(within(ramen).getByText('+1')).toBeOnTheScreen();
+
+  await user.type(screen.getByRole('search'), 'japan');
+  expect(await screen.findByText('2 results')).toBeOnTheScreen();
+  expect(
+    within(screen.getByRole('button', { name: /^Ramen,/ })).getByText('#japan-trip'),
+  ).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^Bus,/ })).not.toBeOnTheScreen();
+
+  await user.clear(screen.getByRole('search'));
+  await user.type(screen.getByRole('search'), '#japan');
+  expect(await screen.findByText('1 result')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^japan-trip notes,/ })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'More filters' }));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/transactions',
+    params: { query: '#japan' },
+  });
 });
 
 test('a new row on screen waits until the list shows it, then slides in', async () => {

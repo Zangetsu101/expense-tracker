@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type TransitionStartFunction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type TransitionStartFunction,
+} from 'react';
 import { Stack } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
@@ -11,6 +18,7 @@ import { formatLineItemAmount } from '@/lib/line-item-amount';
 import type { Person } from '@/lib/lending';
 import { isDividendDestination } from '@/lib/dividends';
 import { parseQuickAddTags } from '@/lib/tag-store';
+import { tagEntryOf, tagEntryText } from '@/lib/tag-entry';
 import {
   AccountField,
   AccountFieldSkeleton,
@@ -24,9 +32,9 @@ import {
   LendingActions,
   NoteField,
   ReportExclusion,
-  TagsField,
   TransferDestinationField,
 } from '@/features/transaction-form/blocks';
+import { TagsField } from '@/features/transaction-form/tags-field';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
   AddLineItemButton,
@@ -134,7 +142,8 @@ export function EditForm({
   const [destination, setDestination] = useState(initial.destination);
   const [date, setDate] = useState(initial.date);
   const [note, setNote] = useState(initial.note);
-  const [tags, setTags] = useState(initial.tags ?? '');
+  const [tags, setTags] = useState(() => tagEntryOf(initial.tags ?? ''));
+  const tagText = tagEntryText(tags);
   const [categoryId, setCategoryId] = useState(initial.categoryId);
   const [person, setPerson] = useState<Person | undefined>(initial.person);
   const [personSearch, setPersonSearch] = useState('');
@@ -145,6 +154,7 @@ export function EditForm({
   const [excluded, setExcluded] = useState(initial.excluded);
   const [items, setItems] = useState(initial.items);
   const [committed, setCommitted] = useState(false);
+  const formScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [error, setError] = useState('');
 
   const isDividend = !!editable?.dividendInvestmentName;
@@ -190,7 +200,7 @@ export function EditForm({
     destination?.id !== initial.destination?.id ||
     day !== receipt.date ||
     note !== initial.note ||
-    tags !== (initial.tags ?? '') ||
+    tagText !== (initial.tags ?? '') ||
     categoryId !== initial.categoryId ||
     person?.id !== initial.person?.id ||
     action !== initial.action ||
@@ -215,7 +225,7 @@ export function EditForm({
   let lineItems: ReturnType<typeof parseItems> = [];
   let validationError = '';
   try {
-    if (tags !== initial.tags && tags.trim()) parseQuickAddTags(tags);
+    if (tagText !== initial.tags && tagText) parseQuickAddTags(tagText);
     if (supportsItems) {
       if (!canAddItems && items.some(({ id }) => id === undefined))
         throw new Error('Remove the new Line Items before saving.');
@@ -259,7 +269,7 @@ export function EditForm({
             destination,
             day,
             note,
-            tags,
+            tags: tagText,
             categoryId,
             person,
             action,
@@ -351,6 +361,7 @@ export function EditForm({
             </View>
           )}
           <ScrollView
+            ref={formScroll}
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={dismiss}
@@ -477,7 +488,14 @@ export function EditForm({
                 onChange={setDate}
               />
               <NoteField value={note} disabled={locked} onChange={setNote} />
-              {!writeOff && <TagsField value={tags} disabled={locked} onChange={setTags} />}
+              {!writeOff && (
+                <TagsField
+                  value={tags}
+                  disabled={locked}
+                  scrollRef={formScroll}
+                  onChange={setTags}
+                />
+              )}
               {supportsItems && (
                 <LineItemsBlock
                   items={items}

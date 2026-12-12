@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { registerHooks } from 'node:module';
 import { addTransaction, type TestTransaction } from '../test/ledger-rows.ts';
+import { expoQueries } from '../test/expo-queries.ts';
 import { required } from '../test/required.ts';
 import type { ListRecord } from './transaction-list.ts';
 import type { SearchFilters } from './transaction-search.ts';
@@ -24,8 +25,11 @@ registerHooks({
     return next(url, context);
   },
 });
-const { searchStatement, validDate, parseAmountMinor } = await import('./transaction-search.ts');
+const { searchStatement, searchTotals, validDate, parseAmountMinor } =
+  await import('./transaction-search.ts');
 const { transactionTitle } = await import('./transaction-format.ts');
+const { listRow } = await import('./transaction-list.ts');
+const { readTagCounts } = await import('./tag-store.ts');
 
 const db = new DatabaseSync(':memory:');
 db.exec(legsSchema);
@@ -250,4 +254,141 @@ test('search matches the people and the Category of the reimbursed Expense, as H
   assert.deepEqual(ids('rafi'), [61], 'the payer');
   assert.deepEqual(ids('sam'), [62], 'the person of a lending row');
   assert.deepEqual(ids('snacks'), [61, 60], 'the Category path of the reimbursed Expense');
+});
+
+/**
+ * Returns a new database with tagged Transactions: three for #japan-trip in two Currencies,
+ * one of them an Income and one a Transfer, and one for #office.
+ */
+function taggedLedger() {
+  const fresh = new DatabaseSync(':memory:');
+  fresh.exec(legsSchema);
+  fresh.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (1,'Cash','BDT'),(2,'Card','USD');
+    INSERT INTO categories (id, name, type, parentId) VALUES (1,'Travel','EXPENSE',NULL);
+    INSERT INTO tags (id, name) VALUES (1,'japan-trip'),(2,'office'),(3,'reimbursable');`);
+  const rows: TestTransaction[] = [
+    { id: 1, type: 'EXPENSE', amountMinor: 1850, date: 20010, accountId: 1, note: 'ramen' },
+    { id: 2, type: 'EXPENSE', amountMinor: 2500, date: 20012, accountId: 2, note: 'Suica' },
+    { id: 3, type: 'INCOME', amountMinor: 1200, date: 20013, accountId: 1, note: 'Hotel refund' },
+    { id: 4, type: 'TRANSFER', amountMinor: 900, date: 20014, accountId: 1, transferAccountId: 2 },
+    { id: 5, type: 'EXPENSE', amountMinor: 720, date: 20011, accountId: 1, note: 'Lunch' },
+    {
+      id: 6,
+      type: 'EXPENSE',
+      amountMinor: 300,
+      date: 20009,
+      accountId: 1,
+      note: 'Trip snacks',
+      excludeFromReport: 1,
+    },
+    { id: 7, type: 'EXPENSE', amountMinor: 50, date: 20015, accountId: 1, note: 'office pens' },
+  ];
+  for (const row of rows) addTransaction(fresh, row);
+  fresh.exec(`INSERT INTO transaction_tags (transactionId, tagId) VALUES
+    (1,1),(2,1),(3,1),(4,1),(6,1),(5,2),(5,3);`);
+  return fresh;
+}
+
+test('the text search also matches tag names', () => {
+  const fresh = taggedLedger();
+  const ids = (query: string) => searchRows(fresh, { query }).map((row) => row.id);
+  assert.deepEqual(ids('japan'), [4, 3, 2, 1, 6]);
+  assert.deepEqual(ids('reimb'), [5]);
+  assert.deepEqual(ids('office'), [7, 5], 'the note or a tag');
+});
+
+test('text that starts with # matches tag names only', () => {
+  const fresh = taggedLedger();
+  const ids = (query: string) => searchRows(fresh, { query }).map((row) => row.id);
+  assert.deepEqual(ids('#office'), [5], 'not the note "office pens"');
+  assert.deepEqual(ids('#OFF'), [5]);
+  assert.deepEqual(ids('#trip'), [4, 3, 2, 1, 6]);
+  assert.deepEqual(ids('#18'), [], 'no amount match');
+});
+
+test('a tag filter keeps only the Transactions with that tag, and works with the text', () => {
+  const fresh = taggedLedger();
+  const ids = (patch: Partial<SearchFilters>) => searchRows(fresh, patch).map((row) => row.id);
+  assert.deepEqual(ids({ tagId: 2 }), [5]);
+  assert.deepEqual(ids({ tagId: 1, query: 'refund' }), [3]);
+  assert.deepEqual(ids({ tagId: 2, query: 'reimb' }), [5], 'the filter and the text act as "and"');
+  assert.deepEqual(ids({ tagId: 1, type: 'TRANSFER' }), [4]);
+});
+
+test('a list row has the names of its tags', () => {
+  const fresh = taggedLedger();
+  const rows = searchRows(fresh);
+  const tags = (id: number) => listRow(required(rows.find((row) => row.id === id))).tags;
+  assert.deepEqual(tags(5), ['office', 'reimbursable']);
+  assert.deepEqual(tags(1), ['japan-trip']);
+  assert.equal(tags(7), undefined, 'a row with no tags has no list');
+});
+
+test('the totals of a search count every result and sum the Expenses and Incomes in reports by Currency', async () => {
+  const fresh = taggedLedger();
+  fresh.exec("INSERT INTO people (id, name) VALUES (1, 'Rahim')");
+  addTransaction(fresh, {
+    id: 8,
+    type: 'EXPENSE',
+    amountMinor: 400,
+    date: 20016,
+    accountId: 1,
+    lending: { personId: 1, kind: 'LEND' },
+  });
+  fresh.exec('INSERT INTO transaction_tags (transactionId, tagId) VALUES (8, 1)');
+  const totals = (patch: Partial<SearchFilters>) =>
+    searchTotals(expoQueries(fresh), { query: '', type: 'ALL', accountId: null, ...patch });
+  assert.deepEqual(
+    await totals({ tagId: 1 }),
+    {
+      count: 6,
+      firstDate: 20009,
+      lastDate: 20016,
+      spent: [
+        { currencyCode: 'BDT', amountMinor: 1850 },
+        { currencyCode: 'USD', amountMinor: 2500 },
+      ],
+      received: [{ currencyCode: 'BDT', amountMinor: 1200 }],
+    },
+    'the count and the dates cover every result, but the sums leave out the excluded Expense and the loan',
+  );
+  assert.deepEqual(
+    await totals({ tagId: 1, query: 'ramen' }),
+    {
+      count: 1,
+      firstDate: 20010,
+      lastDate: 20010,
+      spent: [{ currencyCode: 'BDT', amountMinor: 1850 }],
+      received: [],
+    },
+    'the totals follow the search text',
+  );
+  assert.deepEqual(
+    await totals({ tagId: 1, query: 'snacks' }),
+    { count: 1, firstDate: 20009, lastDate: 20009, spent: [], received: [] },
+    'an excluded Expense alone gives no sum',
+  );
+  assert.deepEqual(await totals({ tagId: 99 }), {
+    count: 0,
+    firstDate: null,
+    lastDate: null,
+    spent: [],
+    received: [],
+  });
+});
+
+test('the tag counts put the most used tags first, then order by name', async () => {
+  const fresh = taggedLedger();
+  fresh.exec("INSERT INTO tags (id, name) VALUES (4, 'Unused'), (5, 'gift')");
+  fresh.exec('INSERT INTO transaction_tags (transactionId, tagId) VALUES (7, 5)');
+  assert.deepEqual(
+    (await readTagCounts(expoQueries(fresh))).map(({ name, count }) => [name, count]),
+    [
+      ['japan-trip', 5],
+      ['gift', 1],
+      ['office', 1],
+      ['reimbursable', 1],
+      ['Unused', 0],
+    ],
+  );
 });

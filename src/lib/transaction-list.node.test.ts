@@ -7,6 +7,7 @@ import {
   markMatches,
   matchesSearch,
   type RowScope,
+  rowTags,
   rowView,
   searchSections,
 } from './transaction-list.ts';
@@ -71,6 +72,7 @@ test('a row with a note leads with the note, then the Category and the Account',
     tone: 'normal',
     icon: { kind: 'category', text: '🍔' },
     excluded: false,
+    tags: [],
   });
   assert.equal(rowView(row({ note: 'Lunch' }), trend(cash)).detail, 'Restaurants');
 });
@@ -151,6 +153,7 @@ test('a reimbursement names the payer and the Expense it pays back', () => {
     tone: 'income',
     icon: { kind: 'category', text: '↩' },
     excluded: false,
+    tags: [],
   });
   assert.equal(rowView(reimbursement(), onePace).detail, 'for Coffee · 6 Dec');
 });
@@ -170,6 +173,7 @@ test('a Transfer on All accounts shows its route and a grey amount with no sign'
     tone: 'muted',
     icon: { kind: 'transfer' },
     excluded: false,
+    tags: [],
   });
   assert.equal(rowView(transfer({ note: 'Bill' }), plain).detail, 'Bill');
 });
@@ -201,11 +205,13 @@ test('listRow gathers the reimbursement columns, and leaves them out for other r
     reimbursementExpenseDate: null,
     reimbursementPerson: null,
     reimbursementCategoryPath: null,
+    tags: null,
   };
   assert.deepEqual(listRow({ ...row(), ...columns }), row());
   assert.deepEqual(
     listRow({
       ...row({ type: 'INCOME' }),
+      tags: null,
       reimbursementExpenseId: 9,
       reimbursementExpenseDate: today - 2,
       reimbursementPerson: null,
@@ -221,6 +227,41 @@ test('listRow gathers the reimbursement columns, and leaves them out for other r
       },
     }),
   );
+});
+
+test('listRow reads the tag names, and leaves them out for a row with no tags', () => {
+  const columns = {
+    reimbursementExpenseId: null,
+    reimbursementExpenseDate: null,
+    reimbursementPerson: null,
+    reimbursementCategoryPath: null,
+  };
+  assert.deepEqual(listRow({ ...row(), ...columns, tags: '["japan-trip","food"]' }), {
+    ...row(),
+    tags: ['japan-trip', 'food'],
+  });
+  assert.deepEqual(listRow({ ...row(), ...columns, tags: '[]' }), row());
+});
+
+test('a row view has the tags of the row', () => {
+  assert.deepEqual(rowView(row({ tags: ['office'] }), plain).tags, ['office']);
+  assert.deepEqual(rowView(row(), plain).tags, []);
+  assert.deepEqual(rowView(transfer({ tags: ['move'] }), plain).tags, ['move']);
+  assert.deepEqual(rowView(reimbursement({ tags: ['refund'] }), plain).tags, ['refund']);
+});
+
+test('a row shows at most 2 tags, then the count of the others', () => {
+  assert.deepEqual(rowTags([], ''), { shown: [], more: 0 });
+  assert.deepEqual(rowTags(['a', 'b'], ''), { shown: ['a', 'b'], more: 0 });
+  assert.deepEqual(rowTags(['a', 'b', 'c', 'd', 'e'], ''), { shown: ['a', 'b'], more: 3 });
+});
+
+test('tags that match the search text or the tag filter come first', () => {
+  const tags = ['office', 'reimbursable', 'acme-offsite', 'client', 'dinner'];
+  assert.deepEqual(rowTags(tags, 'DIN'), { shown: ['dinner', 'office'], more: 3 });
+  assert.deepEqual(rowTags(tags, '#cli'), { shown: ['client', 'office'], more: 3 });
+  assert.deepEqual(rowTags(tags, '', 'client'), { shown: ['client', 'office'], more: 3 });
+  assert.deepEqual(rowTags(tags, 'din', 'client'), { shown: ['client', 'dinner'], more: 3 });
 });
 
 test('a day header names the day and its weekday, with the year only for another year', () => {
@@ -239,6 +280,15 @@ test('search matches the note, the Category path, the Accounts and the people', 
   assert.ok(matchesSearch(row({ lendingKind: 'LEND', personName: 'Karim' }), 'kar'));
   assert.ok(matchesSearch(reimbursement(), 'coffee'));
   assert.ok(!matchesSearch(row(), 'bus'));
+});
+
+test('search matches the tag names, and text that starts with # matches them only', () => {
+  const tagged = row({ note: 'office pens', tags: ['japan-trip'] });
+  assert.ok(matchesSearch(tagged, 'JAPAN'));
+  assert.ok(matchesSearch(tagged, '#japan'));
+  assert.ok(matchesSearch(tagged, 'office'));
+  assert.ok(!matchesSearch(tagged, '#office'), 'not the note');
+  assert.ok(!matchesSearch(row({ note: '#japan' }), '#japan'), 'a row with no tags');
 });
 
 test('search sections are days with no totals, newest first, rows in order', () => {

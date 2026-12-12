@@ -10,7 +10,7 @@ import {
 /**
  * A Transaction in a list of Transactions. `categoryEmoji` is the emoji of its Category, or of
  * the parent Category. `excludeFromReport` is 1 for a lending Transaction, and for a
- * reimbursement of an Expense that reports leave out.
+ * reimbursement of an Expense that reports leave out. `tags` is absent when it has no tags.
  */
 export type ListRow = LendingLabel & {
   id: number;
@@ -37,10 +37,15 @@ export type ListRow = LendingLabel & {
     personName: string | null;
     categoryPath: string | null;
   };
+  tags?: string[];
 };
 
-/** A ListRow as SQL reads it, with the reimbursement in flat columns. */
-export type ListRecord = Omit<ListRow, 'reimbursement'> & {
+/**
+ * A ListRow as SQL reads it, with the reimbursement in flat columns and the tag names in a
+ * JSON array.
+ */
+export type ListRecord = Omit<ListRow, 'reimbursement' | 'tags'> & {
+  tags?: string | null;
   reimbursementExpenseId: number | null;
   reimbursementExpenseDate: number | null;
   reimbursementPerson: string | null;
@@ -52,8 +57,11 @@ export function listRow({
   reimbursementExpenseDate: expenseDate,
   reimbursementPerson: personName,
   reimbursementCategoryPath: categoryPath,
-  ...row
+  tags: tagsJson,
+  ...fields
 }: ListRecord): ListRow {
+  const tags: string[] = tagsJson ? JSON.parse(tagsJson) : [];
+  const row: ListRow = tags.length ? { ...fields, tags } : fields;
   return expenseId !== null && expenseDate !== null
     ? { ...row, reimbursement: { expenseId, expenseDate, personName, categoryPath } }
     : row;
@@ -79,6 +87,7 @@ export type RowView = {
   icon: RowIcon;
   /** Reports leave out the row by choice. Lending rows are always left out, so they are not marked. */
   excluded: boolean;
+  tags: string[];
 };
 
 export type ListItem =
@@ -139,7 +148,7 @@ function amountTone(row: ListRow, scope: RowScope): Tone {
 export function rowView(row: ListRow, scope: RowScope): RowView {
   const account = scope.accountId === null ? row.accountName : null;
   const excluded = !!row.excludeFromReport && !row.lendingKind;
-  const { reimbursement } = row;
+  const { reimbursement, tags = [] } = row;
   if (reimbursement)
     return {
       title: reimbursementTitle(reimbursement.personName),
@@ -152,6 +161,7 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
       tone: amountTone(row, scope),
       icon: { kind: 'category', text: '↩' },
       excluded,
+      tags,
     };
   if (row.type === 'TRANSFER')
     return {
@@ -159,6 +169,7 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
       detail: row.note || 'Transfer',
       icon: { kind: 'transfer' },
       excluded: false,
+      tags,
     };
   const note = row.note?.trim();
   let title: string;
@@ -186,6 +197,7 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
         [...(row.categoryName ?? transactionTitle(row))][0].toLocaleUpperCase(),
     },
     excluded,
+    tags,
   };
 }
 
@@ -247,9 +259,45 @@ const searchFields = (row: ListRow) => [
   row.reimbursement?.categoryPath,
 ];
 
+/** Search text that starts with "#" matches tag names only. */
+export const isTagQuery = (query: string) => query.trim().startsWith('#');
+
+/** The search text without the "#" that limits it to tag names. */
+export const searchText = (query: string) => query.trim().replace(/^#/, '');
+
 export function matchesSearch(row: ListRow, query: string): boolean {
-  const needle = query.trim().toLocaleLowerCase();
-  return searchFields(row).some((field) => field?.toLocaleLowerCase().includes(needle));
+  const needle = searchText(query).toLocaleLowerCase();
+  const fields = isTagQuery(query) ? [] : searchFields(row);
+  return [...fields, ...(row.tags ?? [])].some((field) =>
+    field?.toLocaleLowerCase().includes(needle),
+  );
+}
+
+/** A row shows at most this many tags, then "+N". */
+const shownTags = 2;
+
+/**
+ * The tags that a row shows, and the count of the others. The tags that match the search
+ * text or the tag filter come first, so that "+N" never hides a match.
+ */
+export function rowTags(
+  tags: readonly string[],
+  query: string,
+  filterTag?: string,
+): { shown: string[]; more: number } {
+  const needle = searchText(query).toLocaleLowerCase();
+  const rank = (tag: string) => {
+    if (tag === filterTag) return 0;
+    return needle && tag.toLocaleLowerCase().includes(needle) ? 1 : 2;
+  };
+  const ordered = tags
+    .map((tag, index) => ({ tag, index }))
+    .sort((a, b) => rank(a.tag) - rank(b.tag) || a.index - b.index)
+    .map(({ tag }) => tag);
+  return {
+    shown: ordered.slice(0, shownTags),
+    more: Math.max(0, ordered.length - shownTags),
+  };
 }
 
 /** Splits `text` into the parts that match `query` and the parts that do not. */
