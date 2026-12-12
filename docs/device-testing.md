@@ -2,7 +2,7 @@
 
 ## Temporary Maestro flows in Expo Go (Android)
 
-Use temporary Maestro flows in `.scratch/` to verify functionality in Expo Go.
+Use temporary Maestro flows in `.scratch/<feature-slug>/` to verify functionality in Expo Go.
 Read `AGENTS.local.md` to choose a device and find the local tools.
 If a feature is unavailable in Expo Go, notify the user that it was not tested.
 
@@ -17,7 +17,7 @@ the first bundle can take a minute.
    adb -s <serial> reverse tcp:8081 tcp:8081
    ```
 
-2. Write `.scratch/verify.yaml` using this starting point. The link opens this
+2. Write `.scratch/<feature-slug>/verify.yaml` using this starting point. The link opens this
    checkout in Expo Go; the wait confirms Home is ready before your scenario runs.
 
    ```yaml
@@ -43,7 +43,7 @@ the first bundle can take a minute.
 
    ```bash
    MAESTRO_CLI_NO_ANALYTICS=1 maestro --device <serial> test \
-     --debug-output .scratch/maestro .scratch/verify.yaml
+     --debug-output .scratch/<feature-slug>/maestro .scratch/<feature-slug>/verify.yaml
    ```
 
 If Expo Go shows first-run prompts or its developer menu, dismiss them with the
@@ -53,7 +53,7 @@ Maestro. An active inspector can make Maestro fail with
 
 Read selectors from the source and assert visible outcomes.
 
-On failure, inspect `.scratch/maestro` before retrying.
+On failure, inspect `.scratch/<feature-slug>/maestro` before retrying.
 
 ## Android emulator keyboard
 
