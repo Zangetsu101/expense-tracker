@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useOptimistic,
-  useRef,
-  useState,
-  useTransition,
-  type ComponentRef,
-} from 'react';
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   categoriesQuery,
@@ -70,7 +62,7 @@ import {
   principalActions,
   repaymentActions,
 } from '@/features/transaction-form/blocks';
-import { TagsField } from '@/features/transaction-form/tags-field';
+import { TagsField, useFormScroll } from '@/features/transaction-form/tags-field';
 import { PersonBlock } from '@/features/transaction-form/person-block';
 import {
   AddLineItemButton,
@@ -240,7 +232,7 @@ function QuickAddForm() {
   const [error, setError] = useState('');
   // Block a second write before React shows the pending state.
   const writeInFlight = useRef(false);
-  const formScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const formScroll = useFormScroll();
   usePreventRemove(writePending, () => {});
   useEffect(() => {
     if (saved && !writePending) router.back();
@@ -499,7 +491,8 @@ function QuickAddForm() {
             }}
           />
           <ScrollView
-            ref={formScroll}
+            ref={formScroll.ref}
+            onLayout={formScroll.onLayout}
             testID="quick-add-form"
             style={{ flex: 1 }}
             contentInsetAdjustmentBehavior="automatic"
@@ -696,7 +689,7 @@ function QuickAddForm() {
                 onChange={setDate}
               />
               <NoteField value={note} disabled={saving} onChange={setNote} />
-              <TagsField value={tags} disabled={saving} scrollRef={formScroll} onChange={setTags} />
+              <TagsField value={tags} disabled={saving} form={formScroll} onChange={setTags} />
               {categoryMode && (
                 <View style={{ gap: 12 }}>
                   <Disclosure

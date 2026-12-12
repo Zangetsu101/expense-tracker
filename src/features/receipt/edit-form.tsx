@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type TransitionStartFunction,
-} from 'react';
+import { useCallback, useEffect, useState, type TransitionStartFunction } from 'react';
 import { Stack } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AmountInput } from '@/components/amount-input';
@@ -34,7 +27,7 @@ import {
   ReportExclusion,
   TransferDestinationField,
 } from '@/features/transaction-form/blocks';
-import { TagsField } from '@/features/transaction-form/tags-field';
+import { TagsField, useFormScroll } from '@/features/transaction-form/tags-field';
 import { ExpenseLink, type LinkableExpense } from '@/features/transaction-form/expense-link';
 import {
   AddLineItemButton,
@@ -154,7 +147,7 @@ export function EditForm({
   const [excluded, setExcluded] = useState(initial.excluded);
   const [items, setItems] = useState(initial.items);
   const [committed, setCommitted] = useState(false);
-  const formScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const formScroll = useFormScroll();
   const [error, setError] = useState('');
 
   const isDividend = !!editable?.dividendInvestmentName;
@@ -361,7 +354,8 @@ export function EditForm({
             </View>
           )}
           <ScrollView
-            ref={formScroll}
+            ref={formScroll.ref}
+            onLayout={formScroll.onLayout}
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={dismiss}
@@ -489,12 +483,7 @@ export function EditForm({
               />
               <NoteField value={note} disabled={locked} onChange={setNote} />
               {!writeOff && (
-                <TagsField
-                  value={tags}
-                  disabled={locked}
-                  scrollRef={formScroll}
-                  onChange={setTags}
-                />
+                <TagsField value={tags} disabled={locked} form={formScroll} onChange={setTags} />
               )}
               {supportsItems && (
                 <LineItemsBlock

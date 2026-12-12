@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
-import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { ChoiceChip } from '@/components/entry-choices';
 import {
@@ -170,69 +178,72 @@ function TagHintRow({
 
 /** The space between the row under the field and the bottom of the visible form. */
 const keyboardGap = 12;
-/**
- * On Android, the form gets shorter for the keyboard after the keyboard event. A scroll before that
- * stops at the old end of the form.
- */
-const resizeDelayMs = 150;
-type ScrollRef = RefObject<ComponentRef<typeof ScrollView> | null>;
+
+/** The ScrollView of a form, and its visible height. The height changes when the keyboard opens. */
+export type FormScroll = {
+  ref: RefObject<ComponentRef<typeof ScrollView> | null>;
+  height: number;
+  onLayout: (event: LayoutChangeEvent) => void;
+};
+
+/** Gives a form the ref and the `onLayout` for its ScrollView, so that `TagsField` can scroll it. */
+export function useFormScroll(): FormScroll {
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [height, setHeight] = useState(0);
+  return { ref, height, onLayout: (event) => setHeight(event.nativeEvent.layout.height) };
+}
 
 /**
  * While `active` and the keyboard is open, scrolls the form so that all of `field` shows above
  * the keyboard. The form itself only scrolls the focused text input into view, and the row
- * under the input is part of the field.
+ * under the input is part of the field. It checks again when the form gets shorter for the
+ * keyboard, and when the field gets taller for a new line of chips.
  */
 function useAboveKeyboard(
-  scrollRef: ScrollRef | undefined,
+  form: FormScroll | undefined,
   field: RefObject<ComponentRef<typeof View> | null>,
+  fieldHeight: number,
   active: boolean,
 ) {
+  const scrollRef = form?.ref;
+  const formHeight = form?.height;
   useEffect(() => {
-    if (!active) return;
-    const reveal = () => {
-      const scroll = scrollRef?.current;
-      const content = scroll?.getInnerViewRef();
-      if (!scroll || !content || !field.current || !Keyboard.isVisible()) return;
-      scroll.measureInWindow((_left, scrollTop, _width, scrollHeight) =>
-        field.current?.measureInWindow((_x, fieldTop, _w, height) => {
-          const hidden = fieldTop + height + keyboardGap - (scrollTop + scrollHeight);
-          if (hidden <= 0) return;
-          field.current?.measureLayout(content, (_l, contentTop) => {
-            // The field is at `contentTop` in the content and at `fieldTop` on the screen.
-            const offset = contentTop - (fieldTop - scrollTop);
-            scroll.scrollTo({ y: offset + hidden, animated: true });
-          });
-        }),
-      );
-    };
-    reveal();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const shown = Keyboard.addListener('keyboardDidShow', () => {
-      clearTimeout(timer);
-      timer = setTimeout(reveal, resizeDelayMs);
-    });
+    const scroll = scrollRef?.current;
+    const content = scroll?.getInnerViewRef();
+    if (!active || !scroll || !content || !Keyboard.isVisible()) return;
+    // The measures are asynchronous. A blur or a new layout cancels the scroll.
+    let cancelled = false;
+    scroll.measureInWindow((_left, scrollTop, _width, visibleHeight) =>
+      field.current?.measureInWindow((_x, fieldTop, _w, height) => {
+        const hidden = fieldTop + height + keyboardGap - (scrollTop + visibleHeight);
+        if (cancelled || hidden <= 0) return;
+        field.current?.measureLayout(content, (_l, contentTop) => {
+          if (cancelled) return;
+          scroll.scrollTo({ y: contentTop + height + keyboardGap - visibleHeight, animated: true });
+        });
+      }),
+    );
     return () => {
-      clearTimeout(timer);
-      shown.remove();
+      cancelled = true;
     };
-  }, [active, field, scrollRef]);
+  }, [active, field, fieldHeight, formHeight, scrollRef]);
 }
 
 /**
  * Each tag is a chip. A comma, Enter or a suggestion adds a chip. ✕ removes its chip, and
  * Backspace in an empty field removes the last chip. A fixed row under the field always
- * shows tags or a message about the typed text. With `scrollRef`, the form scrolls the
+ * shows tags or a message about the typed text. With `form`, the form scrolls the
  * field and its row above the keyboard, so that you can see the row while you type.
  */
 export function TagsField({
   value,
   disabled,
-  scrollRef,
+  form,
   onChange,
 }: {
   value: TagEntry;
   disabled: boolean;
-  scrollRef?: ScrollRef;
+  form?: FormScroll;
   onChange: (entry: TagEntry) => void;
 }) {
   // The badges and the suggestions wait for the tags. The field works without them.
@@ -240,14 +251,19 @@ export function TagsField({
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const field = useRef<ComponentRef<typeof View>>(null);
   const [focused, setFocused] = useState(false);
-  useAboveKeyboard(scrollRef, field, focused);
+  const [fieldHeight, setFieldHeight] = useState(0);
+  useAboveKeyboard(form, field, fieldHeight, focused);
   const hint = tagHint(value, tags);
   const add = (name: string) => {
     onChange(commitTagText({ ...value, text: name }, tags));
     input.current?.focus();
   };
   return (
-    <View ref={field} style={{ gap: 8 }}>
+    <View
+      ref={field}
+      onLayout={(event) => setFieldHeight(event.nativeEvent.layout.height)}
+      style={{ gap: 8 }}
+    >
       <Text style={{ color: c.muted, fontSize: 12 }}>Tags · optional</Text>
       <Pressable
         accessible={false}
