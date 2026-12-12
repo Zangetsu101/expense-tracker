@@ -18,4 +18,4 @@ For device verification, use temporary Maestro flows in Expo Go; read `docs/devi
 
 ### Scratch folder
 
-`.scratch/` holds local notes, specs and temporary scripts. Git ignores it, but `rg` searches it.
+`.scratch/` holds local notes, specs and temporary scripts. Git ignores it, but `rg` searches it. Put each file, and the output of tools such as Maestro, in the folder of its feature: `.scratch/<feature-slug>/`.
