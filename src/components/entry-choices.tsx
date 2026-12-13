@@ -155,6 +155,7 @@ export function ChoiceChip({
   selected,
   disabled,
   pending = false,
+  lines,
   onPress,
 }: {
   label: string;
@@ -162,6 +163,8 @@ export function ChoiceChip({
   selected?: boolean;
   disabled: boolean;
   pending?: boolean;
+  /** The maximum number of lines in the label. A longer label ends with "…". */
+  lines?: number;
   onPress?: () => void;
 }) {
   return (
@@ -195,7 +198,12 @@ export function ChoiceChip({
           <ActivityIndicator size="small" color={selected ? c.onSelected : c.muted} />
         </View>
       ) : (
-        <Text style={{ color: selected ? c.onSelected : c.text, fontWeight: '600' }}>{label}</Text>
+        <Text
+          numberOfLines={lines}
+          style={{ color: selected ? c.onSelected : c.text, fontWeight: '600' }}
+        >
+          {label}
+        </Text>
       )}
       {!!detail && (
         <Text style={{ color: selected ? c.onSelected : c.muted, fontSize: 12 }}>{detail}</Text>

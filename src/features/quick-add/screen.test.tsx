@@ -171,7 +171,7 @@ test('ranking changes after Done and saving requires choosing a category', async
   expect(button('Save expense')).toBeDisabled();
   await press('Food');
   await type('Note', 'Lunch');
-  await type('Tags, separated by commas', 'food');
+  await type('Add a tag', 'food');
   await press('Save expense');
   expect(await savedTransaction()).toMatchObject({
     type: 'EXPENSE',
@@ -805,7 +805,11 @@ test('a failed person creation in Split rolls back the pending person and keeps 
 const dinnerDay = 20411;
 
 /** Saves a 30.00 Dinner from Cash on 19 November 2025, split with the people, and returns its id. */
-function addDinner(categoryId: number, shares: { personId: number; amountMinor: number }[]) {
+function addDinner(
+  categoryId: number,
+  shares: { personId: number; amountMinor: number }[],
+  tags = '',
+) {
   return addedId(() =>
     addQuickTransaction(
       {
@@ -817,7 +821,7 @@ function addDinner(categoryId: number, shares: { personId: number; amountMinor: 
         note: 'Dinner',
         shares,
       },
-      '',
+      tags,
     ),
   );
 }
@@ -842,10 +846,14 @@ test('links Income through the expense picker, fills the only outstanding share 
   const rafi = (await createPerson('Rafi')).id;
   const nabila = (await createPerson('Nabila')).id;
   const diningOut = await addCategory('Dining out', 'EXPENSE', { parentId: food, emoji: '🍽' });
-  const dinner = await addDinner(diningOut, [
-    { personId: rafi, amountMinor: 1000 },
-    { personId: nabila, amountMinor: 1000 },
-  ]);
+  const dinner = await addDinner(
+    diningOut,
+    [
+      { personId: rafi, amountMinor: 1000 },
+      { personId: nabila, amountMinor: 1000 },
+    ],
+    'friends',
+  );
   await addReimbursement(dinner, rafi, 400);
   await addReimbursement(dinner, nabila, 1000);
   const { mode, amount, press, user, type } = await open();
@@ -858,7 +866,9 @@ test('links Income through the expense picker, fills the only outstanding share 
   await type('Search expenses', '19 Nov');
   await act(async () => expenses.release());
   expect(await screen.findByRole('header', { name: 'Still owed' })).toBeOnTheScreen();
-  await user.press(await screen.findByRole('button', { name: /^Dinner, Dining out/ }));
+  const picked = await screen.findByRole('button', { name: /^Dinner, Dining out/ });
+  expect(within(picked).getByText('#friends')).toBeOnTheScreen();
+  await user.press(picked);
   expect(screen.queryByRole('button', { name: 'Salary' })).toBeNull();
   await waitFor(() => expect(button('Amount')).toHaveAccessibilityValue({ text: '6.00' }));
   await amount(['9']);

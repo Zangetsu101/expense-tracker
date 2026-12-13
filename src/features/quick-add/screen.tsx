@@ -33,6 +33,7 @@ import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { formatAmountMinor } from '@/lib/amount';
 import { isDividendDestination } from '@/lib/dividends';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
+import { emptyTagEntry, tagEntryText } from '@/lib/tag-entry';
 import { lastDividendCategory } from '@/lib/investments';
 import { addTransfer } from '@/lib/transfers';
 import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@/lib/lending';
@@ -57,11 +58,11 @@ import {
   LendingActions,
   NoteField,
   ReportExclusion,
-  TagsField,
   TransferDestinationField,
   principalActions,
   repaymentActions,
 } from '@/features/transaction-form/blocks';
+import { TagsField, useFormScroll } from '@/features/transaction-form/tags-field';
 import { PersonBlock } from '@/features/transaction-form/person-block';
 import {
   AddLineItemButton,
@@ -217,7 +218,8 @@ function QuickAddForm() {
   const [payer, setPayer] = useState<number | null>();
   const reimbursement = mode === 'INCOME' ? linked : null;
   const [note, setNote] = useState('');
-  const [tags, setTags] = useState('');
+  const [tags, setTags] = useState(emptyTagEntry);
+  const tagText = tagEntryText(tags);
   const [items, setItems] = useState<ItemDraft[]>([]);
   const [excluded, setExcluded] = useState(false);
   const [moreOptions, setMoreOptions] = useState(false);
@@ -230,6 +232,7 @@ function QuickAddForm() {
   const [error, setError] = useState('');
   // Block a second write before React shows the pending state.
   const writeInFlight = useRef(false);
+  const formScroll = useFormScroll();
   usePreventRemove(writePending, () => {});
   useEffect(() => {
     if (saved && !writePending) router.back();
@@ -393,7 +396,7 @@ function QuickAddForm() {
               date,
               note: note.trim() || null,
             },
-            tags,
+            tagText,
           );
         } else if (mode === 'TRANSFER') {
           await addTransfer({
@@ -403,7 +406,7 @@ function QuickAddForm() {
             toAccountId: toId!,
             note,
             date,
-            tagText: tags,
+            tagText,
           });
         } else if (mode === 'PERSON') {
           const draft = {
@@ -413,7 +416,7 @@ function QuickAddForm() {
             accountId: account.id,
             date: epochDay(date),
             note,
-            tagText: tags,
+            tagText,
           };
           const result = await saveLendingEntry(draft);
           if (result.status === 'confirmation_required') {
@@ -439,7 +442,7 @@ function QuickAddForm() {
               date,
               note: note.trim() || null,
             },
-            tags,
+            tagText,
           );
         }
         setSaved(true);
@@ -488,6 +491,8 @@ function QuickAddForm() {
             }}
           />
           <ScrollView
+            ref={formScroll.ref}
+            onLayout={formScroll.onLayout}
             testID="quick-add-form"
             style={{ flex: 1 }}
             contentInsetAdjustmentBehavior="automatic"
@@ -684,7 +689,7 @@ function QuickAddForm() {
                 onChange={setDate}
               />
               <NoteField value={note} disabled={saving} onChange={setNote} />
-              <TagsField value={tags} disabled={saving} onChange={setTags} />
+              <TagsField value={tags} disabled={saving} form={formScroll} onChange={setTags} />
               {categoryMode && (
                 <View style={{ gap: 12 }}>
                   <Disclosure

@@ -329,29 +329,6 @@ export function NoteField({
   );
 }
 
-export function TagsField({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: string;
-  disabled: boolean;
-  onChange: (tags: string) => void;
-}) {
-  return (
-    <View style={{ gap: 10 }}>
-      <Label>Tags · optional</Label>
-      <FormInput
-        accessibilityLabel="Tags, separated by commas"
-        placeholder="Comma-separated tags"
-        value={value}
-        onChangeText={onChange}
-        editable={!disabled}
-      />
-    </View>
-  );
-}
-
 export function ReportExclusion({
   excluded,
   inherited,

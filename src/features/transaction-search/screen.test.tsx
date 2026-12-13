@@ -355,12 +355,14 @@ describe('the filter modal', () => {
     await screen.findByRole('button', { name: receipt('Lunch') });
 
     await user.press(screen.getByRole('button', { name: 'Edit filters' }));
-    expect(await screen.findByText('Could not load categories and accounts.')).toBeOnTheScreen();
+    expect(
+      await screen.findByText('Could not load tags, categories and accounts.'),
+    ).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'income' }));
     expect(screen.getByRole('button', { name: 'income' })).toBeSelected();
 
     stopFailing();
-    await user.press(screen.getByRole('button', { name: 'Retry categories and accounts' }));
+    await user.press(screen.getByRole('button', { name: 'Retry tags, categories and accounts' }));
     expect(await screen.findByRole('button', { name: 'Food · expense' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Bank' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'income' })).toBeSelected();
@@ -373,12 +375,12 @@ describe('the filter modal', () => {
     await screen.findByRole('button', { name: receipt('Lunch') });
 
     await user.press(screen.getByRole('button', { name: 'Edit filters' }));
-    expect(screen.getByLabelText('Loading categories and accounts')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Loading tags, categories and accounts')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Show results' })).toBeEnabled();
     await act(async () => options.release());
 
     expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
-    expect(screen.queryByLabelText('Loading categories and accounts')).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText('Loading tags, categories and accounts')).not.toBeOnTheScreen();
   });
 });
 

@@ -11,7 +11,9 @@ import Svg, { Path } from 'react-native-svg';
 import {
   dayLabel,
   markMatches,
+  rowTags,
   rowView,
+  searchText,
   type ListRow,
   type RowIcon,
   type RowScope,
@@ -42,20 +44,69 @@ function Marked({
 }) {
   return (
     <Text numberOfLines={lines} style={style}>
-      {markMatches(text, query).map((part, index) =>
-        part.match ? (
-          <Text key={index} style={{ color: colors.text, backgroundColor: colors.matchTint }}>
-            {part.text}
-          </Text>
-        ) : (
-          part.text
-        ),
-      )}
+      <MatchParts text={text} query={query} />
     </Text>
   );
 }
 
+/** The text with the parts that match `query` in the match tint. Put it inside a `Text`. */
+function MatchParts({ text, query }: { text: string; query: string }) {
+  return markMatches(text, query).map((part, index) =>
+    part.match ? (
+      <Text key={index} style={{ color: colors.text, backgroundColor: colors.matchTint }}>
+        {part.text}
+      </Text>
+    ) : (
+      part.text
+    ),
+  );
+}
+
 const iconSize = 40;
+/** A tag pill in a row is at most this wide. A longer name ends with "…". */
+const tagPillWidth = 150;
+
+/**
+ * The line of tag pills under the second line of a row. The pills are labels, not buttons: a
+ * tap on them opens the Transaction, as a tap on the rest of the row does.
+ */
+function TagLine({
+  tags,
+  query,
+  filterTag,
+}: {
+  tags: string[];
+  query: string;
+  filterTag?: string;
+}) {
+  const { shown, more } = rowTags(tags, query, filterTag);
+  const pill = { fontSize: 12.5, color: colors.muted } as const;
+  return (
+    <View style={{ flexDirection: 'row', gap: 6, overflow: 'hidden', marginTop: 2 }}>
+      {shown.map((tag) => (
+        <View
+          key={tag}
+          style={{
+            maxWidth: tagPillWidth,
+            flexShrink: 1,
+            backgroundColor: colors.raised,
+            borderRadius: 8,
+            paddingHorizontal: 7,
+            paddingVertical: 1,
+          }}
+        >
+          <Text numberOfLines={1} style={pill}>
+            <Text style={{ fontWeight: '600' }}>#</Text>
+            <MatchParts text={tag} query={searchText(query)} />
+          </Text>
+        </View>
+      ))}
+      {more > 0 && (
+        <Text style={[pill, { paddingHorizontal: 2, paddingVertical: 1 }]}>+{more}</Text>
+      )}
+    </View>
+  );
+}
 
 /** A dashed outline marks a row that reports leave out. */
 function Icon({ icon, excluded }: { icon: RowIcon; excluded: boolean }) {
@@ -165,6 +216,8 @@ type RowInteraction = {
   slide?: SlidePhase;
   /** The line under the row. A list leaves it out above and on a Transfer band. */
   hairline?: boolean;
+  /** The name of the tag that filters the list. Its pill comes first. */
+  filterTag?: string;
   onPress: () => void;
 };
 
@@ -189,10 +242,11 @@ function TransactionRowLayout({
   disabled,
   slide,
   hairline = true,
+  filterTag,
   onPress,
   children,
 }: RowInteraction & { view: RowView; children?: ReactNode }) {
-  const { title, detail, owed, excluded } = view;
+  const { title, detail, owed, excluded, tags } = view;
   const transfer = view.icon.kind === 'transfer';
   const slideStyle = useSlide(slide);
   return (
@@ -209,6 +263,7 @@ function TransactionRowLayout({
           view.otherAmount,
           owed,
           excluded && 'Excluded',
+          tags.length > 0 && `Tags: ${tags.join(', ')}`,
         ]
           .filter(Boolean)
           .join(', ')}
@@ -241,6 +296,7 @@ function TransactionRowLayout({
           {detail && (
             <Marked text={detail} query={query} lines={1} style={{ color: colors.muted }} />
           )}
+          {tags.length > 0 && <TagLine tags={tags} query={query} filterTag={filterTag} />}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 3 }}>
           <Text

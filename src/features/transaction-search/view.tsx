@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Skeleton } from '@/components/loading';
@@ -17,8 +18,16 @@ import { listGutter } from '@/components/transaction-row';
 import type { ManagedCategory } from '@/lib/categories';
 import type { Account } from '@/lib/database';
 import { listRow, searchSections, type ListRecord } from '@/lib/transaction-list';
-import { parseAmountMinor, validDate, type SearchFilters } from '@/lib/transaction-search';
-import { countLabel } from '@/lib/transaction-format';
+import {
+  parseAmountMinor,
+  validDate,
+  type CurrencySum,
+  type SearchFilters,
+  type SearchTotals,
+} from '@/lib/transaction-search';
+import { countLabel, formatMoney, formatUnsignedMoney } from '@/lib/transaction-format';
+import { shortDay } from '@/lib/periods';
+import type { TagCount } from '@/lib/tag-entry';
 import { theme } from '@/theme';
 
 const colors = theme.colors;
@@ -27,6 +36,7 @@ export const initialFilters: SearchFilters = {
   type: 'ALL',
   accountId: null,
   categoryId: null,
+  tagId: null,
   datePreset: 'ANY',
   startDate: '',
   endDate: '',
@@ -58,17 +68,20 @@ const inputStyle = {
 
 function Choice({
   label,
+  detail,
   selected,
   onPress,
 }: {
   label: string;
+  /** A muted count after the label. */
+  detail?: string;
   selected: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={[label, detail].filter(Boolean).join(', ')}
       accessibilityState={{ selected }}
       onPress={onPress}
       style={{
@@ -78,7 +91,12 @@ function Choice({
         backgroundColor: selected ? colors.selected : colors.raised,
       }}
     >
-      <Text style={{ color: selected ? colors.onSelected : colors.text }}>{label}</Text>
+      <Text style={{ color: selected ? colors.onSelected : colors.text }}>
+        {label}
+        {detail && (
+          <Text style={{ color: selected ? colors.onSelected : colors.muted }}> {detail}</Text>
+        )}
+      </Text>
     </Pressable>
   );
 }
@@ -127,7 +145,7 @@ export function SearchHeader({
       <SearchField
         value={query}
         label="Search transactions"
-        placeholder="Search note, category or account"
+        placeholder="Search note, category, account or tag"
         filterLabel="Edit filters"
         filterCount={filterCount}
         onChange={onQuery}
@@ -151,16 +169,26 @@ function pathOf(categories: ManagedCategory[], category: ManagedCategory) {
   return names.join(' › ');
 }
 
+/** The name of the tag that filters the results, or `undefined` until the tags are ready. */
+export const filterTagName = (filters: SearchFilters, tags?: TagCount[]) =>
+  tags?.find((tag) => tag.id === filters.tagId)?.name;
+
 /**
- * The filters in use, apart from the search text. A category or account shows "Selected"
- * until its list is ready.
+ * The filters in use, apart from the search text. A tag, category or account shows
+ * "Selected" until its list is ready.
  */
 export function activeFilters(
   filters: SearchFilters,
   accounts?: Account[],
   categories?: ManagedCategory[],
+  tags?: TagCount[],
 ): { label: string; clear: Partial<SearchFilters> }[] {
   const active: { label: string; clear: Partial<SearchFilters> }[] = [];
+  if (filters.tagId != null)
+    active.push({
+      label: `Tag: ${filterTagName(filters, tags) ?? 'Selected'}`,
+      clear: { tagId: null },
+    });
   if (filters.datePreset !== 'ANY')
     active.push({
       label: `Date: ${dates.find((d) => d.value === filters.datePreset)?.label}`,
@@ -242,6 +270,91 @@ export function CountText({ children }: { children: string }) {
   );
 }
 
+const sumText = (sums: CurrencySum[], format: (minor: number, currency: string) => string) =>
+  sums.map((sum) => format(sum.amountMinor, sum.currencyCode)).join(' · ');
+
+/** Old totals are dim and hidden from screen readers, as the old rows are. */
+function OldTotals({
+  stale,
+  style,
+  children,
+}: {
+  stale: boolean;
+  style?: ViewStyle;
+  children: ReactNode;
+}) {
+  return (
+    <View
+      style={[style, { opacity: stale ? 0.4 : 1 }]}
+      accessibilityElementsHidden={stale}
+      importantForAccessibility={stale ? 'no-hide-descendants' : 'auto'}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
+ * The count bar of a tag filter: the count of all results and their date span, then the sum
+ * of the Expenses and of the Incomes in each Currency. It dims with the rows while it is old.
+ */
+export function TagTotals({
+  totals,
+  stale,
+  action,
+}: {
+  totals: SearchTotals;
+  stale: boolean;
+  action: ReactNode;
+}) {
+  const { count, firstDate, lastDate, spent, received } = totals;
+  let span = '';
+  if (firstDate !== null && lastDate !== null)
+    span =
+      firstDate === lastDate
+        ? ` · ${shortDay(firstDate)}`
+        : ` · ${shortDay(firstDate)} – ${shortDay(lastDate)}`;
+  const text = { color: colors.muted, fontSize: 13, fontVariant: ['tabular-nums'] } as const;
+  return (
+    <View style={{ paddingBottom: 4 }}>
+      <CountBar>
+        <OldTotals stale={stale} style={{ flexShrink: 1 }}>
+          <CountText>{`${countLabel(count, 'result', 'results')}${span}`}</CountText>
+        </OldTotals>
+        {action}
+      </CountBar>
+      {(spent.length > 0 || received.length > 0) && (
+        <OldTotals
+          stale={stale}
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            columnGap: 14,
+            paddingHorizontal: listGutter,
+          }}
+        >
+          {spent.length > 0 && (
+            <Text style={text}>
+              Spent{' '}
+              <Text style={{ color: colors.text, fontWeight: '700' }}>
+                {sumText(spent, formatUnsignedMoney)}
+              </Text>
+            </Text>
+          )}
+          {received.length > 0 && (
+            <Text style={text}>
+              Received{' '}
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>
+                {sumText(received, (minor, currency) => formatMoney('INCOME', minor, currency))}
+              </Text>
+            </Text>
+          )}
+        </OldTotals>
+      )}
+    </View>
+  );
+}
+
 export function ClearAllLink({ onPress }: { onPress: () => void }) {
   return (
     <Pressable
@@ -265,6 +378,7 @@ const openReceipt = (id: number) =>
 export function ResultsList({
   rows,
   filters,
+  filterTag,
   stale,
   header,
   footer,
@@ -272,6 +386,8 @@ export function ResultsList({
 }: {
   rows: ListRecord[];
   filters: SearchFilters;
+  /** The name of the tag that filters the results. */
+  filterTag?: string;
   stale: boolean;
   header: ReactNode;
   footer: ReactNode;
@@ -283,6 +399,7 @@ export function ResultsList({
       scope={{ face: 'plain', accountId: filters.accountId }}
       now={new Date()}
       query={filters.query}
+      filterTag={filterTag}
       stale={stale}
       onOpen={openReceipt}
       keyboardShouldPersistTaps="handled"
@@ -418,6 +535,26 @@ export function CategoryChoices({
   );
 }
 
+/** One chip for each tag, with its count. The sheet leaves out the section when there are no tags. */
+export function TagChoices({ tags, draft, changeDraft }: DraftProps & { tags: TagCount[] }) {
+  if (!tags.length) return null;
+  return (
+    <Section title="Tag">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {tags.map((tag) => (
+          <Choice
+            key={tag.id}
+            label={`#${tag.name}`}
+            detail={String(tag.count)}
+            selected={draft.tagId === tag.id}
+            onPress={() => changeDraft({ tagId: draft.tagId === tag.id ? null : tag.id })}
+          />
+        ))}
+      </View>
+    </Section>
+  );
+}
+
 export function AccountChoices({
   accounts,
   draft,
@@ -456,7 +593,10 @@ function ChipSkeletons({ count }: { count: number }) {
 
 export function OptionsSkeleton() {
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="Loading categories and accounts">
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading tags, categories and accounts"
+    >
       <Section title="Category">
         <TextInput
           editable={false}
@@ -478,8 +618,8 @@ export function OptionsError({ retry }: { retry: () => void }) {
   return (
     <View style={{ marginBottom: 16 }}>
       <RetryRow
-        message="Could not load categories and accounts."
-        label="Retry categories and accounts"
+        message="Could not load tags, categories and accounts."
+        label="Retry tags, categories and accounts"
         retry={retry}
       />
     </View>

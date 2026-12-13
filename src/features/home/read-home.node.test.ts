@@ -9,8 +9,9 @@ import type { PeriodSetting } from './period.ts';
 registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
 const { freshDatabase } = await import('../../test/fresh-database.ts');
-const { epochDay } = await import('../../lib/database.ts');
+const { database, epochDay } = await import('../../lib/database.ts');
 const { addTransaction } = await import('../../test/ledger-rows.ts');
+const { replaceTransactionTags } = await import('../../lib/tag-store.ts');
 const {
   expenseReimbursements,
   expensesForReimbursement,
@@ -209,6 +210,21 @@ test('search on all dates matches the note, the Categories, the Accounts and the
   assert.deepEqual(await found(2, 'rahim'), []);
 });
 
+test('Home search also matches tag names, and the rows have their tags', async () => {
+  seedList();
+  await replaceTransactionTags(await database(), 3, ['japan-trip', 'food']);
+  const rows = await homeSearch(null, 'japan');
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.tags]),
+    [[3, ['japan-trip', 'food']]],
+  );
+  assert.deepEqual(
+    (await homeSearch(null, '#food')).map((row) => row.id),
+    [3],
+    'only the tag, not the Category Food',
+  );
+});
+
 /**
  * Replaces the Accounts with Cash (opens at 1000, the favorite), Bank (opens at 0) and Wise
  * (USD, opens at 500), and no settings.
@@ -395,6 +411,7 @@ test('owed amounts decrease only for the matched person and stop at zero', async
     tone: 'income',
     icon: { kind: 'category', text: '↩' },
     excluded: false,
+    tags: [],
   });
   assert.equal(
     required(rows.find((r) => r.id === 1)).categoryPath,

@@ -11,6 +11,7 @@ import {
   type Transaction,
   type TransactionRow,
 } from './ledger.ts';
+import { isTagQuery, searchText } from './transaction-list.ts';
 
 type Reader = Pick<SQLiteDatabase, 'getAllAsync' | 'getFirstAsync'>;
 type Writer = Reader & Pick<SQLiteDatabase, 'runAsync'>;
@@ -67,10 +68,20 @@ export const categoryPathSql = (id: string) => `(WITH RECURSIVE path(id, parentI
   WHERE instr(path.seen, ',' || p.id || ',') = 0
 ) SELECT label FROM path WHERE parentId IS NULL)`;
 
+/** SQL for the tags of the Transaction `t.id`, joined as `tg`. */
+const tagsOfRow = `transaction_tags tt JOIN tags tg ON tg.id = tt.tagId WHERE tt.transactionId = t.id`;
+
+/**
+ * SQL that is 1 when reports leave out the list row `t`: lending, a row that the user
+ * excluded, and a reimbursement of an excluded Expense. Use it with `listRecordSql`.
+ */
+export const excludedSql = `CASE WHEN expense.excludeFromReport = 1 THEN 1 ELSE t.excludeFromReport END`;
+
 /**
  * The columns and joins of a row in a list of Transactions (a `ListRecord`). `t` is a row of
  * `accountTransactions`. `category` is the id of the Category that the row shows. A
- * reimbursement of an Expense that reports leave out is also left out.
+ * reimbursement of an Expense that reports leave out is also left out. `tags` is a JSON array
+ * of the tag names, in the order of the tag ids.
  */
 export function listRecordSql(category = 't.categoryId') {
   return {
@@ -79,12 +90,13 @@ export function listRecordSql(category = 't.categoryId') {
   a.name AS accountName, destination.name AS transferAccountName, a.currencyCode,
   c.name AS categoryName, parent.name AS parentCategoryName, ${categoryPathSql(category)} AS categoryPath,
   COALESCE(NULLIF(c.iconKey, ''), NULLIF(parent.iconKey, '')) AS categoryEmoji, t.note,
-  CASE WHEN expense.excludeFromReport = 1 THEN 1 ELSE t.excludeFromReport END AS excludeFromReport,
+  ${excludedSql} AS excludeFromReport,
   t.lendingKind, person.name AS personName,
   r.expenseId AS reimbursementExpenseId, payer.name AS reimbursementPerson,
   expense.date AS reimbursementExpenseDate,
   ${categoryPathSql('expense.categoryId')} AS reimbursementCategoryPath,
-  (SELECT SUM(s.leftMinor) FROM split_share_progress s WHERE s.expenseId = t.id) AS owedMinor`,
+  (SELECT SUM(s.leftMinor) FROM split_share_progress s WHERE s.expenseId = t.id) AS owedMinor,
+  (SELECT json_group_array(name) FROM (SELECT tg.name FROM ${tagsOfRow} ORDER BY tg.id)) AS tags`,
     joins: `JOIN accounts a ON a.id = t.accountId
   LEFT JOIN accounts destination ON destination.id = t.transferAccountId
   LEFT JOIN categories c ON c.id = ${category}
@@ -98,26 +110,30 @@ export function listRecordSql(category = 't.categoryId') {
 
 /**
  * SQL that matches `query` as plain text in the fields of a list row that a person can read:
- * the note, the Category path, both Accounts, the person, the payer, and the Category path of
- * the reimbursed Expense. Use it with `listRecordSql(category)`. LIKE ignores case only for
- * ASCII letters.
+ * the note, the Category path, both Accounts, the person, the payer, the Category path of
+ * the reimbursed Expense, and the tag names. Text that starts with "#" matches the tag names
+ * only. Use it with `listRecordSql(category)`. LIKE ignores case only for ASCII letters.
  */
 export function textMatchSql(query: string, category = 't.categoryId') {
-  const pattern = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
-  const columns = [
-    't.note',
-    categoryPathSql(category),
-    'a.name',
-    'destination.name',
-    'person.name',
-    'payer.name',
-    categoryPathSql('expense.categoryId'),
-  ];
-  return {
-    clauses: columns.map((column) => `${column} LIKE ? ESCAPE '\\'`),
-    params: columns.map(() => pattern),
-  };
+  const pattern = `%${searchText(query).replace(/[\\%_]/g, '\\$&')}%`;
+  const tag = `EXISTS (SELECT 1 FROM ${tagsOfRow} AND tg.name LIKE ? ESCAPE '\\')`;
+  const columns = isTagQuery(query)
+    ? []
+    : [
+        't.note',
+        categoryPathSql(category),
+        'a.name',
+        'destination.name',
+        'person.name',
+        'payer.name',
+        categoryPathSql('expense.categoryId'),
+      ].map((column) => `${column} LIKE ? ESCAPE '\\'`);
+  const clauses = [...columns, tag];
+  return { clauses, params: clauses.map(() => pattern) };
 }
+
+/** SQL that is true when the Transaction `t.id` has the tag with the id `?`. */
+export const hasTagSql = `EXISTS (SELECT 1 FROM ${tagsOfRow} AND tt.tagId = ?)`;
 
 /**
  * SQL for the lending entries: one row for each lending Transaction and each Write-off.

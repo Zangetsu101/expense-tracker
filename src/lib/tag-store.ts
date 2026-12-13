@@ -1,4 +1,5 @@
 import type * as SQLite from 'expo-sqlite';
+import type { TagCount } from './tag-entry.ts';
 
 export async function findOrCreateTag(
   tx: Pick<SQLite.SQLiteDatabase, 'getFirstAsync' | 'runAsync'>,
@@ -77,4 +78,13 @@ export async function replaceTransactionTags(
 ) {
   await db.runAsync('DELETE FROM transaction_tags WHERE transactionId = ?', [id]);
   await addTransactionTags(db, id, names);
+}
+
+/** Every tag with the count of its Transactions, the most used first, then by name. */
+export function readTagCounts(db: Pick<SQLite.SQLiteDatabase, 'getAllAsync'>) {
+  return db.getAllAsync<TagCount>(
+    `SELECT tags.id, tags.name, COUNT(tt.transactionId) AS count FROM tags
+    LEFT JOIN transaction_tags tt ON tt.tagId = tags.id
+    GROUP BY tags.id ORDER BY count DESC, tags.name COLLATE NOCASE, tags.id`,
+  );
 }

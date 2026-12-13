@@ -1,6 +1,13 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { database } from './database';
-import { accountTransactions, listRecordSql, textMatchSql } from './ledger-store.ts';
-import type { ListRecord } from './transaction-list.ts';
+import {
+  accountTransactions,
+  excludedSql,
+  hasTagSql,
+  listRecordSql,
+  textMatchSql,
+} from './ledger-store.ts';
+import { isTagQuery, type ListRecord } from './transaction-list.ts';
 
 export type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
 export type DatePreset = 'ANY' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CUSTOM';
@@ -9,6 +16,8 @@ export type SearchFilters = {
   type: 'ALL' | 'EXPENSE' | 'INCOME' | 'TRANSFER';
   accountId: number | null;
   categoryId?: number | null;
+  /** The one tag that the results must have. */
+  tagId?: number | null;
   datePreset?: DatePreset;
   startDate?: string;
   endDate?: string;
@@ -69,7 +78,8 @@ function dateBounds(filters: SearchFilters, now: Date): [number, number] | null 
   return [Date.UTC(year, month - 1, 1) / 86400000, Date.UTC(year, month, 1) / 86400000];
 }
 
-export function searchStatement(filters: SearchFilters, offset = 0, now = new Date()) {
+/** The FROM and WHERE parts that the results and their totals share. */
+function searchScope(filters: SearchFilters, now: Date) {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
   const spending = filters.reportSpending && filters.type === 'EXPENSE';
@@ -83,7 +93,7 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
     const amountText = compact.replace(/^(?:৳|bdt|\$|usd)/, '');
     const sign = /^[+\-−]/.exec(amountText)?.[0];
     const number = sign ? amountText.slice(1) : amountText;
-    const numeric = /^\d+(?:\.\d{0,2})?$/.test(number);
+    const numeric = !isTagQuery(query) && /^\d+(?:\.\d{0,2})?$/.test(number);
     if (numeric) {
       // Compare the decimal rendering of each row's stored minor units, never a converted value.
       const normalized = number.endsWith('.') ? number.slice(0, -1) : number;
@@ -113,6 +123,10 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
     ) SELECT id FROM descendants)`);
     params.push(filters.categoryId);
   }
+  if (filters.tagId != null) {
+    clauses.push(hasTagSql);
+    params.push(filters.tagId);
+  }
   const bounds = dateBounds(filters, now);
   if (bounds) {
     clauses.push('t.date >= ? AND t.date < ?');
@@ -135,20 +149,88 @@ export function searchStatement(filters: SearchFilters, offset = 0, now = new Da
       params.push(first);
     }
   }
-  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid offset');
   const list = listRecordSql(category);
   return {
-    sql: `SELECT ${list.columns}
-      FROM ${accountTransactions} t
+    columns: list.columns,
+    from: `${accountTransactions} t
       ${spending ? 'JOIN report_transactions report ON report.id = t.id AND report.spendingMinor IS NOT NULL' : ''}
       ${list.joins}
-      ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
-      ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?`,
-    params: [...params, PAGE_SIZE, offset],
+      ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}`,
+    params,
+  };
+}
+
+export function searchStatement(filters: SearchFilters, offset = 0, now = new Date()) {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid offset');
+  const scope = searchScope(filters, now);
+  return {
+    sql: `SELECT ${scope.columns} FROM ${scope.from} ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?`,
+    params: [...scope.params, PAGE_SIZE, offset],
   };
 }
 
 export async function searchTransactions(filters: SearchFilters, offset = 0) {
   const { sql, params } = searchStatement(filters, offset);
   return (await database()).getAllAsync<ListRecord>(sql, params);
+}
+
+/** A sum for one Currency, with no conversion. */
+export type CurrencySum = { currencyCode: string; amountMinor: number };
+/**
+ * The totals of all the results of a search, not only the loaded pages. `spent` sums the
+ * Expenses and `received` the Incomes. Transfers and the rows that reports leave out count as
+ * results but have no sum. The sums then use the same rows as the reports.
+ */
+export type SearchTotals = {
+  count: number;
+  firstDate: number | null;
+  lastDate: number | null;
+  spent: CurrencySum[];
+  received: CurrencySum[];
+};
+type TotalsRow = {
+  type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+  currencyCode: string;
+  count: number;
+  /** Null when reports leave out every row of the group. */
+  amountMinor: number | null;
+  firstDate: number;
+  lastDate: number;
+};
+
+/** SQL for one row of totals for each type and Currency of the results. */
+function searchTotalsStatement(filters: SearchFilters, now = new Date()) {
+  const scope = searchScope(filters, now);
+  return {
+    sql: `SELECT t.type, a.currencyCode, COUNT(*) AS count,
+      SUM(CASE WHEN ${excludedSql} = 0 THEN t.amountMinor END) AS amountMinor,
+      MIN(t.date) AS firstDate, MAX(t.date) AS lastDate
+      FROM ${scope.from} GROUP BY t.type, a.currencyCode ORDER BY a.currencyCode`,
+    params: scope.params,
+  };
+}
+
+function searchTotalsOf(rows: TotalsRow[]): SearchTotals {
+  const sums = (type: TotalsRow['type']) =>
+    rows
+      .filter((row) => row.type === type)
+      .flatMap(({ currencyCode, amountMinor }) =>
+        amountMinor === null ? [] : [{ currencyCode, amountMinor }],
+      );
+  return {
+    count: rows.reduce((count, row) => count + row.count, 0),
+    firstDate: rows.length ? Math.min(...rows.map((row) => row.firstDate)) : null,
+    lastDate: rows.length ? Math.max(...rows.map((row) => row.lastDate)) : null,
+    spent: sums('EXPENSE'),
+    received: sums('INCOME'),
+  };
+}
+
+export async function searchTotals(
+  db: Pick<SQLiteDatabase, 'getAllAsync'>,
+  filters: SearchFilters,
+  now = new Date(),
+): Promise<SearchTotals> {
+  const { sql, params } = searchTotalsStatement(filters, now);
+  return searchTotalsOf(await db.getAllAsync<TotalsRow>(sql, params));
 }

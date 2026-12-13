@@ -292,7 +292,7 @@ test('a new Transfer keeps the entered amount and saves date and tags with a des
   await user.press(destination().getByRole('button', { name: 'Visa, USD' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save transfer' })).toBeEnabled());
   expectAmount('Visa receives', '7.00');
-  await user.type(screen.getByLabelText('Tags, separated by commas'), 'move');
+  await user.type(screen.getByLabelText('Add a tag'), 'move');
   await user.type(screen.getByLabelText('Note'), 'My transfer');
   await user.press(screen.getByRole('button', { name: 'Choose date…' }));
   await user.press(screen.getByRole('button', { name: 'Choose 1 January 2020' }));

@@ -90,6 +90,8 @@ type TransactionListProps = Omit<
   now: Date;
   /** The search text to mark in the rows. */
   query: string;
+  /** The name of the tag that filters the list. */
+  filterTag?: string;
   /** The list on screen is not the requested list. */
   stale: boolean;
   /** The row that slides in. Its day header slides in with it when it starts a new day. */
@@ -106,6 +108,7 @@ export function TransactionList({
   scope,
   now,
   query,
+  filterTag,
   stale,
   slidingId = null,
   phase,
@@ -156,6 +159,7 @@ export function TransactionList({
               row={item.row}
               scope={scope}
               query={query}
+              filterTag={filterTag}
               disabled={stale}
               slide={phase?.(item.row.id)}
               hairline={!isTransfer(item) && !isTransfer(section.data[index + 1])}
