@@ -4,7 +4,6 @@ import {
   use,
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -20,7 +19,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import Constants from 'expo-constants';
@@ -44,6 +43,8 @@ import { pressableOpacity, theme } from '@/theme';
 import { UpdateDownloadProgress } from '@/components/update-download-progress';
 
 const APK_RELEASE_QUERY_KEY = [APP_UPDATES_QUERY_SCOPE, 'latest-apk'] as const;
+const DISMISSED_UPDATES_QUERY_KEY = [APP_UPDATES_QUERY_SCOPE, 'dismissed'] as const;
+const EMPTY_DISMISSED: DismissedUpdates = {};
 
 type UpdateContextValue = {
   controller: ReturnType<typeof createUpdateController>;
@@ -66,6 +67,7 @@ function isUpdatesSupported() {
 }
 
 export function AppUpdatesProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const native = Updates.useUpdates();
   const [supported] = useState(isUpdatesSupported);
   const currentVersion = Constants.expoConfig?.version ?? null;
@@ -86,34 +88,28 @@ export function AppUpdatesProvider({ children }: { children: ReactNode }) {
     retry: false,
   });
 
-  const [dismissed, setDismissed] = useState<DismissedUpdates>({});
-  const [dismissedLoaded, setDismissedLoaded] = useState(() => !supported);
-  const dismissedRef = useRef<DismissedUpdates>({});
+  const dismissedQuery = useQuery({
+    queryKey: DISMISSED_UPDATES_QUERY_KEY,
+    queryFn: loadDismissedUpdates,
+    enabled: supported,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
 
-  useEffect(() => {
-    if (!supported) return;
-    let active = true;
-    loadDismissedUpdates()
-      .then((loaded) => {
-        if (!active) return;
-        dismissedRef.current = loaded;
-        setDismissed(loaded);
-        setDismissedLoaded(true);
-      })
-      .catch(() => {
-        if (active) setDismissedLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [supported]);
+  const dismissed = dismissedQuery.data ?? EMPTY_DISMISSED;
+  const dismissedLoaded = !supported || dismissedQuery.status !== 'pending';
 
-  const dismiss = useCallback((kind: 'apk' | 'ota', version: string) => {
-    const next: DismissedUpdates = { ...dismissedRef.current, [kind]: version };
-    dismissedRef.current = next;
-    setDismissed(next);
-    void saveDismissedUpdates(next).catch(() => {});
-  }, []);
+  const dismiss = useCallback(
+    (kind: 'apk' | 'ota', version: string) => {
+      const current =
+        queryClient.getQueryData<DismissedUpdates>(DISMISSED_UPDATES_QUERY_KEY) ?? EMPTY_DISMISSED;
+      const next: DismissedUpdates = { ...current, [kind]: version };
+      queryClient.setQueryData(DISMISSED_UPDATES_QUERY_KEY, next);
+      void saveDismissedUpdates(next).catch(() => {});
+    },
+    [queryClient],
+  );
 
   const { refetch: refetchApk } = apkQuery;
   const checkApk = useCallback(() => {

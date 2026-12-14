@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
-import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { notifyManager, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { Alert, AppState, Linking, Platform, Text, type AppStateStatus } from 'react-native';
@@ -119,6 +119,9 @@ async function focus() {
     onFocus?.();
   });
 }
+
+beforeAll(() => notifyManager.setScheduler(queueMicrotask));
+afterAll(() => notifyManager.setScheduler((callback) => setTimeout(callback, 0)));
 
 const environment = globalThis as typeof globalThis & { __DEV__: boolean };
 const originalPlatform = Platform.OS;
