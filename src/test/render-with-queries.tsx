@@ -8,7 +8,10 @@ const clients: QueryClient[] = [];
 // Clear each cache after its test. If not, the cache timers keep Jest running.
 afterEach(async () => {
   await act(async () => {
-    for (const client of clients.splice(0)) client.clear();
+    for (const client of clients.splice(0)) {
+      for (const mutation of client.getMutationCache().getAll()) mutation.destroy();
+      client.clear();
+    }
   });
 });
 
