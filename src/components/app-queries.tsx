@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { focusManager, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { createQueryClient } from '@/lib/query-client';
+import { APP_UPDATES_QUERY_SCOPE } from '@/lib/app-updates';
 import { QueryTimeContext } from '@/lib/query-time';
 import { subscribeDataChanges } from '@/lib/data-changes';
 
@@ -20,7 +21,9 @@ export function AppQueryLifecycle({ children }: { children: ReactNode }) {
     // Keep this bridge. Import, restore, and background backup write outside React.
     const unsubscribe = subscribeDataChanges(() => {
       setNow(new Date());
-      void client.invalidateQueries();
+      void client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== APP_UPDATES_QUERY_SCOPE,
+      });
     });
     return () => {
       lifecycle.remove();

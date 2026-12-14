@@ -1,3 +1,4 @@
+import { HomeUpdateBanner, useSettingsUpdateBadge } from '@/components/app-updates';
 import { BackupAttentionBanner } from '@/components/backup-attention-banner';
 import { accountParams } from '@/lib/account-selection';
 import { type ReactNode } from 'react';
@@ -24,6 +25,7 @@ export function HomeLayout({
   accountsReady: boolean;
   children: ReactNode;
 }) {
+  const hasUpdateBadge = useSettingsUpdateBadge();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Stack.Screen
@@ -33,7 +35,7 @@ export function HomeLayout({
             <Pressable
               onPress={() => router.push('/settings')}
               accessibilityRole="button"
-              accessibilityLabel="Settings"
+              accessibilityLabel={hasUpdateBadge ? 'Settings, update available' : 'Settings'}
               style={{
                 minWidth: 48,
                 minHeight: 48,
@@ -46,6 +48,22 @@ export function HomeLayout({
                 size={26}
                 tintColor={colors.text}
               />
+              {hasUpdateBadge && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 10,
+                    right: 10,
+                    width: 10,
+                    height: 10,
+                    borderRadius: 5,
+                    backgroundColor: colors.accent,
+                    borderWidth: 2,
+                    borderColor: colors.background,
+                  }}
+                />
+              )}
             </Pressable>
           ),
         }}
@@ -53,6 +71,7 @@ export function HomeLayout({
       <StatusBar style="light" />
       {notice}
       <BackupAttentionBanner />
+      <HomeUpdateBanner />
       <Animated.View layout={LinearTransition} style={{ flex: 1 }}>
         {children}
       </Animated.View>

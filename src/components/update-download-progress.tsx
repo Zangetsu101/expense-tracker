@@ -1,7 +1,15 @@
 import { View } from 'react-native';
 import { theme } from '@/theme';
 
-export function UpdateDownloadProgress({ progress, size }: { progress: number; size: number }) {
+export function UpdateDownloadProgress({
+  progress,
+  size,
+  innerColor = theme.colors.surface,
+}: {
+  progress: number;
+  size: number;
+  innerColor?: string;
+}) {
   const half = size / 2;
   const inset = 2;
   return (
@@ -57,7 +65,7 @@ export function UpdateDownloadProgress({ progress, size }: { progress: number; s
           width: size - inset * 2,
           height: size - inset * 2,
           borderRadius: half - inset,
-          backgroundColor: theme.colors.surface,
+          backgroundColor: innerColor,
         }}
       />
     </View>
