@@ -5,8 +5,6 @@ import {
   createUpdateController,
   fetchLatestApkRelease,
   hasDismissedUpdate,
-  isNewerVersion,
-  parseLatestApkRelease,
   resolveUpdateBanner,
   UPDATE_COOLDOWN,
   watchUpdateLifecycle,
@@ -192,7 +190,11 @@ test('rollback directives are fetched and require explicit restart too', async (
   api.check = async () => ({ isAvailable: false, isRollBackToEmbedded: true });
   api.fetch = async () => ({ isNew: false, isRollBackToEmbedded: true });
   await controller.check('manual');
-  assert.equal(controller.getSnapshot().status, 'ready');
+  assert.deepEqual(controller.getSnapshot(), {
+    status: 'ready',
+    hasReadyUpdate: true,
+    readyUpdateId: 'rollback',
+  });
   assert.deepEqual(calls, []);
 });
 test('a no-longer-new fetch does not falsely offer restart', async () => {
@@ -254,11 +256,9 @@ test('automatic checks look for a newer OTA update while one is ready, respectin
   assert.equal(controller.getSnapshot().hasReadyUpdate, true);
   assert.equal(controller.getSnapshot().readyUpdateId, 'ota-1');
 
-  // Within cooldown: no check.
   await controller.check();
   assert.equal(calls.length, 0);
 
-  // After cooldown: checks for newer update, keeps hasReadyUpdate while checking and downloading.
   advance();
   const check = deferred<{ isAvailable: boolean; manifest?: { id?: string } }>();
   const download = deferred<FetchResult>();
@@ -311,60 +311,171 @@ test('automatic check skips downloading the same OTA update ID that is already r
   assert.equal(controller.getSnapshot().readyUpdateId, 'ota-1');
 });
 
-test('isNewerVersion compares semver versions strictly and rejects invalid strings', () => {
-  assert.equal(isNewerVersion('0.3.0', '0.2.2'), true);
-  assert.equal(isNewerVersion('v0.3.0', '0.2.2'), true);
-  assert.equal(isNewerVersion('1.0.0', '0.9.9'), true);
-  assert.equal(isNewerVersion('0.2.10', '0.2.2'), true);
-  assert.equal(isNewerVersion('0.2.2', '0.2.2'), false);
-  assert.equal(isNewerVersion('0.2.1', '0.2.2'), false);
-  assert.equal(isNewerVersion('v0.2.2', '0.2.2'), false);
-  assert.equal(isNewerVersion('not-a-version', '0.2.2'), false);
-  assert.equal(isNewerVersion('0.3.0', null), false);
+test('failed restart keeps restartFailed and error across a quiet check and native checking sync', async () => {
+  const { controller, api, advance } = fixture();
+  controller.sync({
+    ...idle,
+    isUpdatePending: true,
+    downloadedUpdate: { updateId: 'ota-1' },
+    lastCheckForUpdateTimeSinceRestart: new Date(100),
+  });
+  api.reload = async () => {
+    throw Error('reload');
+  };
+  await controller.restart();
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  assert.match(controller.getSnapshot().error ?? '', /restart/);
+
+  controller.sync({ ...idle, isUpdatePending: true, isChecking: true });
+  assert.equal(controller.getSnapshot().status, 'checking');
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  controller.sync({ ...idle, isUpdatePending: true });
+  assert.equal(controller.getSnapshot().status, 'ready');
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  assert.match(controller.getSnapshot().error ?? '', /restart/);
+
+  advance();
+  const pendingCheck = deferred<CheckResult>();
+  api.check = () => pendingCheck.promise;
+  const running = controller.check();
+  assert.equal(controller.getSnapshot().status, 'checking');
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  pendingCheck.resolve({ isAvailable: false });
+  await running;
+  assert.equal(controller.getSnapshot().status, 'ready');
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  assert.match(controller.getSnapshot().error ?? '', /restart/);
+
+  advance();
+  api.check = async () => ({ isAvailable: true, manifest: { id: 'ota-2' } });
+  api.fetch = async () => ({ isNew: false });
+  await controller.check();
+  assert.equal(controller.getSnapshot().status, 'ready');
+  assert.equal(controller.getSnapshot().hasReadyUpdate, true);
+  assert.equal(controller.getSnapshot().readyUpdateId, 'ota-1');
+  assert.equal(controller.getSnapshot().restartFailed, true);
+  assert.match(controller.getSnapshot().error ?? '', /restart/);
+
+  advance();
+  api.fetch = async () => ({ isNew: true });
+  await controller.check();
+  assert.deepEqual(controller.getSnapshot(), {
+    status: 'ready',
+    hasReadyUpdate: true,
+    readyUpdateId: 'ota-2',
+  });
 });
 
-test('parseLatestApkRelease prefers the APK asset and falls back to html_url', () => {
-  const withApk = parseLatestApkRelease(
-    {
-      tag_name: 'v0.3.0',
-      html_url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.3.0',
-      assets: [
-        { name: 'checksums.txt', browser_download_url: 'https://example.com/checksums.txt' },
-        {
-          name: 'expense-tracker-0.3.0-arm64.apk',
-          browser_download_url:
-            'https://github.com/Zangetsu101/expense-tracker/releases/download/v0.3.0/expense-tracker-0.3.0-arm64.apk',
-        },
-      ],
-    },
-    '0.2.2',
-  );
-  assert.deepEqual(withApk, {
-    version: '0.3.0',
-    url: 'https://github.com/Zangetsu101/expense-tracker/releases/download/v0.3.0/expense-tracker-0.3.0-arm64.apk',
-  });
+function releasePayload(overrides: Record<string, unknown> = {}) {
+  return {
+    tag_name: 'v0.3.0',
+    html_url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.3.0',
+    assets: [],
+    ...overrides,
+  };
+}
 
-  const fallbackHtml = parseLatestApkRelease(
-    {
-      tag_name: 'v0.3.0',
-      html_url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.3.0',
-      assets: [],
-    },
-    '0.2.2',
+function fakeReleaseFetch(payload: Record<string, unknown>) {
+  return async () => new Response(JSON.stringify(payload), { status: 200 });
+}
+
+test('fetchLatestApkRelease compares semver versions strictly and rejects invalid versions', async () => {
+  for (const [tag, current, expected] of [
+    ['0.3.0', '0.2.2', '0.3.0'],
+    ['v0.3.0', '0.2.2', '0.3.0'],
+    ['v1.0.0', '0.9.9', '1.0.0'],
+    ['v0.2.10', '0.2.2', '0.2.10'],
+    ['v0.2.2', '0.2.2', null],
+    ['v0.2.1', '0.2.2', null],
+    ['not-a-version', '0.2.2', null],
+    ['v0.3.0', null, null],
+  ] as const) {
+    const result = await fetchLatestApkRelease(
+      current,
+      fakeReleaseFetch(releasePayload({ tag_name: tag })),
+    );
+    assert.equal(result?.version ?? null, expected, `${tag} vs ${String(current)}`);
+  }
+});
+
+test('fetchLatestApkRelease prefers arm64 APK, falls back to any APK or html_url, and requires https', async () => {
+  const arm64Url =
+    'https://github.com/Zangetsu101/expense-tracker/releases/download/v0.3.0/expense-tracker-0.3.0-arm64.apk';
+  assert.deepEqual(
+    await fetchLatestApkRelease(
+      '0.2.2',
+      fakeReleaseFetch(
+        releasePayload({
+          assets: [
+            { name: 'checksums.txt', browser_download_url: 'https://example.com/checksums.txt' },
+            {
+              name: 'expense-tracker-0.3.0-universal.apk',
+              browser_download_url: 'https://example.com/universal.apk',
+            },
+            { name: 'expense-tracker-0.3.0-arm64.apk', browser_download_url: arm64Url },
+          ],
+        }),
+      ),
+    ),
+    { version: '0.3.0', url: arm64Url },
   );
-  assert.deepEqual(fallbackHtml, {
+
+  assert.deepEqual(
+    await fetchLatestApkRelease(
+      '0.2.2',
+      fakeReleaseFetch(
+        releasePayload({
+          assets: [
+            {
+              name: 'expense-tracker-0.3.0-universal.apk',
+              browser_download_url: 'https://example.com/universal.apk',
+            },
+          ],
+        }),
+      ),
+    ),
+    { version: '0.3.0', url: 'https://example.com/universal.apk' },
+  );
+
+  assert.deepEqual(await fetchLatestApkRelease('0.2.2', fakeReleaseFetch(releasePayload())), {
     version: '0.3.0',
     url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.3.0',
   });
 
-  assert.equal(
-    parseLatestApkRelease(
-      {
-        tag_name: 'v0.2.2',
-        html_url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.2.2',
-        assets: [],
-      },
+  assert.deepEqual(
+    await fetchLatestApkRelease(
       '0.2.2',
+      fakeReleaseFetch(
+        releasePayload({
+          assets: [
+            {
+              name: 'expense-tracker-0.3.0-arm64.apk',
+              browser_download_url: 'http://example.com/insecure.apk',
+            },
+          ],
+        }),
+      ),
+    ),
+    {
+      version: '0.3.0',
+      url: 'https://github.com/Zangetsu101/expense-tracker/releases/tag/v0.3.0',
+    },
+  );
+
+  assert.equal(
+    await fetchLatestApkRelease(
+      '0.2.2',
+      fakeReleaseFetch(
+        releasePayload({
+          html_url: 'http://example.com/release',
+          assets: [
+            {
+              name: 'expense-tracker-0.3.0-arm64.apk',
+              browser_download_url: 'javascript:alert(1)',
+            },
+          ],
+        }),
+      ),
     ),
     null,
   );
@@ -372,6 +483,8 @@ test('parseLatestApkRelease prefers the APK asset and falls back to html_url', (
 
 test('fetchLatestApkRelease sends GitHub accept header and throws on HTTP error', async () => {
   assert.equal(APK_CHECK_STALE_TIME, 6 * 60 * 60 * 1000);
+  const expectedApkUrl =
+    'https://github.com/Zangetsu101/expense-tracker/releases/download/v0.3.0/expense-tracker-0.3.0-arm64.apk';
   let seenUrl = '';
   let seenAccept = '';
   const result = await fetchLatestApkRelease('0.2.2', async (url, init) => {
@@ -384,17 +497,16 @@ test('fetchLatestApkRelease sends GitHub accept header and throws on HTTP error'
         assets: [
           {
             name: 'expense-tracker-0.3.0-arm64.apk',
-            browser_download_url:
-              'https://github.com/Zangetsu101/expense-tracker/releases/download/v0.3.0/expense-tracker-0.3.0-arm64.apk',
+            browser_download_url: expectedApkUrl,
           },
         ],
       }),
       { status: 200 },
     );
   });
-  assert.match(seenUrl, /\/repos\/Zangetsu101\/expense-tracker\/releases\/latest$/);
+  assert.equal(seenUrl, 'https://api.github.com/repos/Zangetsu101/expense-tracker/releases/latest');
   assert.equal(seenAccept, 'application/vnd.github+json');
-  assert.equal(result?.version, '0.3.0');
+  assert.deepEqual(result, { version: '0.3.0', url: expectedApkUrl });
 
   await assert.rejects(
     () => fetchLatestApkRelease('0.2.2', async () => new Response('rate limited', { status: 403 })),
@@ -406,7 +518,6 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
   const apk = { version: '0.3.0', url: 'https://example.com/app.apk' };
   const readyOta = { status: 'ready' as const, hasReadyUpdate: true, readyUpdateId: 'ota-1' };
 
-  // APK wins over OTA when both exist.
   assert.deepEqual(
     resolveUpdateBanner({ ota: readyOta, apk, dismissed: {}, dismissedLoaded: true }),
     { kind: 'apk', version: '0.3.0', url: apk.url },
@@ -416,7 +527,6 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
     false,
   );
 
-  // Closing APK reveals OTA and lights up the gear badge for the skipped APK.
   assert.deepEqual(
     resolveUpdateBanner({
       ota: readyOta,
@@ -424,7 +534,7 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
       dismissed: { apk: '0.3.0' },
       dismissedLoaded: true,
     }),
-    { kind: 'ota', restartFailed: false, checking: false, updateId: 'ota-1' },
+    { kind: 'ota', restartFailed: false, checking: false, dismissKey: 'ota-1' },
   );
   assert.equal(
     hasDismissedUpdate({
@@ -436,7 +546,6 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
     true,
   );
 
-  // Downloading a newer OTA shows even when the older OTA was dismissed.
   assert.deepEqual(
     resolveUpdateBanner({
       ota: { status: 'downloading', progress: 0.42, hasReadyUpdate: true, readyUpdateId: 'ota-1' },
@@ -447,7 +556,6 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
     { kind: 'downloading-newer', progress: 0.42 },
   );
 
-  // Quiet foreground check while ready keeps OTA pill with checking: true.
   assert.deepEqual(
     resolveUpdateBanner({
       ota: { status: 'checking', hasReadyUpdate: true, readyUpdateId: 'ota-1' },
@@ -455,10 +563,9 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
       dismissed: {},
       dismissedLoaded: true,
     }),
-    { kind: 'ota', restartFailed: false, checking: true, updateId: 'ota-1' },
+    { kind: 'ota', restartFailed: false, checking: true, dismissKey: 'ota-1' },
   );
 
-  // Newer APK version brings back the APK pill and clears the badge.
   const newerApk = { version: '0.4.0', url: 'https://example.com/app-0.4.0.apk' };
   assert.deepEqual(
     resolveUpdateBanner({
@@ -479,7 +586,50 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
     false,
   );
 
-  // Restarting takes precedence over everything.
+  const newerOta = { status: 'ready' as const, hasReadyUpdate: true, readyUpdateId: 'ota-2' };
+  assert.deepEqual(
+    resolveUpdateBanner({
+      ota: newerOta,
+      apk: null,
+      dismissed: { ota: 'ota-1' },
+      dismissedLoaded: true,
+    }),
+    { kind: 'ota', restartFailed: false, checking: false, dismissKey: 'ota-2' },
+  );
+  assert.equal(
+    hasDismissedUpdate({
+      ota: newerOta,
+      apk: null,
+      dismissed: { ota: 'ota-1' },
+      dismissedLoaded: true,
+    }),
+    false,
+  );
+
+  const unkeyedOta = { status: 'ready' as const, hasReadyUpdate: true };
+  assert.deepEqual(
+    resolveUpdateBanner({ ota: unkeyedOta, apk: null, dismissed: {}, dismissedLoaded: true }),
+    { kind: 'ota', restartFailed: false, checking: false, dismissKey: 'pending' },
+  );
+  assert.equal(
+    resolveUpdateBanner({
+      ota: unkeyedOta,
+      apk: null,
+      dismissed: { ota: 'pending' },
+      dismissedLoaded: true,
+    }),
+    null,
+  );
+  assert.equal(
+    hasDismissedUpdate({
+      ota: unkeyedOta,
+      apk: null,
+      dismissed: { ota: 'pending' },
+      dismissedLoaded: true,
+    }),
+    true,
+  );
+
   assert.deepEqual(
     resolveUpdateBanner({
       ota: { status: 'restarting', hasReadyUpdate: true, readyUpdateId: 'ota-1' },
@@ -490,7 +640,6 @@ test('resolveUpdateBanner and hasDismissedUpdate enforce priority, per-kind clos
     { kind: 'restarting' },
   );
 
-  // Before dismissed versions load, non-restarting pills and badge stay hidden.
   assert.equal(
     resolveUpdateBanner({ ota: readyOta, apk, dismissed: {}, dismissedLoaded: false }),
     null,

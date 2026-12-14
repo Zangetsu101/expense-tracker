@@ -36,6 +36,7 @@ import {
   watchUpdateLifecycle,
   type ApkRelease,
   type DismissedUpdates,
+  type UpdateBannerInput,
   type UpdateStatus,
 } from '@/lib/app-updates';
 import { loadDismissedUpdates, saveDismissedUpdates } from '@/lib/app-updates-store';
@@ -158,14 +159,26 @@ const idleSnapshot = { status: 'unsupported' as const };
 const noopSubscribe = () => () => {};
 const getIdleSnapshot = () => idleSnapshot;
 
-function useOptionalUpdateState() {
+function useOptionalUpdateBannerInput(): {
+  ctx: UpdateContextValue | null;
+  input: UpdateBannerInput | null;
+} {
   const ctx = use(UpdateContext);
   const ota = useSyncExternalStore(
     ctx ? ctx.controller.subscribe : noopSubscribe,
     ctx ? ctx.controller.getSnapshot : getIdleSnapshot,
     ctx ? ctx.controller.getSnapshot : getIdleSnapshot,
   );
-  return { ctx, ota };
+  if (!ctx) return { ctx: null, input: null };
+  return {
+    ctx,
+    input: {
+      ota,
+      apk: ctx.apkUpdate,
+      dismissed: ctx.dismissed,
+      dismissedLoaded: ctx.dismissedLoaded,
+    },
+  };
 }
 
 export function useAppUpdates() {
@@ -185,14 +198,8 @@ export function useAppUpdates() {
 }
 
 export function useSettingsUpdateBadge() {
-  const { ctx, ota } = useOptionalUpdateState();
-  if (!ctx) return false;
-  return hasDismissedUpdate({
-    ota,
-    apk: ctx.apkUpdate,
-    dismissed: ctx.dismissed,
-    dismissedLoaded: ctx.dismissedLoaded,
-  });
+  const { input } = useOptionalUpdateBannerInput();
+  return input ? hasDismissedUpdate(input) : false;
 }
 
 function openDownloadUrl(url: string) {
@@ -253,121 +260,153 @@ function BannerCloseButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-export function HomeUpdateBanner() {
-  const { ctx, ota } = useOptionalUpdateState();
-  if (!ctx) return null;
+function BannerActionButton({
+  label,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={disabled ? { disabled: true } : undefined}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...pillActionStyle,
+        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.6 }),
+      })}
+    >
+      <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+}
 
-  const banner = resolveUpdateBanner({
-    ota,
-    apk: ctx.apkUpdate,
-    dismissed: ctx.dismissed,
-    dismissedLoaded: ctx.dismissedLoaded,
-  });
+function UpdatePill({
+  leading,
+  message,
+  accessibilityLabel,
+  trailing,
+}: {
+  leading: ReactNode;
+  message: string;
+  accessibilityLabel?: string;
+  trailing?: ReactNode;
+}) {
+  return (
+    <Animated.View entering={FadeInDown} exiting={FadeOutUp} style={pillStyle}>
+      {leading}
+      <Text
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={accessibilityLabel}
+        style={pillMsgStyle}
+      >
+        {message}
+      </Text>
+      {trailing}
+    </Animated.View>
+  );
+}
+
+export function HomeUpdateBanner() {
+  const { ctx, input } = useOptionalUpdateBannerInput();
+  if (!ctx || !input) return null;
+
+  const banner = resolveUpdateBanner(input);
   if (!banner) return null;
 
   if (banner.kind === 'restarting') {
     return (
-      <Animated.View entering={FadeInDown} exiting={FadeOutUp} style={pillStyle}>
-        <ActivityIndicator
-          size="small"
-          color={theme.colors.accent}
-          accessibilityLabel="Restarting"
-        />
-        <Text accessibilityLiveRegion="polite" style={pillMsgStyle}>
-          Restarting
-        </Text>
-      </Animated.View>
+      <UpdatePill
+        leading={
+          <ActivityIndicator
+            size="small"
+            color={theme.colors.accent}
+            accessibilityLabel="Restarting"
+          />
+        }
+        message="Restarting"
+      />
     );
   }
 
   if (banner.kind === 'apk') {
     return (
-      <Animated.View entering={FadeInDown} exiting={FadeOutUp} style={pillStyle}>
-        <SymbolView
-          name={{ ios: 'arrow.down.circle', android: 'download' }}
-          size={22}
-          tintColor={theme.colors.accent}
-        />
-        <Text
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={`Version ${banner.version} is available`}
-          style={pillMsgStyle}
-        >
-          {`Version ${banner.version}`}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Download"
-          onPress={() => openDownloadUrl(banner.url)}
-          style={({ pressed }) => ({
-            ...pillActionStyle,
-            opacity: pressed ? 0.6 : 1,
-          })}
-        >
-          <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>Download</Text>
-        </Pressable>
-        <BannerCloseButton onPress={() => ctx.dismiss('apk', banner.version)} />
-      </Animated.View>
+      <UpdatePill
+        leading={
+          <SymbolView
+            name={{ ios: 'arrow.down.circle', android: 'download' }}
+            size={22}
+            tintColor={theme.colors.accent}
+          />
+        }
+        message={`Version ${banner.version}`}
+        accessibilityLabel={`Version ${banner.version} is available`}
+        trailing={
+          <>
+            <BannerActionButton label="Download" onPress={() => openDownloadUrl(banner.url)} />
+            <BannerCloseButton onPress={() => ctx.dismiss('apk', banner.version)} />
+          </>
+        }
+      />
     );
   }
 
   if (banner.kind === 'downloading-newer') {
     return (
-      <Animated.View entering={FadeInDown} exiting={FadeOutUp} style={pillStyle}>
-        {banner.progress !== undefined ? (
-          <UpdateDownloadProgress
-            progress={banner.progress}
-            size={22}
-            innerColor={theme.colors.raised}
-          />
-        ) : (
-          <ActivityIndicator
-            size="small"
-            color={theme.colors.accent}
-            accessibilityLabel="Downloading a newer update"
-          />
-        )}
-        <Text accessibilityLiveRegion="polite" style={pillMsgStyle}>
-          Downloading a newer update
-        </Text>
-        {banner.progress !== undefined && (
-          <Text style={{ color: theme.colors.muted, fontSize: 13, marginRight: 12 }}>
-            {`${Math.round(banner.progress * 100)}%`}
-          </Text>
-        )}
-      </Animated.View>
+      <UpdatePill
+        leading={
+          banner.progress !== undefined ? (
+            <UpdateDownloadProgress
+              progress={banner.progress}
+              size={22}
+              innerColor={theme.colors.raised}
+            />
+          ) : (
+            <ActivityIndicator
+              size="small"
+              color={theme.colors.accent}
+              accessibilityLabel="Downloading a newer update"
+            />
+          )
+        }
+        message="Downloading a newer update"
+        trailing={
+          banner.progress !== undefined ? (
+            <Text style={{ color: theme.colors.muted, fontSize: 13, marginRight: 12 }}>
+              {`${Math.round(banner.progress * 100)}%`}
+            </Text>
+          ) : undefined
+        }
+      />
     );
   }
 
-  const actionLabel = banner.restartFailed ? 'Try again' : 'Restart';
   return (
-    <Animated.View entering={FadeInDown} exiting={FadeOutUp} style={pillStyle}>
-      <SymbolView
-        name={{ ios: 'arrow.clockwise.circle.fill', android: 'restart_alt' }}
-        size={22}
-        tintColor={theme.colors.accent}
-      />
-      <Text accessibilityLiveRegion="polite" style={pillMsgStyle}>
-        {banner.restartFailed ? 'Couldn’t restart' : 'Update ready'}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={actionLabel}
-        accessibilityState={{ disabled: banner.checking }}
-        disabled={banner.checking}
-        onPress={() => void ctx.controller.restart()}
-        style={({ pressed }) => ({
-          ...pillActionStyle,
-          opacity: pressableOpacity(
-            { disabled: banner.checking, pressed },
-            { disabled: 0.45, pressed: 0.6 },
-          ),
-        })}
-      >
-        <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{actionLabel}</Text>
-      </Pressable>
-      <BannerCloseButton onPress={() => ctx.dismiss('ota', banner.updateId ?? 'pending')} />
-    </Animated.View>
+    <UpdatePill
+      leading={
+        <SymbolView
+          name={{ ios: 'arrow.clockwise.circle.fill', android: 'restart_alt' }}
+          size={22}
+          tintColor={theme.colors.accent}
+        />
+      }
+      message={banner.restartFailed ? 'Couldn’t restart' : 'Update ready'}
+      trailing={
+        <>
+          <BannerActionButton
+            label={banner.restartFailed ? 'Try again' : 'Restart'}
+            disabled={banner.checking}
+            onPress={() => void ctx.controller.restart()}
+          />
+          <BannerCloseButton onPress={() => ctx.dismiss('ota', banner.dismissKey)} />
+        </>
+      }
+    />
   );
 }
 

@@ -21,8 +21,10 @@ test('loads empty defaults, persists apk and ota versions independently, and ign
   await saveDismissedUpdates({ apk: '0.3.0', ota: 'ota-1' });
   assert.deepEqual(await loadDismissedUpdates(), { apk: '0.3.0', ota: 'ota-1' });
 
-  sqlite.exec(
-    "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('dismissedUpdateVersions', '{bad')",
-  );
-  assert.deepEqual(await loadDismissedUpdates(), {});
+  for (const raw of ['{bad', 'null', '"0.3.0"', '42', '{"apk":"","ota":123}']) {
+    sqlite.exec(
+      `INSERT OR REPLACE INTO app_settings (key, value) VALUES ('dismissedUpdateVersions', '${raw}')`,
+    );
+    assert.deepEqual(await loadDismissedUpdates(), {}, raw);
+  }
 });

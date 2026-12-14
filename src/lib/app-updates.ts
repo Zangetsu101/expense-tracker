@@ -27,11 +27,17 @@ export type UpdateState = {
 };
 export type ApkRelease = { version: string; url: string };
 export type DismissedUpdates = { apk?: string; ota?: string };
+export type UpdateBannerInput = {
+  ota: UpdateState;
+  apk: ApkRelease | null;
+  dismissed: DismissedUpdates;
+  dismissedLoaded: boolean;
+};
 export type UpdateBannerState =
   | { kind: 'restarting' }
   | { kind: 'apk'; version: string; url: string }
   | { kind: 'downloading-newer'; progress?: number }
-  | { kind: 'ota'; restartFailed: boolean; checking: boolean; updateId?: string };
+  | { kind: 'ota'; restartFailed: boolean; checking: boolean; dismissKey: string };
 type UpdateAPI = {
   check: () => Promise<{
     isAvailable: boolean;
@@ -64,7 +70,7 @@ function parseSemver(raw: string | null | undefined): [number, number, number] |
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-export function isNewerVersion(
+function isNewerVersion(
   latest: string | null | undefined,
   current: string | null | undefined,
 ): boolean {
@@ -81,7 +87,7 @@ function httpsUrl(value: unknown): string | null {
   return typeof value === 'string' && value.startsWith('https://') ? value : null;
 }
 
-export function parseLatestApkRelease(
+function parseLatestApkRelease(
   payload: unknown,
   currentVersion: string | null | undefined,
 ): ApkRelease | null {
@@ -122,17 +128,16 @@ export async function fetchLatestApkRelease(
   return parseLatestApkRelease(await response.json(), currentVersion);
 }
 
+function otaDismissKey(ota: UpdateState): string {
+  return ota.readyUpdateId ?? 'pending';
+}
+
 export function resolveUpdateBanner({
   ota,
   apk,
   dismissed,
   dismissedLoaded,
-}: {
-  ota: UpdateState;
-  apk: ApkRelease | null;
-  dismissed: DismissedUpdates;
-  dismissedLoaded: boolean;
-}): UpdateBannerState | null {
+}: UpdateBannerInput): UpdateBannerState | null {
   if (ota.status === 'restarting') return { kind: 'restarting' };
   if (!dismissedLoaded) return null;
   if (apk && dismissed.apk !== apk.version) {
@@ -141,13 +146,13 @@ export function resolveUpdateBanner({
   if (ota.hasReadyUpdate && ota.status === 'downloading') {
     return { kind: 'downloading-newer', progress: ota.progress };
   }
-  const otaKey = ota.readyUpdateId ?? 'pending';
-  if (ota.hasReadyUpdate && dismissed.ota !== otaKey) {
+  const dismissKey = otaDismissKey(ota);
+  if (ota.hasReadyUpdate && dismissed.ota !== dismissKey) {
     return {
       kind: 'ota',
       restartFailed: Boolean(ota.restartFailed || ota.error),
       checking: ota.status === 'checking',
-      ...(ota.readyUpdateId ? { updateId: ota.readyUpdateId } : {}),
+      dismissKey,
     };
   }
   return null;
@@ -158,16 +163,10 @@ export function hasDismissedUpdate({
   apk,
   dismissed,
   dismissedLoaded,
-}: {
-  ota: UpdateState;
-  apk: ApkRelease | null;
-  dismissed: DismissedUpdates;
-  dismissedLoaded: boolean;
-}): boolean {
+}: UpdateBannerInput): boolean {
   if (!dismissedLoaded) return false;
   const apkSkipped = Boolean(apk && dismissed.apk === apk.version);
-  const otaKey = ota.readyUpdateId ?? 'pending';
-  const otaSkipped = Boolean(ota.hasReadyUpdate && dismissed.ota === otaKey);
+  const otaSkipped = Boolean(ota.hasReadyUpdate && dismissed.ota === otaDismissKey(ota));
   return apkSkipped || otaSkipped;
 }
 
@@ -179,6 +178,7 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
   let focusCheckPending = false;
   let cachedReady = false;
   let readyUpdateId: string | undefined;
+  let restartError: string | undefined;
   const listeners = new Set<() => void>();
   const set = (next: UpdateState) => {
     state = next;
@@ -191,6 +191,12 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
           ...(readyUpdateId !== undefined ? { readyUpdateId } : {}),
         }
       : {};
+  const setReady = () =>
+    set({
+      status: 'ready',
+      ...readyMeta(true),
+      ...(restartError ? { error: restartError, restartFailed: true } : {}),
+    });
   const nativeBusy = () =>
     native &&
     (native.isChecking ||
@@ -222,14 +228,9 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
         set({
           status: 'checking',
           ...readyMeta(),
-          ...(state.restartFailed || state.error ? { restartFailed: true } : {}),
+          ...(restartError ? { restartFailed: true } : {}),
         });
-      else if (!busy && next.isUpdatePending)
-        set({
-          status: 'ready',
-          ...readyMeta(true),
-          ...(state.error ? { error: state.error, restartFailed: true } : {}),
-        });
+      else if (!busy && next.isUpdatePending) setReady();
       else if (!busy && (state.status === 'checking' || state.status === 'downloading'))
         set({ status: 'idle' });
       checkAfterSettling();
@@ -249,19 +250,12 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
         return;
       if (trigger === 'focus') focusCheckPending = false;
       const wasReady = state.status === 'ready' || cachedReady || Boolean(native?.isUpdatePending);
-      const previousRestartError = wasReady ? state.error : undefined;
-      const restoreReady = () =>
-        set({
-          status: 'ready',
-          ...readyMeta(true),
-          ...(previousRestartError ? { error: previousRestartError, restartFailed: true } : {}),
-        });
       lastAttempt = now();
       busy = true;
       set({
         status: 'checking',
         ...readyMeta(wasReady),
-        ...(previousRestartError ? { restartFailed: true } : {}),
+        ...(wasReady && restartError ? { restartFailed: true } : {}),
       });
       try {
         const result = await api.check();
@@ -271,7 +265,7 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
           discoveredId !== undefined &&
           discoveredId === (native?.downloadedUpdate?.updateId ?? readyUpdateId);
         if (hasCachedUpdate && (trigger === 'manual' || alreadyDownloaded)) {
-          restoreReady();
+          setReady();
           return;
         }
         if (result.isAvailable || result.isRollBackToEmbedded) {
@@ -279,21 +273,22 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
           const downloaded = await api.fetch();
           if (downloaded.isNew || downloaded.isRollBackToEmbedded) {
             cachedReady = true;
+            restartError = undefined;
             if (discoveredId !== undefined) readyUpdateId = discoveredId;
             else if (downloaded.isRollBackToEmbedded) readyUpdateId = 'rollback';
-            set({ status: 'ready', ...readyMeta(true) });
+            setReady();
           } else if (hasCachedUpdate || native?.isUpdatePending) {
-            restoreReady();
+            setReady();
           } else {
             set({ status: 'current' });
           }
         } else if (hasCachedUpdate) {
-          restoreReady();
+          setReady();
         } else {
           set({ status: 'current' });
         }
       } catch {
-        if (wasReady || native?.isUpdatePending) restoreReady();
+        if (wasReady || native?.isUpdatePending) setReady();
         else
           set(
             trigger === 'manual'
@@ -312,16 +307,13 @@ export function createUpdateController(supported: boolean, api: UpdateAPI, now =
     async restart() {
       if (!supported || busy || nativeBusy() || state.status !== 'ready') return;
       busy = true;
+      restartError = undefined;
       set({ status: 'restarting', ...readyMeta(true) });
       try {
         await api.reload();
       } catch {
-        set({
-          status: 'ready',
-          error: 'Could not restart. Try Restart to update again.',
-          restartFailed: true,
-          ...readyMeta(true),
-        });
+        restartError = 'Could not restart. Try Restart to update again.';
+        setReady();
       } finally {
         busy = false;
       }

@@ -127,7 +127,6 @@ test('Home shows RefreshNotice, BackupAttentionBanner, and update pill in order,
   ).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Settings' })).toBeOnTheScreen();
 
-  // Verify visual order: RefreshNotice -> BackupAttentionBanner -> HomeUpdateBanner -> Deck.
   const serialized = JSON.stringify(view.toJSON());
   const refreshPos = serialized.indexOf('Couldn’t refresh accounts');
   const backupPos = serialized.indexOf('Google Drive access was removed');
@@ -138,7 +137,6 @@ test('Home shows RefreshNotice, BackupAttentionBanner, and update pill in order,
   expect(updatePos).toBeGreaterThan(backupPos);
   expect(deckPos).toBeGreaterThan(updatePos);
 
-  // Closing the update pill updates the Settings gear accessibility label.
   await user.press(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Update ready')).toBeNull();
   expect(screen.getByRole('button', { name: 'Settings, update available' })).toBeOnTheScreen();
