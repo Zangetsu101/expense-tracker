@@ -481,20 +481,16 @@ export function UpdatesRow() {
         onPress={() => {
           if (status === 'unsupported') Alert.alert('Updates', description);
           else if (status === 'ready')
-            Alert.alert(
-              'Restart to update?',
-              'Unsaved entries will be lost. Restart only after saving your work.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Restart to update',
-                  onPress: () => {
-                    setCheckedThisVisit(true);
-                    void restart();
-                  },
+            Alert.alert('Restart to update?', 'The app will close and reopen with the update.', [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Restart',
+                onPress: () => {
+                  setCheckedThisVisit(true);
+                  void restart();
                 },
-              ],
-            );
+              },
+            ]);
           else {
             setCheckedThisVisit(true);
             checkApk();

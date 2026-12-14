@@ -199,9 +199,9 @@ test('checks again when Settings regains focus and restores the cached restart o
   expect(Updates.reloadAsync).not.toHaveBeenCalled();
   const [title, message, choices] = jest.mocked(Alert.alert).mock.lastCall ?? [];
   expect(title).toBe('Restart to update?');
-  expect(message).toMatch(/Unsaved/);
+  expect(message).toBe('The app will close and reopen with the update.');
   expect(choices?.[0]?.style).toBe('cancel');
-  await act(async () => choices?.find(({ text }) => text === 'Restart to update')?.onPress?.());
+  await act(async () => choices?.find(({ text }) => text === 'Restart')?.onPress?.());
   expect(Updates.reloadAsync).toHaveBeenCalledTimes(1);
 });
 
