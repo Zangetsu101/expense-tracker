@@ -286,6 +286,7 @@ test('Home pill shows APK over OTA, opens download without hiding, persists clos
   await user.press(button('Close'));
   expect(screen.queryByText('Update ready')).toBeNull();
   expect(screen.getByText('badge:on')).toBeOnTheScreen();
+  await waitFor(() => expect(view.client.isMutating()).toBe(0));
 
   await view.unmount();
   await renderUpdates(homeAndSettingsTree());
@@ -421,6 +422,7 @@ test('Home pill stays hidden while dismissed versions load from SQLite', async (
   const first = await renderUpdates(homeAndSettingsTree());
   expect(await screen.findByText('Update ready')).toBeOnTheScreen();
   await user.press(button('Close'));
+  await waitFor(() => expect(first.client.isMutating()).toBe(0));
   await first.unmount();
 
   const hold = holdQueries({ table: 'app_settings' });
@@ -441,12 +443,13 @@ test('closing the Home pill still hides it and lights up the badge when saving f
     isUpdatePending: true,
     downloadedUpdate: downloaded('ota-1'),
   });
-  await renderUpdates(homeAndSettingsTree());
+  const view = await renderUpdates(homeAndSettingsTree());
   expect(await screen.findByText('Update ready')).toBeOnTheScreen();
 
   await user.press(button('Close'));
   expect(screen.queryByText('Update ready')).toBeNull();
   expect(screen.getByText('badge:on')).toBeOnTheScreen();
+  await waitFor(() => expect(view.client.isMutating()).toBe(0));
 });
 
 test('Settings manual Check for updates runs both OTA and GitHub checks bypassing the 6-hour limit', async () => {

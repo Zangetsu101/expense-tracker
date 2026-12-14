@@ -1,4 +1,4 @@
-import { screen, userEvent } from '@testing-library/react-native';
+import { screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
 import { Platform, Text } from 'react-native';
 import { AppUpdatesProvider } from '@/components/app-updates';
@@ -140,4 +140,5 @@ test('Home shows RefreshNotice, BackupAttentionBanner, and update pill in order,
   await user.press(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Update ready')).toBeNull();
   expect(screen.getByRole('button', { name: 'Settings, update available' })).toBeOnTheScreen();
+  await waitFor(() => expect(view.client.isMutating()).toBe(0));
 });

@@ -19,7 +19,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import Constants from 'expo-constants';
@@ -100,21 +100,20 @@ export function AppUpdatesProvider({ children }: { children: ReactNode }) {
   const dismissed = dismissedQuery.data ?? EMPTY_DISMISSED;
   const dismissedLoaded = !supported || dismissedQuery.status !== 'pending';
 
-  const dismiss = useCallback(
-    (kind: 'apk' | 'ota', version: string) => {
-      const current =
-        queryClient.getQueryData<DismissedUpdates>(DISMISSED_UPDATES_QUERY_KEY) ?? EMPTY_DISMISSED;
-      const next: DismissedUpdates = { ...current, [kind]: version };
+  const saveDismissed = useMutation({
+    mutationFn: saveDismissedUpdates,
+    onMutate: (next) => {
       queryClient.setQueryData(DISMISSED_UPDATES_QUERY_KEY, next);
-      void saveDismissedUpdates(next).catch(() => {});
     },
-    [queryClient],
-  );
+  });
 
-  const { refetch: refetchApk } = apkQuery;
-  const checkApk = useCallback(() => {
-    if (supported && currentVersion) void refetchApk();
-  }, [supported, currentVersion, refetchApk]);
+  const dismiss = (kind: 'apk' | 'ota', version: string) => {
+    saveDismissed.mutate({ ...dismissed, [kind]: version });
+  };
+
+  const checkApk = () => {
+    if (supported && currentVersion) void apkQuery.refetch();
+  };
 
   useLayoutEffect(() => {
     controller.sync(native);
