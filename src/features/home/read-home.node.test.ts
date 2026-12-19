@@ -127,10 +127,14 @@ test('an empty range of the cards also reads the period before it', async () => 
 });
 
 test('firstDay skips write-offs, valuations, and investment-only activity, but keeps transfers touching a Home account', async () => {
+  const cash = 1;
+  const bank = 2;
+  const stocks = 3;
+  const bonds = 4;
   sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
-    (3, 'Stocks', 'USD'),
-    (4, 'Bonds', 'USD');
-    INSERT INTO investments (accountId) VALUES (3), (4);
+    (${stocks}, 'Stocks', 'USD'),
+    (${bonds}, 'Bonds', 'USD');
+    INSERT INTO investments (accountId) VALUES (${stocks}), (${bonds});
     INSERT INTO people (id, name) VALUES (1, 'Sam');
     INSERT INTO transactions (id, kind, direction, date) VALUES
       (10, 'LENDING', 'LENT', ${day(2024, 1, 1)}),
@@ -138,19 +142,18 @@ test('firstDay skips write-offs, valuations, and investment-only activity, but k
     INSERT INTO legs (transactionId, personId, currencyCode, amountMinor)
       VALUES (10, 1, 'BDT', 500);
     INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor)
-      VALUES (11, 3, 'USD', 500);`);
-  // Investment-to-investment transfer is excluded from All accounts on Home.
-  add(12, 'TRANSFER', 1000, day(2024, 3, 1), 3, 0, 4);
+      VALUES (11, ${stocks}, 'USD', 500);`);
+  add(12, 'TRANSFER', 1000, day(2024, 3, 1), stocks, 0, bonds);
   const emptyHome = await homeListPage(null, month, day(2025, 1, 20), 0);
   assert.equal(emptyHome.firstDay, null);
   assert.equal(emptyHome.next, null);
+  assert.equal((await homeListPage(stocks, month, day(2025, 1, 20), 0)).firstDay, day(2024, 3, 1));
 
-  // Transfer from an investment account into a liquid account counts on Home and on that account.
-  add(13, 'TRANSFER', 1000, day(2024, 6, 15), 3, 0, 2);
-  add(14, 'EXPENSE', 500, day(2025, 1, 10), 1);
+  add(13, 'TRANSFER', 1000, day(2024, 6, 15), stocks, 0, bank);
+  add(14, 'EXPENSE', 500, day(2025, 1, 10), cash);
   assert.equal((await homeListPage(null, month, day(2025, 1, 20), 0)).firstDay, day(2024, 6, 15));
-  assert.equal((await homeListPage(2, month, day(2025, 1, 20), 0)).firstDay, day(2024, 6, 15));
-  assert.equal((await homeListPage(1, month, day(2025, 1, 20), 0)).firstDay, day(2025, 1, 10));
+  assert.equal((await homeListPage(bank, month, day(2025, 1, 20), 0)).firstDay, day(2024, 6, 15));
+  assert.equal((await homeListPage(cash, month, day(2025, 1, 20), 0)).firstDay, day(2025, 1, 10));
 });
 
 test('Account scope includes either side of a Transfer', async () => {

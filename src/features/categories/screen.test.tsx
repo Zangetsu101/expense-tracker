@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Pressable } from 'react-native';
 import { createCategory, updateCategory } from '@/lib/categories';
+import { TabFocusProvider } from '@/lib/screen-focus';
 import { addCategory, storedCategory } from '@/test/app-data';
 import {
   failQueries,
@@ -14,9 +16,14 @@ import { required } from '@/test/required';
 import { CategoriesScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
-jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
+let mockFocused = true;
+jest.mock('expo-router', () => ({
+  Stack: { Screen: () => null },
+  useIsFocused: () => mockFocused,
+}));
 
 beforeEach(async () => {
+  mockFocused = true;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   await freshDatabase();
 });
@@ -144,4 +151,41 @@ test('choosing an editor suggestion fills the Emoji field and waits for Save', a
     parentId: null,
     emoji: '🥦',
   });
+});
+
+test('unfocused Categories tab skips refetches on data change and refetches when focus returns', async () => {
+  const user = userEvent.setup();
+  await addCategory('Lunch', 'EXPENSE');
+  function FocusHost() {
+    const [, setTick] = useState(0);
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sync focus"
+          onPress={() => setTick((n) => n + 1)}
+        />
+        <TabFocusProvider>
+          <CategoriesScreen />
+        </TabFocusProvider>
+      </>
+    );
+  }
+  const view = await renderWithQueries(<FocusHost />);
+  await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  mockFocused = false;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  const refresh = holdQueriesAfterNextCommit();
+  await act(async () => {
+    await createCategory({ name: 'Dinner', type: 'EXPENSE' });
+  });
+  expect(view.client.isFetching()).toBe(0);
+  expect(screen.queryByRole('button', { name: /^Dinner, EXPENSE/ })).not.toBeOnTheScreen();
+  await act(async () => refresh.release());
+
+  mockFocused = true;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  expect(await screen.findByRole('button', { name: /^Dinner, EXPENSE/ })).toBeOnTheScreen();
 });

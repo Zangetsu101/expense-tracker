@@ -2,8 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { Pressable } from 'react-native';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { archiveAccount, createAccount, setFavoriteAccount } from '@/lib/accounts';
+import { createPerson } from '@/lib/lending';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
+import { TabFocusProvider } from '@/lib/screen-focus';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import {
   addAccounts,
@@ -17,6 +19,7 @@ import {
   failQueries,
   failReadsAfterNextCommit,
   holdQueries,
+  holdQueriesAfterNextCommit,
   sqlite,
 } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
@@ -26,6 +29,7 @@ import { AccountsScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 const mockPush = jest.fn();
+let mockFocused = true;
 jest.mock('expo-router', () => ({
   Link: ({ children }: { children: ReactNode }) => children,
   router: { push: (...args: unknown[]) => mockPush(...args) },
@@ -33,12 +37,14 @@ jest.mock('expo-router', () => ({
     Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
       options?.headerRight?.() ?? null,
   },
+  useIsFocused: () => mockFocused,
 }));
 
 const day1 = new Date(2026, 10, 9, 12);
 const day2 = new Date(2026, 10, 10, 12);
 
 beforeEach(async () => {
+  mockFocused = true;
   mockPush.mockReset();
   await freshDatabase();
 });
@@ -599,4 +605,51 @@ test('Archived sheet offers Delete account only for empty archived Accounts', as
   await user.press(screen.getByRole('button', { name: 'Delete' }));
   expect(await screen.findByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Bank, archived' })).not.toBeOnTheScreen();
+});
+
+test('unfocused Accounts tab skips refetches on data change and refetches when focus returns', async () => {
+  const user = userEvent.setup();
+  await replaceAccounts(liquid('Bank'));
+  function FocusHost() {
+    const [, setTick] = useState(0);
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sync focus"
+          onPress={() => setTick((n) => n + 1)}
+        />
+        <TabFocusProvider>
+          <AccountsScreen />
+        </TabFocusProvider>
+      </>
+    );
+  }
+  const view = await renderWithQueries(<FocusHost />);
+  await screen.findByRole('button', { name: 'Bank' });
+  expect(screen.getByText('0 people')).toBeOnTheScreen();
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  mockFocused = false;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  const accountRefresh = holdQueriesAfterNextCommit();
+  await act(async () => {
+    await createAccount(liquid('Cash'));
+  });
+  expect(view.client.isFetching()).toBe(0);
+  await act(async () => accountRefresh.release());
+
+  const personRefresh = holdQueriesAfterNextCommit();
+  await act(async () => {
+    await createPerson('Sam');
+  });
+  expect(view.client.isFetching()).toBe(0);
+  expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
+  expect(screen.getByText('0 people')).toBeOnTheScreen();
+  await act(async () => personRefresh.release());
+
+  mockFocused = true;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
+  expect(await screen.findByText('1 person')).toBeOnTheScreen();
 });

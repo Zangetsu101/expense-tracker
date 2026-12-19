@@ -136,7 +136,7 @@ function Home({ reset }: { reset: () => void }) {
     now,
     period,
     shownSetting,
-    selectedScope: scope,
+    selectedAccountId: scope,
     stale: periodKey(setting) !== periodKey(shownSetting),
     width: width - pageGutter - cardPeek,
     reset,

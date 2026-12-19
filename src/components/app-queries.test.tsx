@@ -1,5 +1,5 @@
 import { use } from 'react';
-import { Text } from 'react-native';
+import { AppState, Text, type AppStateStatus } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { notifyManager, useQuery } from '@tanstack/react-query';
 import { AppQueriesProvider } from './app-queries';
@@ -24,16 +24,17 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+function TimeReader({ seen }: { seen: Date[] }) {
+  const now = use(QueryTimeContext);
+  seen.push(now);
+  return <Text>{now.toISOString()}</Text>;
+}
+
 test('same-day data changes keep QueryTimeContext stable, while a new day updates it', async () => {
   const seen: Date[] = [];
-  function TimeReader() {
-    const now = use(QueryTimeContext);
-    seen.push(now);
-    return <Text>{now.toISOString()}</Text>;
-  }
   await render(
     <AppQueriesProvider>
-      <TimeReader />
+      <TimeReader seen={seen} />
     </AppQueriesProvider>,
   );
   expect(seen).toHaveLength(1);
@@ -42,9 +43,43 @@ test('same-day data changes keep QueryTimeContext stable, while a new day update
   await act(async () => notifyDataChanged());
   expect(seen).toHaveLength(1);
 
-  jest.setSystemTime(new Date(2026, 10, 13, 0, 1, 0));
+  const nextDay = new Date(2026, 10, 13, 0, 1, 0);
+  jest.setSystemTime(nextDay);
   await act(async () => notifyDataChanged());
   expect(seen).toHaveLength(2);
+  expect(seen[1]).toEqual(nextDay);
+});
+
+test('returning from background keeps QueryTimeContext stable on the same day and updates on a new day', async () => {
+  let onStateChange: ((next: AppStateStatus) => void) | undefined;
+  const original = AppState.addEventListener;
+  AppState.addEventListener = jest.fn((_, handler: (next: AppStateStatus) => void) => {
+    onStateChange = handler;
+    return { remove: jest.fn() };
+  }) as unknown as typeof AppState.addEventListener;
+  try {
+    const seen: Date[] = [];
+    await render(
+      <AppQueriesProvider>
+        <TimeReader seen={seen} />
+      </AppQueriesProvider>,
+    );
+    expect(seen).toHaveLength(1);
+
+    await act(async () => onStateChange?.('background'));
+    jest.setSystemTime(new Date(2026, 10, 12, 18, 30, 0));
+    await act(async () => onStateChange?.('active'));
+    expect(seen).toHaveLength(1);
+
+    await act(async () => onStateChange?.('background'));
+    const nextDay = new Date(2026, 10, 13, 8, 0, 0);
+    jest.setSystemTime(nextDay);
+    await act(async () => onStateChange?.('active'));
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual(nextDay);
+  } finally {
+    AppState.addEventListener = original;
+  }
 });
 
 test('an unfocused tab skips refetches on data change and refetches when it regains focus', async () => {

@@ -419,7 +419,6 @@ test('a new row on screen slides in on layout without waiting for viewableItemsC
     'layout',
     { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 68 } } },
   );
-  // Still hidden while Home is unfocused (e.g. Quick Add is still closing).
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
   mockFocused = true;
   await view.rerender(list(allAccounts));

@@ -95,9 +95,11 @@ type TransactionListProps = Omit<
   /** The list on screen is not the requested list. */
   stale: boolean;
   /** The row that slides in. Its day header slides in with it when it starts a new day. */
-  slidingId?: number | null;
-  phase?: (id: number) => SlidePhase | undefined;
-  onSlideReady?: (id: number) => void;
+  slide?: {
+    id: number | null;
+    phase: (id: number) => SlidePhase | undefined;
+    onReady: (id: number) => void;
+  };
   onOpen: (id: number) => void;
 };
 
@@ -111,9 +113,7 @@ export function TransactionList({
   query,
   filterTag,
   stale,
-  slidingId = null,
-  phase,
-  onSlideReady,
+  slide,
   onOpen,
   ...props
 }: TransactionListProps) {
@@ -145,7 +145,7 @@ export function TransactionList({
               totals={section.totals}
               now={now}
               entering={
-                slidingId !== null && rowIndex(section, slidingId) !== -1
+                slide && slide.id !== null && rowIndex(section, slide.id) !== -1
                   ? headerEntering
                   : undefined
               }
@@ -163,11 +163,9 @@ export function TransactionList({
               query={query}
               filterTag={filterTag}
               disabled={stale}
-              slide={phase?.(item.row.id)}
+              slide={slide?.phase(item.row.id)}
               onLayout={
-                item.row.id === slidingId && onSlideReady
-                  ? () => onSlideReady(item.row.id)
-                  : undefined
+                slide && item.row.id === slide.id ? () => slide.onReady(item.row.id) : undefined
               }
               hairline={!isTransfer(item) && !isTransfer(section.data[index + 1])}
               onPress={() => onOpen(item.row.id)}

@@ -480,3 +480,53 @@ test('switching Home to a second-currency account warms that currency evidence f
     await act(async () => held.release());
   }
 });
+
+test('offscreen Deck card trend and pace bodies skip refetches on write and update when selected', async () => {
+  const user = userEvent.setup();
+  const view = await open();
+  const all = within(await screen.findByLabelText('All accounts'));
+  const cashCard = within(screen.getByLabelText('Cash'));
+  await all.findByText('In your accounts');
+  await cashCard.findByText('−৳60.00 since 1 Nov');
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  await act(async () => {
+    await addExpense(cash, 500, now);
+  });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+  expect(cashCard.getByText('−৳60.00 since 1 Nov')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
+  await user.press(screen.getByRole('button', { name: /^Cash/ }));
+  expect(await cashCard.findByText('−৳65.00 since 1 Nov')).toBeOnTheScreen();
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  await act(async () => {
+    await addExpense(cash, 700, now);
+  });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+  expect(all.getByRole('button', { name: /^Spent ৳65\.00\./ })).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Cash, choose account' }));
+  await user.press(screen.getByRole('button', { name: 'All accounts' }));
+  expect(await all.findByRole('button', { name: /^Spent ৳72\.00\./ })).toBeOnTheScreen();
+
+  await user.press(all.getByRole('button', { name: 'Period, November' }));
+  await user.press(screen.getByRole('radio', { name: 'Last 90 days' }));
+  await all.findByText('Spent ৳72.00');
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
+  await user.press(screen.getByRole('button', { name: /^Cash/ }));
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  await act(async () => {
+    await addExpense(cash, 800, now);
+  });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+  expect(all.getByText('Spent ৳72.00')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Cash, choose account' }));
+  await user.press(screen.getByRole('button', { name: 'All accounts' }));
+  expect(await all.findByText('Spent ৳80.00')).toBeOnTheScreen();
+});

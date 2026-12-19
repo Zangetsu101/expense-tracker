@@ -1,9 +1,9 @@
 import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import {
   QueryErrorResetBoundary,
+  usePrefetchQuery,
   useQuery,
   useQueryClient,
-  useSuspenseQueries,
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import { router } from 'expo-router';
@@ -113,12 +113,15 @@ function Totals({
 function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
   const focused = useScreenFocused();
   const client = useQueryClient();
-  const [{ data: accounts, error, isFetching, refetch }, { data: settings }] = useSuspenseQueries({
-    queries: [
-      { ...managedAccountsQuery(), subscribed: focused },
-      { ...reportSettingsQuery(), subscribed: focused },
-    ],
-  });
+  const settingsQuery = reportSettingsQuery();
+  usePrefetchQuery(settingsQuery);
+  const {
+    data: accounts,
+    error,
+    isFetching,
+    refetch,
+  } = useSuspenseQuery({ ...managedAccountsQuery(), subscribed: focused });
+  const { data: settings } = useSuspenseQuery({ ...settingsQuery, subscribed: focused });
   const [range, setRange] = useState(() => shortcutRange('month', today, settings));
   const [selected, setSelected] = useState<number>();
   const [chosenCurrency, setChosenCurrency] = useState<string>();

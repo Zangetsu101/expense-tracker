@@ -79,8 +79,7 @@ export type CardContext = {
   period: HomePeriod;
   /** The period that the card bodies read. It lags behind `period` while new data loads. */
   shownSetting: PeriodSetting;
-  /** The Account id of the card currently selected in the Deck, or `null` for All accounts. */
-  selectedScope: number | null;
+  selectedAccountId: number | null;
   stale: boolean;
   width: number;
   reset: () => void;
@@ -548,7 +547,7 @@ function TrendBody({
 }) {
   const { data } = useSuspenseQuery({
     ...homeTrendQuery(account.id, context.shownSetting, context.now),
-    subscribed: account.id === context.selectedScope,
+    subscribed: account.id === context.selectedAccountId,
   });
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   const { points, period } = data;
@@ -605,7 +604,7 @@ function UsualPaceBody({
 }) {
   const { data } = useSuspenseQuery({
     ...homeUsualQuery(accountId, setting, context.now),
-    subscribed: accountId === context.selectedScope,
+    subscribed: accountId === context.selectedAccountId,
   });
   const scoped =
     accountId === null ? context.accounts : context.accounts.filter((a) => a.id === accountId);
@@ -675,7 +674,7 @@ function UsualPaceBody({
 function PaceBody({ accountId, context }: { accountId: number | null; context: CardContext }) {
   const { data } = useSuspenseQuery({
     ...homePaceQuery(accountId, context.shownSetting, context.now),
-    subscribed: accountId === context.selectedScope,
+    subscribed: accountId === context.selectedAccountId,
   });
   const { period, rows } = data;
   const scoped =
