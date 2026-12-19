@@ -13,6 +13,7 @@ import { isActiveAccount } from '@/lib/account-archive';
 import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
+import { useScreenFocused } from '@/lib/screen-focus';
 import { currencyTotals, isAboveUsual, scopeCurrencies } from '@/lib/report-presentation';
 import { transactionsHref } from '@/lib/report-links';
 import {
@@ -56,10 +57,12 @@ const requestKey = ({ range, accountId, currency }: TotalsRequest) =>
  * current month. Totals do not wait for them.
  */
 function useMarks(request: TotalsRequest, settings: RangeSettings, today: number): Marks | null {
+  const focused = useScreenFocused();
   const current = matchingShortcut(request.range, today, settings) === 'month';
   const { data } = useQuery({
     ...trendQuery(request.accountId ?? null, 'month', settings.monthStart, today),
     enabled: current,
+    subscribed: focused,
   });
   if (!current || !data) return null;
   const soFar = periodSoFar(data.rows, data.periods, today, request.currency);
@@ -83,9 +86,11 @@ function Totals({
   today: number;
   muted: boolean;
 }) {
-  const { data, error, isFetching, refetch } = useSuspenseQuery(
-    rangeReportQuery(request.range, request.accountId),
-  );
+  const focused = useScreenFocused();
+  const { data, error, isFetching, refetch } = useSuspenseQuery({
+    ...rangeReportQuery(request.range, request.accountId),
+    subscribed: focused,
+  });
   const marks = useMarks(request, settings, today);
   return (
     <>
@@ -106,9 +111,13 @@ function Totals({
 }
 
 function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
+  const focused = useScreenFocused();
   const client = useQueryClient();
   const [{ data: accounts, error, isFetching, refetch }, { data: settings }] = useSuspenseQueries({
-    queries: [managedAccountsQuery(), reportSettingsQuery()],
+    queries: [
+      { ...managedAccountsQuery(), subscribed: focused },
+      { ...reportSettingsQuery(), subscribed: focused },
+    ],
   });
   const [range, setRange] = useState(() => shortcutRange('month', today, settings));
   const [selected, setSelected] = useState<number>();

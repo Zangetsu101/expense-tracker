@@ -256,6 +256,13 @@ export function useSavedRow({
     [listRef, retryRef, retryTimerRef],
   );
 
+  const onSlideReady = useCallback(
+    (id: number) => {
+      if (pendingRef.current === id && target?.id !== id) see(id);
+    },
+    [pendingRef, see, target],
+  );
+
   const phase = (id: number): SlidePhase | undefined => {
     if (slide?.id !== id) return undefined;
     return slide.seen && focused ? 'play' : 'hidden';
@@ -263,6 +270,7 @@ export function useSavedRow({
   return {
     phase,
     slidingId: slide?.id ?? null,
+    onSlideReady,
     onViewableItemsChanged,
     onScrollToIndexFailed,
   };

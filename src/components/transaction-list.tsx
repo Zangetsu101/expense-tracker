@@ -97,6 +97,7 @@ type TransactionListProps = Omit<
   /** The row that slides in. Its day header slides in with it when it starts a new day. */
   slidingId?: number | null;
   phase?: (id: number) => SlidePhase | undefined;
+  onSlideReady?: (id: number) => void;
   onOpen: (id: number) => void;
 };
 
@@ -112,6 +113,7 @@ export function TransactionList({
   stale,
   slidingId = null,
   phase,
+  onSlideReady,
   onOpen,
   ...props
 }: TransactionListProps) {
@@ -162,6 +164,11 @@ export function TransactionList({
               filterTag={filterTag}
               disabled={stale}
               slide={phase?.(item.row.id)}
+              onLayout={
+                item.row.id === slidingId && onSlideReady
+                  ? () => onSlideReady(item.row.id)
+                  : undefined
+              }
               hairline={!isTransfer(item) && !isTransfer(section.data[index + 1])}
               onPress={() => onOpen(item.row.id)}
             />

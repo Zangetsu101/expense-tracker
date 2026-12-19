@@ -244,6 +244,7 @@ function ActivityResults({
       stale={stale}
       slidingId={saved.slidingId}
       phase={saved.phase}
+      onSlideReady={saved.onSlideReady}
       onOpen={(id) => router.push({ pathname: '/transaction/[id]', params: { id: String(id) } })}
       header={
         <>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useScreenFocused } from '@/lib/screen-focus';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { CategoryBrowser } from '@/components/category-browser';
 import {
@@ -22,7 +23,11 @@ async function save(input: CreateCategoryInput, editing?: ManagedCategory) {
 }
 
 function CategoriesContent({ dismissals }: { dismissals?: string[] }) {
-  const { data, error, isFetching, refetch } = useSuspenseQuery(managedCategoriesQuery());
+  const focused = useScreenFocused();
+  const { data, error, isFetching, refetch } = useSuspenseQuery({
+    ...managedCategoriesQuery(),
+    subscribed: focused,
+  });
   const [review, setReview] = useState<CategoryEmojiSuggestion[] | null>(null);
   const [notice, setNotice] = useState<string>();
   const suggestions = dismissals ? categoryEmojiSuggestions(data, dismissals) : [];
@@ -50,9 +55,11 @@ function CategoriesContent({ dismissals }: { dismissals?: string[] }) {
 }
 
 export default function CategoriesScreen() {
+  const focused = useScreenFocused();
   const dismissals = useQuery({
     queryKey: ['categories', 'emoji-dismissals'],
     queryFn: listCategoryEmojiDismissals,
+    subscribed: focused,
   });
   return (
     <CategoriesLayout>

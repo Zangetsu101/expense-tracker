@@ -126,6 +126,33 @@ test('an empty range of the cards also reads the period before it', async () => 
   });
 });
 
+test('firstDay skips write-offs, valuations, and investment-only activity, but keeps transfers touching a Home account', async () => {
+  sqlite.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES
+    (3, 'Stocks', 'USD'),
+    (4, 'Bonds', 'USD');
+    INSERT INTO investments (accountId) VALUES (3), (4);
+    INSERT INTO people (id, name) VALUES (1, 'Sam');
+    INSERT INTO transactions (id, kind, direction, date) VALUES
+      (10, 'LENDING', 'LENT', ${day(2024, 1, 1)}),
+      (11, 'VALUATION', NULL, ${day(2024, 2, 1)});
+    INSERT INTO legs (transactionId, personId, currencyCode, amountMinor)
+      VALUES (10, 1, 'BDT', 500);
+    INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor)
+      VALUES (11, 3, 'USD', 500);`);
+  // Investment-to-investment transfer is excluded from All accounts on Home.
+  add(12, 'TRANSFER', 1000, day(2024, 3, 1), 3, 0, 4);
+  const emptyHome = await homeListPage(null, month, day(2025, 1, 20), 0);
+  assert.equal(emptyHome.firstDay, null);
+  assert.equal(emptyHome.next, null);
+
+  // Transfer from an investment account into a liquid account counts on Home and on that account.
+  add(13, 'TRANSFER', 1000, day(2024, 6, 15), 3, 0, 2);
+  add(14, 'EXPENSE', 500, day(2025, 1, 10), 1);
+  assert.equal((await homeListPage(null, month, day(2025, 1, 20), 0)).firstDay, day(2024, 6, 15));
+  assert.equal((await homeListPage(2, month, day(2025, 1, 20), 0)).firstDay, day(2024, 6, 15));
+  assert.equal((await homeListPage(1, month, day(2025, 1, 20), 0)).firstDay, day(2025, 1, 10));
+});
+
 test('Account scope includes either side of a Transfer', async () => {
   seedList();
   const today = day(2025, 1, 20);

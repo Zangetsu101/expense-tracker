@@ -35,6 +35,30 @@ export type HomeListPage = {
   next: number | null;
 };
 
+function firstDayQuery(accountId: number | null) {
+  if (accountId === null) {
+    return {
+      sql: `SELECT t.date AS firstDay FROM transactions t
+        WHERE t.kind <> 'VALUATION'
+          AND EXISTS (
+            SELECT 1 FROM legs l
+            JOIN accounts a ON a.id = l.accountId
+            WHERE l.transactionId = t.id
+              AND l.accountId IS NOT NULL
+              AND ${accountKindSql('a')} <> 'INVESTMENT'
+          )
+        ORDER BY t.date ASC LIMIT 1`,
+      params: [] as number[],
+    };
+  }
+  return {
+    sql: `SELECT MIN(t.date) AS firstDay FROM legs l
+      JOIN transactions t ON t.id = l.transactionId
+      WHERE l.accountId = ? AND t.kind <> 'VALUATION'`,
+    params: [accountId],
+  };
+}
+
 /**
  * Reads the period `steps` back from the range of the cards. When the range of
  * the cards has no Transactions but older ones exist, the page also has the period before it.
@@ -47,9 +71,10 @@ export async function homeListPage(
 ): Promise<HomeListPage> {
   const db = await database();
   const scope = scopeFilter(accountId);
+  const firstQuery = firstDayQuery(accountId);
   const first = await db.getFirstAsync<{ firstDay: number | null }>(
-    `SELECT MIN(t.date) AS firstDay FROM ${accountTransactions} t WHERE ${scope.sql}`,
-    scope.params,
+    firstQuery.sql,
+    firstQuery.params,
   );
   const firstDay = first?.firstDay ?? null;
   const olderExists = (period: ListPeriod) => firstDay !== null && firstDay < period.start;

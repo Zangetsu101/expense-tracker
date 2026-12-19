@@ -1,5 +1,6 @@
 import { use, useDeferredValue, useState, useTransition, type ReactNode } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useScreenFocused } from '@/lib/screen-focus';
 import { router, Stack } from 'expo-router';
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
@@ -62,7 +63,11 @@ function AccountsActiveContent({
   onSelect: (account: LiquidItem | CardItem) => void;
   onOpenDisplayRate: () => void;
 }) {
-  const { data, error, isFetching, refetch } = useSuspenseQuery(accountsOverviewQuery(today));
+  const focused = useScreenFocused();
+  const { data, error, isFetching, refetch } = useSuspenseQuery({
+    ...accountsOverviewQuery(today),
+    subscribed: focused,
+  });
   const liquid = data.active.filter(isLiquidAccount);
   const cards = data.active.filter(isCreditCardAccount);
   const investments = data.active.filter(isInvestmentAccount);

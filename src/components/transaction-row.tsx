@@ -214,6 +214,7 @@ type RowInteraction = {
   query: string;
   disabled: boolean;
   slide?: SlidePhase;
+  onLayout?: () => void;
   /** The line under the row. A list leaves it out above and on a Transfer band. */
   hairline?: boolean;
   /** The name of the tag that filters the list. Its pill comes first. */
@@ -241,6 +242,7 @@ function TransactionRowLayout({
   query,
   disabled,
   slide,
+  onLayout,
   hairline = true,
   filterTag,
   onPress,
@@ -250,7 +252,7 @@ function TransactionRowLayout({
   const transfer = view.icon.kind === 'transfer';
   const slideStyle = useSlide(slide);
   return (
-    <Animated.View style={slideStyle}>
+    <Animated.View style={slideStyle} onLayout={onLayout}>
       <Pressable
         disabled={disabled}
         accessibilityState={{ disabled }}
