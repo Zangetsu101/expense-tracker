@@ -1,4 +1,12 @@
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Touchable } from 'react-native-gesture-handler';
@@ -47,6 +55,44 @@ export function keypadFeedback() {
   void effect.catch(() => {});
 }
 
+type KeypadPauseStore = {
+  get: () => boolean;
+  end: () => void;
+  subscribe: (listener: () => void) => () => void;
+};
+
+export function createKeypadPause(initiallyDeferred: boolean): KeypadPauseStore {
+  let deferred = initiallyDeferred;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => deferred,
+    end() {
+      if (!deferred) return;
+      deferred = false;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const neverDeferred: KeypadPauseStore = {
+  get: () => false,
+  end: () => {},
+  subscribe: () => () => {},
+};
+
+export const KeypadDeferredContext = createContext<KeypadPauseStore>(neverDeferred);
+
+export function useKeypadDeferred(): boolean {
+  const store = use(KeypadDeferredContext);
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
 export function AmountCalculator({
   error,
   onKey,
@@ -62,19 +108,21 @@ export function AmountCalculator({
   open: boolean;
   bottomInset: number;
 }) {
+  const deferred = useKeypadDeferred();
+  const visible = open && !deferred;
   const [contentHeight, setContentHeight] = useState(0);
   const height = useSharedValue(0);
   useEffect(() => {
-    if (open && contentHeight === 0) return;
-    height.value = withTiming(open ? contentHeight : 0, keypadTiming);
-  }, [open, contentHeight, height]);
+    if (visible && contentHeight === 0) return;
+    height.value = withTiming(visible ? contentHeight : 0, keypadTiming);
+  }, [visible, contentHeight, height]);
   const panelStyle = useAnimatedStyle(() => ({ height: height.value }));
   return (
     <Animated.View
       style={[{ overflow: 'hidden' }, panelStyle]}
-      pointerEvents={open ? 'auto' : 'none'}
-      accessibilityElementsHidden={!open}
-      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+      pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
       <View
         onLayout={({ nativeEvent }) => {
@@ -98,24 +146,7 @@ export function AmountCalculator({
               {error}
             </Text>
           )}
-          {rows.map((row, index) => (
-            <View key={index} style={{ flexDirection: 'row', gap: 6 }}>
-              {row.map((key) => {
-                if (key === 'Done')
-                  return <DoneKey key={key} onFeedback={keypadFeedback} onDone={onDone} />;
-                if (key === '⌫')
-                  return (
-                    <BackspaceKey
-                      key={key}
-                      onFeedback={keypadFeedback}
-                      onKey={onKey}
-                      enabled={open}
-                    />
-                  );
-                return <Key key={key} label={key} onFeedback={keypadFeedback} onKey={onKey} />;
-              })}
-            </View>
-          ))}
+          <KeypadGrid open={visible} onKey={onKey} onDone={onDone} />
         </View>
         <View
           style={{
@@ -146,6 +177,34 @@ export function AmountCalculator({
         </View>
       </View>
     </Animated.View>
+  );
+}
+
+function KeypadGrid({
+  open,
+  onKey,
+  onDone,
+}: {
+  open: boolean;
+  onKey: (key: string) => void;
+  onDone: () => void;
+}) {
+  return (
+    <>
+      {rows.map((row, index) => (
+        <View key={index} style={{ flexDirection: 'row', gap: 6 }}>
+          {row.map((key) => {
+            if (key === 'Done')
+              return <DoneKey key={key} onFeedback={keypadFeedback} onDone={onDone} />;
+            if (key === '⌫')
+              return (
+                <BackspaceKey key={key} onFeedback={keypadFeedback} onKey={onKey} enabled={open} />
+              );
+            return <Key key={key} label={key} onFeedback={keypadFeedback} onKey={onKey} />;
+          })}
+        </View>
+      ))}
+    </>
   );
 }
 

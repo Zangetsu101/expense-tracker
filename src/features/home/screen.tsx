@@ -1,7 +1,10 @@
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
-import { isCreditCardAccount } from '@/lib/account-kind';
+import { isCreditCardAccount, isInvestmentAccount } from '@/lib/account-kind';
+import { accountsQuery } from '@/lib/account-queries';
+import { categoriesQuery, usePrefetchCategoryEvidence } from '@/features/transaction-form/queries';
+import { tagCountsQuery } from '@/lib/tag-queries';
 import type { DeckCreditCard, DeckAccount } from './deck';
 import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -9,6 +12,7 @@ import { router } from 'expo-router';
 import {
   QueryErrorResetBoundary,
   useMutation,
+  usePrefetchQuery,
   useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query';
@@ -94,6 +98,15 @@ function Home({ reset }: { reset: () => void }) {
     deckRef.current?.scrollToIndex({ index: cardIndex(cards, accountId), animated: true });
   };
   const quickAddAccountId = scope ?? favorite?.id ?? null;
+  const quickAddAccount = deck.accounts.find(
+    (account) => account.id === quickAddAccountId && !isInvestmentAccount(account),
+  );
+  usePrefetchQuery(accountsQuery());
+  usePrefetchQuery(categoriesQuery('EXPENSE'));
+  usePrefetchQuery(tagCountsQuery());
+  usePrefetchCategoryEvidence(
+    quickAddAccount ? { type: 'EXPENSE', account: quickAddAccount, day: today } : undefined,
+  );
   const addTransaction = () =>
     router.push({
       pathname: '/quick-add',

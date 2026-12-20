@@ -1,9 +1,11 @@
 import { AppState } from 'react-native';
 import { focusManager, notifyManager, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, userEvent, within, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { archiveAccount, createAccount, setFavoriteAccount } from '@/lib/accounts';
+import { listAccounts } from '@/lib/database';
 import { getDisplayRate } from '@/lib/display-rate-store';
+import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { QueryTimeContext } from '@/lib/query-time';
 import { deleteTransaction } from '@/lib/transaction-delete';
 import { addCategory, addExpense, addIncome, liquid, replaceAccounts } from '@/test/app-data';
@@ -11,11 +13,14 @@ import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { homeReadTables } from '@/test/home-read-tables';
 import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
+import { required } from '@/test/required';
+import QuickAddScreen from '@/features/quick-add/screen';
 import HomeScreen from './screen';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn() },
+  useLocalSearchParams: jest.fn(() => ({})),
   Stack: {
     Screen: ({
       options,
@@ -30,6 +35,10 @@ jest.mock('expo-router', () => ({
   },
   useIsFocused: () => true,
   useFocusEffect: () => {},
+}));
+jest.mock('expo-router/react-navigation', () => ({
+  useHeaderHeight: () => 0,
+  usePreventRemove: () => {},
 }));
 jest.mock('@/lib/drive-backup-adapter', () => ({
   driveBackups: { status: async () => ({ status: 'disconnected' }) },
@@ -392,4 +401,82 @@ test('with three Currencies, All accounts shows no Display Rate link', async () 
   const all = within(await screen.findByLabelText('All accounts'));
   await all.findByText('In your accounts');
   expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+});
+
+test('Home warms Quick Add so first open renders accounts, categories, tags and suggestions without fetching', async () => {
+  const user = setup();
+  const snack = await addCategory('Snacks', 'EXPENSE');
+  const biryani = {
+    type: 'EXPENSE' as const,
+    amountMinor: 4500,
+    accountId: cash,
+    categoryId: snack,
+    date: new Date(2026, 9, 10, 12),
+    note: 'Biryani',
+  };
+  await addQuickTransaction(biryani, 'lunch');
+  await addQuickTransaction(biryani, 'lunch');
+  const view = await open();
+  await screen.findByText('In your accounts');
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  const held = holdQueries();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ accountId: String(cash) });
+  try {
+    await view.unmount();
+    await renderWithQueries(<QuickAddScreen />, view.client);
+    expect(
+      screen.getByRole('button', { name: 'Cash, BDT, favorite', selected: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Snacks' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '#lunch' })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    await user.press(screen.getByRole('button', { name: '4' }));
+    expect(screen.getByRole('button', { name: 'Fill ৳45.00, Snacks, Biryani' })).toBeOnTheScreen();
+    expect(view.client.isFetching()).toBe(0);
+  } finally {
+    jest.mocked(useLocalSearchParams).mockReturnValue({});
+    await act(async () => held.release());
+  }
+});
+
+test('switching Home to a second-currency account warms that currency evidence for Quick Add', async () => {
+  const user = setup();
+  const snack = await addCategory('Snacks', 'EXPENSE');
+  await createAccount(liquid('Wise', '100', 'USD'));
+  const wise = required((await listAccounts()).find((account) => account.name === 'Wise')).id;
+  const coffee = {
+    type: 'EXPENSE' as const,
+    amountMinor: 1250,
+    accountId: wise,
+    categoryId: snack,
+    date: new Date(2026, 9, 10, 12),
+    note: 'Coffee',
+  };
+  await addQuickTransaction(coffee, '');
+  await addQuickTransaction(coffee, '');
+  const view = await open();
+  await user.press(await screen.findByRole('button', { name: 'All accounts, choose account' }));
+  await user.press(screen.getByRole('button', { name: /Wise/ }));
+  await screen.findByRole('button', { name: 'Wise, choose account' });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  const held = holdQueries();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ accountId: String(wise) });
+  try {
+    await view.unmount();
+    await renderWithQueries(<QuickAddScreen />, view.client);
+    expect(screen.getByRole('button', { name: 'Wise, USD', selected: true })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    await user.press(screen.getByRole('button', { name: '1' }));
+    expect(screen.getByRole('button', { name: 'Fill $12.50, Snacks, Coffee' })).toBeOnTheScreen();
+    expect(view.client.isFetching()).toBe(0);
+  } finally {
+    jest.mocked(useLocalSearchParams).mockReturnValue({});
+    await act(async () => held.release());
+  }
 });

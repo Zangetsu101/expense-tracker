@@ -181,16 +181,36 @@ const keyboardGap = 12;
 
 /** The ScrollView of a form, and its visible height. The height changes when the keyboard opens. */
 export type FormScroll = {
-  ref: RefObject<ComponentRef<typeof ScrollView> | null>;
-  height: number;
+  ref: (node: ComponentRef<typeof ScrollView> | null) => void;
+  getScroll: () => ComponentRef<typeof ScrollView> | null;
   onLayout: (event: LayoutChangeEvent) => void;
+  subscribe: (listener: () => void) => () => void;
 };
 
 /** Gives a form the ref and the `onLayout` for its ScrollView, so that `TagsField` can scroll it. */
 export function useFormScroll(): FormScroll {
-  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [height, setHeight] = useState(0);
-  return { ref, height, onLayout: (event) => setHeight(event.nativeEvent.layout.height) };
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const height = useRef(0);
+  const listeners = useRef(new Set<() => void>());
+  const [form] = useState<FormScroll>(() => ({
+    ref(node) {
+      scroll.current = node;
+    },
+    getScroll: () => scroll.current,
+    onLayout(event: LayoutChangeEvent) {
+      const next = event.nativeEvent.layout.height;
+      if (next === height.current) return;
+      height.current = next;
+      for (const listener of listeners.current) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.current.add(listener);
+      return () => {
+        listeners.current.delete(listener);
+      };
+    },
+  }));
+  return form;
 }
 
 /**
@@ -205,10 +225,13 @@ function useAboveKeyboard(
   fieldHeight: number,
   active: boolean,
 ) {
-  const scrollRef = form?.ref;
-  const formHeight = form?.height;
+  const [layoutVersion, setLayoutVersion] = useState(0);
   useEffect(() => {
-    const scroll = scrollRef?.current;
+    if (!active || !form) return;
+    return form.subscribe(() => setLayoutVersion((version) => version + 1));
+  }, [active, form]);
+  useEffect(() => {
+    const scroll = form?.getScroll();
     const content = scroll?.getInnerViewRef();
     if (!active || !scroll || !content || !Keyboard.isVisible()) return;
     // The measures are asynchronous. A blur or a new layout cancels the scroll.
@@ -226,7 +249,7 @@ function useAboveKeyboard(
     return () => {
       cancelled = true;
     };
-  }, [active, field, fieldHeight, formHeight, scrollRef]);
+  }, [active, field, fieldHeight, form, layoutVersion]);
 }
 
 /**

@@ -53,7 +53,6 @@ export function TransferAmountInput({
   initialReceived,
   editingTransfer = false,
   disabled = false,
-  deferKeypad = false,
   onRequestKeypad,
   onChange,
   children,
@@ -64,7 +63,6 @@ export function TransferAmountInput({
   initialReceived?: number;
   editingTransfer?: boolean;
   disabled?: boolean;
-  deferKeypad?: boolean;
   onRequestKeypad?: () => void;
   onChange: (paid: number | undefined, received: number | undefined) => void;
   children: (slots: AmountSlots) => ReactNode;
@@ -355,7 +353,7 @@ export function TransferAmountInput({
           change(next.amount);
         }}
         onDone={dismiss}
-        open={focus !== null && !disabled && ready && !deferKeypad}
+        open={focus !== null && !disabled && ready}
         bottomInset={insets.bottom}
       />
     ),

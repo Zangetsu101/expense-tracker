@@ -5,7 +5,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { categoryDisplayEmoji, type ManagedCategory } from '@/lib/categories';
 import { suggestAmounts, type AmountSuggestion } from '@/lib/amount-suggestions';
 import { formatBalance } from '@/lib/transaction-format';
-import { keypadFeedback, keypadTiming } from '@/components/amount-calculator';
+import { keypadFeedback, keypadTiming, useKeypadDeferred } from '@/components/amount-calculator';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import type { ActiveAccount } from '@/lib/account-archive';
 import { theme } from '@/theme';
@@ -102,9 +102,10 @@ function SuggestionRow({
       };
     });
   }, [categories, accounts, accountChosen, history, keypadText, account.id, day]);
+  const deferred = useKeypadDeferred();
   const { fontScale } = useWindowDimensions();
   const cardHeight = Math.round(14 + 30 * fontScale);
-  const shown = open && suggestions.length > 0;
+  const shown = open && !deferred && suggestions.length > 0;
   const height = useSharedValue(0);
   useEffect(() => {
     height.value = withTiming(shown ? cardHeight + 14 : 0, keypadTiming);
