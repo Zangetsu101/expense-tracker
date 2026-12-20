@@ -114,6 +114,50 @@ export async function rangeReport(
   return { spending, summaries };
 }
 
+/**
+ * One Expense, or one reimbursement as a negative amount. A reimbursement has the Category of
+ * its Expense (ADR 0011) and the Tags of its Expense (the Tag entry in CONTEXT.md).
+ */
+export type SpendingEntry = {
+  id: number;
+  /** The Expense of a reimbursement, or null for an Expense. */
+  expenseId: number | null;
+  date: number;
+  note: string | null;
+  categoryName: string | null;
+  topName: string | null;
+  currencyCode: string;
+  amountMinor: number;
+  tags: string[];
+};
+
+/** The Expenses and reimbursements from `start` to `end` (exclusive). */
+export async function spendingEntries(
+  start: number,
+  end: number,
+  accountId?: number,
+): Promise<SpendingEntry[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<Omit<SpendingEntry, 'tags'> & { tags: string }>(
+    `${categoryTops}
+    SELECT t.id, r.expenseId, t.date, tx.note, c.name AS categoryName, COALESCE(top.name, c.name) AS topName,
+    a.currencyCode, t.spendingMinor AS amountMinor,
+    (SELECT json_group_array(g.name) FROM transaction_tags tt JOIN tags g ON g.id = tt.tagId
+      WHERE tt.transactionId = COALESCE(r.expenseId, t.id)) AS tags
+    FROM report_transactions t JOIN transactions tx ON tx.id = t.id
+    JOIN accounts a ON a.id = t.accountId
+    LEFT JOIN reimbursements r ON r.transactionId = t.id
+    LEFT JOIN categories c ON c.id = t.categoryId
+    LEFT JOIN tops ON tops.id = c.id
+    LEFT JOIN categories top ON top.id = tops.topId
+    WHERE t.spendingMinor IS NOT NULL AND t.date >= ? AND t.date < ?
+    ${accountId === undefined ? '' : 'AND t.accountId = ?'}
+    ORDER BY t.date, t.id`,
+    accountId === undefined ? [start, end] : [start, end, accountId],
+  );
+  return rows.map((row) => ({ ...row, tags: JSON.parse(row.tags) as string[] }));
+}
+
 /** Net spending for each day, Currency and Category from `start` to `end` (exclusive). */
 export async function spendDays(
   accountId: number | null,

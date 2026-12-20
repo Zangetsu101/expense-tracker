@@ -1,7 +1,14 @@
 import { queryOptions } from '@tanstack/react-query';
 import { listManagedAccounts } from '@/lib/accounts';
-import { rangeReport, spendHistory } from '@/lib/reports';
-import { netWorthData, reportSettings } from './read-reports.ts';
+import { rangeReport, spendHistory, spendingEntries } from '@/lib/reports';
+import { getDisplayRate } from '@/lib/display-rate-store';
+import {
+  firstTransactionDay,
+  netWorthData,
+  reportSettings,
+  savingsByRange,
+  worthAtDays,
+} from './read-reports.ts';
 import type { ReportRange } from './range.ts';
 import { historyPeriods, type PeriodKind } from '@/lib/usual-spending';
 
@@ -22,6 +29,14 @@ export function rangeReportQuery(range: ReportRange, accountId: number | undefin
   });
 }
 
+/** Each Expense and reimbursement in the range, for the Tag and Size splits. */
+export function spendingEntriesQuery(range: ReportRange, accountId: number | undefined) {
+  return queryOptions({
+    queryKey: [...reportsKey, 'entries', range.start, range.end, accountId ?? null],
+    queryFn: () => spendingEntries(range.start, range.end, accountId),
+  });
+}
+
 /** Daily spending for the current period and the periods before it that Pace and Movers use. */
 export function trendQuery(
   accountId: number | null,
@@ -39,5 +54,32 @@ export function netWorthQuery(accountId: number | null, today: number) {
   return queryOptions({
     queryKey: [...reportsKey, 'netWorth', accountId, today],
     queryFn: () => netWorthData(accountId, today),
+  });
+}
+
+export function displayRateQuery() {
+  return queryOptions({ queryKey: [...reportsKey, 'displayRate'], queryFn: getDisplayRate });
+}
+
+export function firstTransactionQuery() {
+  return queryOptions({
+    queryKey: [...reportsKey, 'firstTransaction'],
+    queryFn: firstTransactionDay,
+  });
+}
+
+/** The total of the Accounts at the end of each day in `days`. */
+export function worthQuery(days: number[]) {
+  return queryOptions({
+    queryKey: [...reportsKey, 'worth', ...days],
+    queryFn: () => worthAtDays(days),
+  });
+}
+
+/** Income and spending in each of `ranges`, for the bars of the Savings rate. */
+export function savingsQuery(ranges: ReportRange[], accountId: number | undefined) {
+  return queryOptions({
+    queryKey: [...reportsKey, 'savings', accountId ?? null, ...ranges.map(({ start }) => start)],
+    queryFn: () => savingsByRange(ranges, accountId),
   });
 }

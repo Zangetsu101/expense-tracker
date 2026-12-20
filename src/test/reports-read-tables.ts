@@ -1,11 +1,19 @@
 /**
- * For Reports tests on the stand-in of `expo-sqlite`: for each group of Reports reads, the table
- * that only that group uses. A test can fail or hold the reads of one group. The Reports
- * `screen.test.tsx` checks that no other read uses the table.
+ * For Reports tests on the stand-in of `expo-sqlite`: for each group of Reports reads, a table
+ * that a test can fail or hold. The `spending` table stops every read of Income and spending.
+ * Each other table stops only the reads of its own group. The Reports
+ * `screen.test.tsx` and `summary-page.test.tsx` check that no other read uses the table.
  */
 export const reportsReadTables = {
-  /** The range report, and the spending history of Pace and Movers. */
+  /**
+   * All reads of Income and spending: the range report, the spending history of Pace and Movers,
+   * and the Expenses and the bars of the Savings rate on the Month summary page.
+   */
   spending: { table: 'report_transactions' },
-  /** The lending entries of Net worth. A read for one Account does not use it. */
-  netWorth: { table: 'people' },
+  /** The Expenses with their Tags, for the Tag and Size splits of the Month summary page. */
+  entries: { table: 'transaction_tags' },
+  /** The bars of the Savings rate on the Month summary page. */
+  savings: { table: 'savings_ranges' },
+  /** The totals at each month end of the Net worth card on the overview. */
+  worth: { table: 'worth_days' },
 };

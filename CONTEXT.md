@@ -60,3 +60,9 @@ An expense or income classification for an Expense or an Income. A Category may 
 
 **Line Item**:
 An optional named component of a Transaction with an amount and optional quantity. The Transaction amount remains authoritative.
+
+**Tag**:
+A label that the user adds to a Transaction, such as "trip". A Transaction can have more than one Tag. In reports, a reimbursement uses the Tags of its Expense.
+
+**Savings rate**:
+The percent of Income in a period that the user did not spend: Income minus spending, divided by Income. A period with no Income has no Savings rate.

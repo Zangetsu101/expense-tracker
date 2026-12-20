@@ -1,309 +1,226 @@
 import { use, useDeferredValue, useState, type ReactNode } from 'react';
-import {
-  QueryErrorResetBoundary,
-  usePrefetchQuery,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query';
-import { router } from 'expo-router';
-import { AccountSheet, AccountTitle } from '@/components/account-sheet';
+import { QueryErrorResetBoundary, usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { View } from 'react-native';
+import { DisplayRateLink } from '@/components/display-rate-link';
+import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { isActiveAccount } from '@/lib/account-archive';
-import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
+import { isInvestmentAccount } from '@/lib/account-kind';
+import { mainCurrencyOf } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
+import { monthCycle } from '@/lib/periods';
 import { QueryTimeContext } from '@/lib/query-time';
 import { useScreenFocused } from '@/lib/screen-focus';
-import { currencyTotals, isAboveUsual, scopeCurrencies } from '@/lib/report-presentation';
-import { transactionsHref } from '@/lib/report-links';
+import { scopeCurrencies } from '@/lib/report-presentation';
+import { theme } from '@/theme';
 import {
+  CardSkeleton,
+  MoversCard,
+  NetWorthCard,
+  PaceCard,
+  cardSpendingQuery,
+  SummaryCard,
+  cardSummaryQuery,
+  cardWorthQuery,
+  type MonthScope,
+} from './overview-cards.tsx';
+import {
+  displayRateQuery,
+  firstTransactionQuery,
   managedAccountsQuery,
-  rangeReportQuery,
   reportSettingsQuery,
-  trendQuery,
 } from './queries.ts';
-import {
-  canStepForward,
-  matchingShortcut,
-  rangeTitle,
-  shortcutRange,
-  stepRange,
-  type RangeSettings,
-  type ReportRange,
-} from './range.ts';
-import { saveFiscalStart } from './read-reports.ts';
-import { TrendCards, TrendCardsSkeleton, usePrefetchTrendCards } from './trends.tsx';
-import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
-import {
-  LoadError,
-  Note,
-  RangeHeader,
-  RangeHeaderSkeleton,
-  RangeSheet,
-  RefreshAlert,
-  ReportPage,
-  SegmentedSwitch,
-  TotalsSkeleton,
-  TotalsView,
-  type Marks,
-} from './view.tsx';
+import { monthTitle } from './report-text.ts';
+import { ExcludedNote, LoadError, ReportPage, SectionLabel } from './view.tsx';
+import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
 
-type TotalsRequest = { range: ReportRange; accountId: number | undefined; currency: string };
-const requestKey = ({ range, accountId, currency }: TotalsRequest) =>
-  `${range.start}-${range.end}-${accountId ?? 'all'}-${currency}`;
+const cards = {
+  Pace: PaceCard,
+  Movers: MoversCard,
+  'Month summary': SummaryCard,
+  'Net worth': NetWorthCard,
+} satisfies Record<string, (props: { scope: MonthScope }) => ReactNode>;
+type CardName = keyof typeof cards;
+const cardNames = Object.keys(cards) as CardName[];
 
-/**
- * ▲ for each Category that is already above its usual full month, when the range is the
- * current month. Totals do not wait for them.
- */
-function useMarks(request: TotalsRequest, settings: RangeSettings, today: number): Marks | null {
-  const focused = useScreenFocused();
-  const current = matchingShortcut(request.range, today, settings) === 'month';
-  const { data } = useQuery({
-    ...trendQuery(request.accountId ?? null, 'month', settings.monthStart, today),
-    enabled: current,
-    subscribed: focused,
-  });
-  if (!current || !data) return null;
-  const soFar = periodSoFar(data.rows, data.periods, today, request.currency);
-  if (soFar.status !== 'ready') return null;
-  const level = (rows: (AgainstUsual & { id: number | null })[]) =>
-    new Map(rows.filter(isAboveUsual).map((row) => [row.id, row]));
-  return {
-    parents: level(soFar.rows),
-    children: level(soFar.rows.flatMap((parent) => parent.children)),
-  };
+/** The number of months from the month that has `first` to the month that has `today`. */
+function monthsSince(first: number | null, today: number, monthStart: number) {
+  if (first === null) return 0;
+  let back = 0;
+  while (monthCycle(today, monthStart, back).start > first) back++;
+  return back;
 }
 
-function Totals({
-  request,
-  settings,
-  today,
-  muted,
+/**
+ * Starts the reads of all cards together. A deferred render where siblings suspend one after
+ * the other can retry without end in React 19.3: https://github.com/react/react/issues/37556
+ */
+function usePrefetchCards(scope: MonthScope) {
+  usePrefetchQuery(cardSpendingQuery(scope));
+  usePrefetchQuery(cardSummaryQuery(scope));
+  usePrefetchQuery(cardWorthQuery(scope));
+}
+
+/** The card of one report, with its own skeleton, error and Retry. */
+function CardSlot({
+  name,
+  scope,
+  resetKey,
 }: {
-  request: TotalsRequest;
-  settings: RangeSettings;
-  today: number;
-  muted: boolean;
+  name: CardName;
+  scope: MonthScope;
+  resetKey: string;
 }) {
+  const Card = cards[name];
+  return (
+    <QueryBoundary
+      resetKey={resetKey}
+      pending={<CardSkeleton title={name} />}
+      error={(retry) => <LoadError message={`Could not load ${name}.`} retry={retry} />}
+    >
+      <Card key={resetKey} scope={scope} />
+    </QueryBoundary>
+  );
+}
+
+/** A group of cards under its label. */
+function CardSection({
+  label,
+  names,
+  scope,
+  resetKey,
+}: {
+  label: string;
+  names: CardName[];
+  scope: MonthScope;
+  resetKey: string;
+}) {
+  return (
+    <View style={{ gap: theme.spacing.md }}>
+      <SectionLabel>{label}</SectionLabel>
+      {names.map((name) => (
+        <CardSlot key={name} name={name} scope={scope} resetKey={resetKey} />
+      ))}
+    </View>
+  );
+}
+
+function Overview({ today }: { today: number }) {
   const focused = useScreenFocused();
-  const { data, error, isFetching, refetch } = useSuspenseQuery({
-    ...rangeReportQuery(request.range, request.accountId),
-    subscribed: focused,
-  });
-  const marks = useMarks(request, settings, today);
+  // useSuspenseQueries ignores `subscribed`. So each read has its own hook, and the prefetches
+  // start the later reads while the first one suspends.
+  const settingsRead = reportSettingsQuery();
+  const rateRead = displayRateQuery();
+  const firstRead = firstTransactionQuery();
+  usePrefetchQuery(settingsRead);
+  usePrefetchQuery(rateRead);
+  usePrefetchQuery(firstRead);
+  const accounts = useSuspenseQuery({ ...managedAccountsQuery(), subscribed: focused });
+  const settings = useSuspenseQuery({ ...settingsRead, subscribed: focused });
+  const rate = useSuspenseQuery({ ...rateRead, subscribed: focused });
+  const first = useSuspenseQuery({ ...firstRead, subscribed: focused });
+  const { monthStart } = settings.data;
+  const [monthsBack, setMonthsBack] = useState(0);
+  // Not a transition: the stepper shows the new month at once, and the cards keep the old
+  // month until all of them are ready.
+  const cardMonthsBack = useDeferredValue(monthsBack);
+  const [rateSheet, setRateSheet] = useState(false);
+  const mainCurrency = mainCurrencyOf(accounts.data);
+  const oldest = monthsSince(first.data, today, monthStart);
+  const scopeOf = (months: number): MonthScope => {
+    const period = monthCycle(today, monthStart, months);
+    return {
+      period,
+      anchor: months === 0 ? today : period.end - 1,
+      current: months === 0,
+      monthStart,
+      mainCurrency,
+      rate: rate.data,
+      hasInvestments: accounts.data.some(isInvestmentAccount),
+    };
+  };
+  const scope = scopeOf(cardMonthsBack);
+  usePrefetchCards(scope);
+  const title = monthTitle(scopeOf(monthsBack).period, today, monthStart);
+  const muted = monthsBack !== cardMonthsBack;
+  const currencies = scopeCurrencies(accounts.data, undefined, mainCurrency);
+  const groups: [string, CardName[]][] = [
+    [cardMonthsBack === 0 ? 'This month' : 'Against usual', ['Pace', 'Movers']],
+    ['Spending', ['Month summary']],
+    ['Wealth', ['Net worth']],
+  ];
   return (
     <>
-      {!!error && !isFetching && (
-        <RefreshAlert message="Could not refresh the report." retry={() => void refetch()} />
-      )}
-      <TotalsView
-        totals={currencyTotals(data, request.currency)}
-        marks={marks}
-        muted={muted}
-        emptyText="No reportable Expenses in this range."
-        onOpenTransactions={(categoryId) =>
-          router.push(transactionsHref(categoryId, request.range, request.accountId))
-        }
+      <Stepper
+        unit="month"
+        previousDisabled={monthsBack >= oldest}
+        nextDisabled={monthsBack === 0}
+        onPrevious={() => setMonthsBack(monthsBack + 1)}
+        onNext={() => setMonthsBack(monthsBack - 1)}
+      >
+        <PeriodTitle name={title.name} dates={title.dates}>
+          {muted && <PeriodSpinner />}
+        </PeriodTitle>
+      </Stepper>
+      <DisplayRateLink
+        currencies={currencies}
+        mainCurrency={mainCurrency}
+        rate={rate.data}
+        onPress={() => setRateSheet(true)}
       />
+      <View
+        accessibilityElementsHidden={muted}
+        importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
+        style={{ gap: theme.spacing.lg, opacity: muted ? 0.4 : 1 }}
+      >
+        {groups.map(([label, names]) => (
+          <CardSection
+            key={names[0]}
+            label={label}
+            names={names}
+            scope={scope}
+            resetKey={String(cardMonthsBack)}
+          />
+        ))}
+      </View>
+      <ExcludedNote />
+      {rateSheet && (
+        <DisplayRateSheet
+          currencies={currencies}
+          mainCurrency={mainCurrency}
+          rate={rate.data}
+          onClose={() => setRateSheet(false)}
+        />
+      )}
     </>
   );
 }
 
-function ReportsBody({ reset, today }: { reset: () => void; today: number }) {
-  const focused = useScreenFocused();
-  const client = useQueryClient();
-  const settingsQuery = reportSettingsQuery();
-  usePrefetchQuery(settingsQuery);
-  const {
-    data: accounts,
-    error,
-    isFetching,
-    refetch,
-  } = useSuspenseQuery({ ...managedAccountsQuery(), subscribed: focused });
-  const { data: settings } = useSuspenseQuery({ ...settingsQuery, subscribed: focused });
-  const [range, setRange] = useState(() => shortcutRange('month', today, settings));
-  const [selected, setSelected] = useState<number>();
-  const [chosenCurrency, setChosenCurrency] = useState<string>();
-  const [sheet, setSheet] = useState<'range' | 'scope' | null>(null);
-  const account = accounts.find((item) => item.id === selected);
-  const accountId = account?.id;
-  const currencies = scopeCurrencies(accounts, accountId, mainCurrencyOf(accounts));
-  const currency =
-    chosenCurrency && currencies.includes(chosenCurrency)
-      ? chosenCurrency
-      : (currencies[0] ?? defaultCurrencyCode);
-  const request = { range, accountId, currency };
-  // Each part keeps its identity, so the deferred render ends when the new totals are ready.
-  const deferred = {
-    range: useDeferredValue(range),
-    accountId: useDeferredValue(accountId),
-    currency: useDeferredValue(currency),
-  };
-  const key = requestKey(deferred);
-  const reportRead = useQuery({
-    ...rangeReportQuery(deferred.range, deferred.accountId),
-    enabled: false,
-  });
-  usePrefetchTrendCards({ accountId: deferred.accountId, monthStart: settings.monthStart, today });
-  const title = rangeTitle(range, today, settings);
-  const change = (next: ReportRange) => {
-    reset();
-    setRange(next);
-  };
-  const selectAccount = (id: number | undefined) => {
-    reset();
-    setSelected(id);
-    setSheet(null);
-  };
-  const changeFiscalStart = (month: number) => {
-    const next = { ...settings, fiscalStart: month };
-    client.setQueryData(reportSettingsQuery().queryKey, next);
-    void saveFiscalStart(month).catch(() => void client.invalidateQueries(reportSettingsQuery()));
-  };
-  let sheetContent: ReactNode = null;
-  if (sheet === 'range')
-    sheetContent = (
-      <RangeSheet
-        range={range}
-        today={today}
-        settings={settings}
-        onChange={change}
-        onFiscalStart={changeFiscalStart}
-        onClose={() => setSheet(null)}
-      />
-    );
-  else if (sheet === 'scope')
-    sheetContent = (
-      <AccountSheet
-        onAddAccount={() => {
-          setSheet(null);
-          router.push('/accounts');
-        }}
-        onDismiss={() => setSheet(null)}
-      >
-        <AccountSheet.Option
-          name="All accounts"
-          selected={accountId === undefined}
-          onPress={() => selectAccount(undefined)}
-        />
-        {accounts.filter(isActiveAccount).map((item) => (
-          <AccountSheet.Option
-            key={item.id}
-            name={item.name}
-            detail={item.currencyCode}
-            favorite={!!item.isFavorite}
-            selected={accountId === item.id}
-            onPress={() => selectAccount(item.id)}
-          />
-        ))}
-      </AccountSheet>
-    );
+function OverviewSkeleton() {
   return (
-    <ReportPage
-      title="Reports"
-      headerTitle={
-        <AccountTitle name={account?.name ?? 'All accounts'} onPress={() => setSheet('scope')} />
-      }
-      sheet={sheetContent}
-    >
-      <RangeHeader
-        name={title.name}
-        dates={title.dates}
-        nextDisabled={!canStepForward(range, today)}
-        onPrevious={() => change(stepRange(range, -1, settings))}
-        onNext={() => change(stepRange(range, 1, settings))}
-        onOpen={() => setSheet('range')}
-      />
-      {!!error && !isFetching && (
-        <RefreshAlert message="Could not refresh accounts." retry={() => void refetch()} />
-      )}
-      {!account && currencies.length > 1 && (
-        <SegmentedSwitch
-          options={currencies.map((code) => ({ value: code, text: code, label: `Show ${code}` }))}
-          selected={currency}
-          onSelect={(code) => {
-            reset();
-            setChosenCurrency(code);
-          }}
-        />
-      )}
-      {accounts.length === 0 ? (
-        <Note>Add an account and transactions to see reports.</Note>
-      ) : (
-        <>
-          <QueryBoundary
-            reset={reset}
-            resetKey={key}
-            pending={<TotalsSkeleton />}
-            error={(retry) => <LoadError message="Could not load the report." retry={retry} />}
-          >
-            <Totals
-              key={key}
-              request={deferred}
-              settings={settings}
-              today={today}
-              muted={key !== requestKey(request)}
-            />
-          </QueryBoundary>
-          {/*
-            The Trend cards do not suspend while the report loads. Totals and the cards can
-            suspend together on thrown promises. If the range then changes, React 19.3 can retry
-            them without end: https://github.com/react/react/issues/37556
-            Remove this check, the skeleton and the prefetch of the cards when React fixes that
-            issue.
-          */}
-          {reportRead.status === 'pending' ? (
-            <TrendCardsSkeleton />
-          ) : (
-            <TrendCards
-              accountId={deferred.accountId}
-              currency={deferred.currency}
-              monthStart={settings.monthStart}
-              today={today}
-              muted={deferred.accountId !== accountId || deferred.currency !== currency}
-            />
-          )}
-        </>
-      )}
-      <Note>
-        Transfers and Transactions marked Exclude report are left out of Income, Expense and
-        spending.
-      </Note>
-    </ReportPage>
-  );
-}
-
-function ReportsSkeleton() {
-  return (
-    <ReportPage title="Reports">
+    <View style={{ gap: theme.spacing.lg }}>
       <RangeHeaderSkeleton />
-      <TotalsSkeleton />
-    </ReportPage>
-  );
-}
-
-function ReportsLoadError({ retry }: { retry: () => void }) {
-  return (
-    <ReportPage title="Reports">
-      <LoadError message="Could not load accounts." retry={retry} />
-    </ReportPage>
+      {cardNames.map((name) => (
+        <CardSkeleton key={name} title={name} />
+      ))}
+    </View>
   );
 }
 
 export default function ReportsScreen() {
   const today = epochDay(useDeferredValue(use(QueryTimeContext)));
   return (
-    <QueryErrorResetBoundary>
-      {({ reset }) => (
-        <QueryBoundary
-          reset={reset}
-          pending={<ReportsSkeleton />}
-          error={(retry) => <ReportsLoadError retry={retry} />}
-        >
-          <ReportsBody reset={reset} today={today} />
-        </QueryBoundary>
-      )}
-    </QueryErrorResetBoundary>
+    <ReportPage title="Reports">
+      <QueryErrorResetBoundary>
+        {({ reset }) => (
+          <QueryBoundary
+            reset={reset}
+            pending={<OverviewSkeleton />}
+            error={(retry) => <LoadError message="Could not load Reports." retry={retry} />}
+          >
+            <Overview today={today} />
+          </QueryBoundary>
+        )}
+      </QueryErrorResetBoundary>
+    </ReportPage>
   );
 }

@@ -106,20 +106,23 @@ export function recordAddedIds() {
 
 export type QuickAddOptions = Partial<
   Pick<QuickAddInput, 'categoryId' | 'note' | 'excludeFromReport' | 'shares' | 'reimbursement'>
->;
+> & {
+  /** The Tags as the user types them, for example "trip, work". */
+  tags?: string;
+};
 
-/** Adds an Expense or an Income with no Category and no note, unless `options` give them. */
+/** Adds an Expense or an Income with no Category, no note and no Tags, unless `options` give them. */
 const addQuick = (
   type: QuickAddInput['type'],
   accountId: number,
   amountMinor: number,
   date: Date,
-  options: QuickAddOptions = {},
+  { tags = '', ...options }: QuickAddOptions = {},
 ) =>
   addedId(() =>
     addQuickTransaction(
       { type, amountMinor, accountId, categoryId: null, date, note: null, ...options },
-      '',
+      tags,
     ),
   );
 

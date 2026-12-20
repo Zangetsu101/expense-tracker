@@ -7,7 +7,8 @@ import { investmentBalances } from '@/lib/investments';
 import { getDisplayRate } from '@/lib/display-rate-store';
 import { parsePeriodSetting } from '../home/period.ts';
 import type { NetWorthAccount, NetWorthInput } from './net-worth.ts';
-import { parseFiscalStart, type RangeSettings } from './range.ts';
+import { parseFiscalStart, type RangeSettings, type ReportRange } from './range.ts';
+import type { MonthlySummary } from '@/lib/reports';
 
 const fiscalStartKey = 'reportFiscalStart';
 
@@ -89,4 +90,52 @@ export async function netWorthData(
     mainCurrency: mainCurrencyOf(accounts),
     today,
   };
+}
+
+export async function firstTransactionDay(): Promise<number | null> {
+  const db = await database();
+  const row = await db.getFirstAsync<{ first: number | null }>(
+    'SELECT MIN(date) AS first FROM transactions',
+  );
+  return row?.first ?? null;
+}
+
+/** The total of the Accounts in each Currency at the end of each day. */
+export type WorthAtDay = { day: number; currencyCode: string; amountMinor: number };
+
+export async function worthAtDays(days: number[]): Promise<WorthAtDay[]> {
+  const db = await database();
+  return db.getAllAsync<WorthAtDay>(
+    `WITH worth_days(day) AS (SELECT value FROM json_each(?))
+    SELECT d.day, a.currencyCode, SUM(a.openingBalanceMinor + COALESCE((
+      SELECT SUM(l.amountMinor) FROM legs l JOIN transactions t ON t.id = l.transactionId
+      WHERE l.accountId = a.id AND t.date <= d.day), 0)) AS amountMinor
+    FROM worth_days d CROSS JOIN accounts a GROUP BY d.day, a.currencyCode ORDER BY d.day`,
+    [JSON.stringify(days)],
+  );
+}
+
+/** Income and spending in each Currency for each range, keyed by the start of the range. */
+export type RangeSavings = { start: number; currencyCode: string } & Omit<
+  MonthlySummary,
+  'currencyCode' | 'investedMinor'
+>;
+
+export async function savingsByRange(
+  ranges: ReportRange[],
+  accountId: number | undefined,
+): Promise<RangeSavings[]> {
+  if (ranges.length === 0) return [];
+  const db = await database();
+  return db.getAllAsync<RangeSavings>(
+    `WITH savings_ranges(start, end) AS (
+      SELECT json_extract(value, '$.start'), json_extract(value, '$.end') FROM json_each(?))
+    SELECT r.start, a.currencyCode, SUM(t.incomeMinor) AS incomeMinor,
+      COALESCE(SUM(t.spendingMinor), 0) AS expenseMinor
+    FROM savings_ranges r JOIN report_transactions t ON t.date >= r.start AND t.date < r.end
+    JOIN accounts a ON a.id = t.accountId
+    ${accountId === undefined ? '' : 'WHERE t.accountId = ?'}
+    GROUP BY r.start, a.currencyCode`,
+    accountId === undefined ? [JSON.stringify(ranges)] : [JSON.stringify(ranges), accountId],
+  );
 }
