@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { Text, View, type TextStyle } from 'react-native';
 import Animated, {
   Easing,
+  FadeInDown,
+  FadeOut,
   LinearTransition,
   ReduceMotion,
   useAnimatedStyle,
@@ -12,6 +14,8 @@ import Animated, {
 export const chipLayoutTransition = LinearTransition.duration(350).reduceMotion(
   ReduceMotion.System,
 );
+export const chipEntering = FadeInDown.duration(220).reduceMotion(ReduceMotion.System);
+export const chipExiting = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const roll = {
