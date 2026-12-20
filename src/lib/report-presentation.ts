@@ -80,6 +80,12 @@ export function currencyTotals(
   };
 }
 
+/** The Savings rate as a whole percent, or null when there was no Income. */
+export function savingsRate(incomeMinor: number, expenseMinor: number): number | null {
+  if (incomeMinor <= 0) return null;
+  return Math.round(((incomeMinor - expenseMinor) / incomeMinor) * 100);
+}
+
 /** True when a row has children to show: more than one, or one that is not the row itself. */
 export function hasChildren(node: { id: number | null; children: { id: number | null }[] }) {
   return node.children.length > 1 || node.children.some((child) => child.id !== node.id);

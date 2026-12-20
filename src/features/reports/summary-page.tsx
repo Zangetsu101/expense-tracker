@@ -12,7 +12,6 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQueries,
-  useSuspenseQuery,
 } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AccountSheet, AccountTitle } from '@/components/account-sheet';
@@ -21,7 +20,7 @@ import { isActiveAccount } from '@/lib/account-archive';
 import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { parseRouteId } from '@/lib/account-selection';
 import { epochDay } from '@/lib/database';
-import { monthCycle } from '@/lib/periods';
+import { monthCycle, shortMonthName } from '@/lib/periods';
 import { QueryTimeContext } from '@/lib/query-time';
 import { currencyTotals, isAboveUsual, scopeCurrencies } from '@/lib/report-presentation';
 import { transactionsHref } from '@/lib/report-links';
@@ -29,6 +28,8 @@ import {
   managedAccountsQuery,
   rangeReportQuery,
   reportSettingsQuery,
+  savingsQuery,
+  spendingEntriesQuery,
   trendQuery,
 } from './queries.ts';
 import {
@@ -40,7 +41,7 @@ import {
   type RangeSettings,
   type ReportRange,
 } from './range.ts';
-import { saveFiscalStart } from './read-reports.ts';
+import { saveFiscalStart, type RangeSavings } from './read-reports.ts';
 import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
 import {
   ExcludedNote,
@@ -50,11 +51,43 @@ import {
   RefreshAlert,
   ReportPage,
   SegmentedSwitch,
+  SummaryView,
   TotalsSkeleton,
-  TotalsView,
+  type SavingsMonth,
   type Marks,
 } from './view.tsx';
 import { RangeHeader, RangeHeaderSkeleton } from './stepper.tsx';
+import {
+  CategorySplit,
+  SizeSplit,
+  splitOptions,
+  TagSplit,
+  type SpendingSplit,
+} from './spending-split.tsx';
+
+/** The 6 months that end with `range`, or null when `range` is not one month. */
+function lastSixMonths(range: ReportRange, monthStart: number): ReportRange[] | null {
+  const month = monthCycle(range.start, monthStart);
+  if (month.start !== range.start || month.end !== range.end) return null;
+  return [5, 4, 3, 2, 1, 0].map((back) => monthCycle(range.start, monthStart, back));
+}
+
+function savingsOfMonths(
+  rows: RangeSavings[],
+  months: ReportRange[],
+  currency: string,
+  pageMonth: ReportRange,
+): SavingsMonth[] {
+  return months.map((month) => {
+    const row = rows.find((item) => item.start === month.start && item.currencyCode === currency);
+    return {
+      name: shortMonthName(month),
+      incomeMinor: row?.incomeMinor ?? 0,
+      expenseMinor: row?.expenseMinor ?? 0,
+      isPageMonth: month.start === pageMonth.start,
+    };
+  });
+}
 
 type TotalsRequest = { range: ReportRange; accountId: number | undefined; currency: string };
 const requestKey = ({ range, accountId, currency }: TotalsRequest) =>
@@ -86,30 +119,58 @@ function Totals({
   settings,
   today,
   muted,
+  split,
+  onSplit,
 }: {
   request: TotalsRequest;
   settings: RangeSettings;
   today: number;
   muted: boolean;
+  split: SpendingSplit;
+  onSplit: (split: SpendingSplit) => void;
 }) {
-  const { data, error, isFetching, refetch } = useSuspenseQuery(
-    rangeReportQuery(request.range, request.accountId),
-  );
+  const { range, accountId, currency } = request;
+  const months = lastSixMonths(range, settings.monthStart);
+  const [report, entries, savings] = useSuspenseQueries({
+    queries: [
+      rangeReportQuery(range, accountId),
+      spendingEntriesQuery(range, accountId),
+      savingsQuery(months ?? [], accountId),
+    ],
+  });
+  const reads = months ? [report, entries, savings] : [report, entries];
+  const totals = currencyTotals(report.data, currency);
+  const failed = reads.filter((read) => read.error && !read.isFetching);
   const marks = useMarks(request, settings, today);
-  return (
-    <>
-      {!!error && !isFetching && (
-        <RefreshAlert message="Could not refresh the report." retry={() => void refetch()} />
-      )}
-      <TotalsView
-        totals={currencyTotals(data, request.currency)}
+  const splitViews: Record<SpendingSplit, ReactNode> = {
+    category: (
+      <CategorySplit
+        totals={totals}
         marks={marks}
-        muted={muted}
-        emptyText="No reportable Expenses in this range."
         onOpenTransactions={(categoryId) =>
-          router.push(transactionsHref(categoryId, request.range, request.accountId))
+          router.push(transactionsHref(categoryId, range, accountId))
         }
       />
+    ),
+    tag: <TagSplit entries={entries.data} currency={currency} />,
+    size: <SizeSplit entries={entries.data} currency={currency} />,
+  };
+  return (
+    <>
+      {failed.length > 0 && (
+        <RefreshAlert
+          message="Could not refresh the report."
+          retry={() => failed.forEach((read) => void read.refetch())}
+        />
+      )}
+      <SummaryView
+        totals={totals}
+        savingsMonths={months && savingsOfMonths(savings.data, months, currency, range)}
+        muted={muted}
+      >
+        <SegmentedSwitch options={splitOptions} selected={split} onSelect={onSplit} />
+        {splitViews[split]}
+      </SummaryView>
     </>
   );
 }
@@ -137,6 +198,7 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
   const [selected, setSelected] = useState<number>();
   const [chosenCurrency, setChosenCurrency] = useState<string>();
   const [sheet, setSheet] = useState<'range' | 'scope' | null>(null);
+  const [split, setSplit] = useState<SpendingSplit>('category');
   const account = accounts.find((item) => item.id === selected);
   const accountId = account?.id;
   const currencies = scopeCurrencies(accounts, accountId, mainCurrencyOf(accounts));
@@ -251,6 +313,8 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
             settings={settings}
             today={today}
             muted={key !== requestKey(request)}
+            split={split}
+            onSplit={setSplit}
           />
         </QueryBoundary>
       )}

@@ -8,7 +8,7 @@ import { convertTo, rateFor, rowsInCurrency, type DisplayRate } from '@/lib/disp
 import { formatTransferRate } from '@/lib/transfer-amounts';
 import { useScreenFocused } from '@/lib/screen-focus';
 import { monthCycle, shortDay, shortMonthName, type DayRange } from '@/lib/periods';
-import { currencyTotals } from '@/lib/report-presentation';
+import { currencyTotals, savingsRate } from '@/lib/report-presentation';
 import { summaryHref, trendHref } from '@/lib/report-links';
 import type { MonthlySummary } from '@/lib/reports';
 import { formatBalance } from '@/lib/transaction-format';
@@ -424,10 +424,8 @@ export function SummaryCard({ scope }: { scope: MonthScope }) {
   const spending = rowsInCurrency(read.data.spending, scope.rate, currency).rows;
   const categories = currencyTotals({ summaries: [], spending }, currency).categories;
   let incomeNote = 'No Income';
-  if (income.totalMinor > 0) {
-    const percent = Math.round(
-      ((income.totalMinor - expense.totalMinor) / income.totalMinor) * 100,
-    );
+  const percent = savingsRate(income.totalMinor, expense.totalMinor);
+  if (percent !== null) {
     const share = percent >= 0 ? `${percent}% kept` : `${-percent}% over`;
     incomeNote = `Income ${approx(income)}${money(income.totalMinor)} · ${share}`;
   }

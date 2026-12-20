@@ -11,6 +11,7 @@ import { dateFromEpochDay, epochDay } from '@/lib/database';
 import {
   hasChildren,
   isAboveUsual,
+  savingsRate,
   type CategoryShare,
   type CurrencyTotals,
 } from '@/lib/report-presentation';
@@ -450,6 +451,82 @@ function SummaryLine({
   );
 }
 
+export type SavingsMonth = {
+  name: string;
+  incomeMinor: number;
+  expenseMinor: number;
+  isPageMonth: boolean;
+};
+
+const clampPercent = (percent: number) => Math.min(100, Math.max(0, percent));
+
+const rateText = (rate: number | null, noIncome = 'No Income') =>
+  rate === null ? noIncome : `${rate < 0 ? '−' : ''}${Math.abs(rate)}%`;
+
+function SavingsBars({ savingsMonths }: { savingsMonths: SavingsMonth[] }) {
+  const rates = savingsMonths.map((month) => savingsRate(month.incomeMinor, month.expenseMinor));
+  const fullBarRate = Math.max(1, ...rates.map((rate) => clampPercent(rate ?? 0)));
+  const label = savingsMonths
+    .map((month, index) => `${month.name} ${rateText(rates[index], 'no Income')}`)
+    .join(', ');
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Savings rate by month: ${label}`}
+      style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 24 }}
+    >
+      {rates.map((rate, index) => (
+        <View
+          key={savingsMonths[index].name}
+          style={{
+            width: 7,
+            height: (clampPercent(rate ?? 0) / fullBarRate) * 24,
+            borderRadius: 1.5,
+            backgroundColor: c.accent,
+            opacity: savingsMonths[index].isPageMonth ? 1 : 0.4,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+function SavingsLine({
+  totals,
+  savingsMonths,
+}: {
+  totals: CurrencyTotals;
+  savingsMonths: SavingsMonth[] | null;
+}) {
+  const rate = savingsRate(totals.incomeMinor, totals.expenseMinor);
+  const text = rateText(rate);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: theme.spacing.sm,
+      }}
+    >
+      <Text style={{ color: c.muted }}>Savings rate</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+        {savingsMonths && rate !== null && <SavingsBars savingsMonths={savingsMonths} />}
+        <Text
+          accessibilityLabel={`Savings rate, ${text}`}
+          style={{
+            color: rate === null ? c.muted : c.accent,
+            fontWeight: rate === null ? '400' : '700',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {text}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** A parent and its own Expenses can have the same id, so each level has its own map. */
 export type Marks = {
   parents: Map<number | null, AgainstUsual>;
@@ -470,6 +547,21 @@ export function AboveUsualArrow() {
 /** The empty track of a thin bar. Its children are the parts of the bar. */
 export function BarTrack({ children }: { children: ReactNode }) {
   return <View style={{ height: 6, borderRadius: 6, backgroundColor: c.raised }}>{children}</View>;
+}
+
+export function ShareBar({ percent, quiet = false }: { percent: number; quiet?: boolean }) {
+  return (
+    <BarTrack>
+      <View
+        style={{
+          width: `${clampPercent(percent)}%`,
+          height: 6,
+          borderRadius: theme.radius.elbow,
+          backgroundColor: quiet ? c.selected : c.accent,
+        }}
+      />
+    </BarTrack>
+  );
 }
 
 /** Spending so far against the usual full period. The tick is the usual amount. */
@@ -522,7 +614,7 @@ function AboveUsualLine({ mark, currency }: { mark: AgainstUsual; currency: stri
   );
 }
 
-function ShareRow({
+export function ShareRow({
   row,
   currency,
   top,
@@ -559,16 +651,7 @@ function ShareRow({
           {!toggle && row.id !== null && <Text style={{ color: c.accent }}> ›</Text>}
         </Text>
       </View>
-      <View style={{ height: 6, backgroundColor: c.raised, borderRadius: theme.radius.elbow }}>
-        <View
-          style={{
-            width: `${top === 0 ? 0 : Math.min(100, Math.max(0, (row.amountMinor / Math.abs(top)) * 100))}%`,
-            height: 6,
-            backgroundColor: c.accent,
-            borderRadius: theme.radius.elbow,
-          }}
-        />
-      </View>
+      <ShareBar percent={top === 0 ? 0 : (row.amountMinor / Math.abs(top)) * 100} />
       {mark && <AboveUsualLine mark={mark} currency={currency} />}
     </View>
   );
@@ -716,18 +799,16 @@ export function CategoryTree<R extends TreeRow>({
   );
 }
 
-export function TotalsView({
+export function SummaryView({
   totals,
-  marks,
+  savingsMonths,
   muted,
-  emptyText,
-  onOpenTransactions,
+  children,
 }: {
   totals: CurrencyTotals;
-  marks: Marks | null;
+  savingsMonths: SavingsMonth[] | null;
   muted: boolean;
-  emptyText: string;
-  onOpenTransactions: (categoryId: number) => void;
+  children: ReactNode;
 }) {
   const currency = totals.currencyCode;
   return (
@@ -741,6 +822,7 @@ export function TotalsView({
         <SummaryLine label="Income" amount={totals.incomeMinor} currency={currency} />
         <SummaryLine label="Expense" amount={totals.expenseMinor} currency={currency} />
         <SummaryLine label="Net" amount={totals.netMinor} currency={currency} />
+        <SavingsLine totals={totals} savingsMonths={savingsMonths} />
         {!!totals.investedMinor && (
           <View
             style={{ borderTopWidth: 1, borderStyle: 'dashed', borderColor: c.line, paddingTop: 8 }}
@@ -753,32 +835,7 @@ export function TotalsView({
           </View>
         )}
       </Card>
-      <Card gap={theme.spacing.lg}>
-        <Heading>Spending by category</Heading>
-        {totals.categories.length === 0 ? (
-          <Note>{emptyText}</Note>
-        ) : (
-          <CategoryTree<CategoryShare>
-            rows={totals.categories}
-            currency={currency}
-            renderRow={(row, options) => (
-              <ShareRow
-                row={row}
-                currency={currency}
-                top={totals.categories[0]?.amountMinor ?? 0}
-                mark={marks?.[options.small ? 'children' : 'parents'].get(row.id) ?? null}
-                {...options}
-              />
-            )}
-            onOpenTransactions={onOpenTransactions}
-          />
-        )}
-        {marks && marks.parents.size + marks.children.size > 0 && (
-          <Note>
-            ▲ shows a Category that is already a fifth or more above its usual full month.
-          </Note>
-        )}
-      </Card>
+      {children}
     </View>
   );
 }
@@ -792,7 +849,7 @@ export function TotalsSkeleton() {
     >
       <Card>
         <Heading>Summary</Heading>
-        {['Income', 'Expense', 'Net'].map((label) => (
+        {['Income', 'Expense', 'Net', 'Savings rate'].map((label) => (
           <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={{ color: c.muted }}>{label}</Text>
             <Skeleton width={72} />
