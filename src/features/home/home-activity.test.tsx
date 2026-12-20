@@ -402,6 +402,48 @@ test('a row in view waits for Home to have focus again', async () => {
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
+test('a new row on screen slides in on layout without waiting for viewableItemsChanged, and waits for focus', async () => {
+  await addLunch(1);
+  const view = await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  mockFocused = false;
+  await act(async () => {
+    await addLunch(5);
+  });
+  await refresh();
+  await screen.findByText('Lunch 5');
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  await fireEvent(
+    required(screen.getByRole('button', { name: 'Lunch 5, Cash, −৳5.00' }).parent),
+    'layout',
+    { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 68 } } },
+  );
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  mockFocused = true;
+  await view.rerender(list(allAccounts));
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+});
+
+test('a row reached via Show does not slide in on layout alone before it comes into view', async () => {
+  await addLunch(1);
+  await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await act(async () => {
+    await addLunch(6, { date: daysAgo(3) });
+  });
+  await refresh();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
+  await fireEvent(
+    required(screen.getByRole('button', { name: 'Lunch 6, Cash, −৳5.00' }).parent),
+    'layout',
+    { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 68 } } },
+  );
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBeGreaterThan(0);
+  await reportInView([[3, 6]]);
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBe(0);
+});
+
 test('a row that never comes into view shows after a while', async () => {
   await addLunch(1);
   await render(list(allAccounts));

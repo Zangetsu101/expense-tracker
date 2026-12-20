@@ -242,8 +242,7 @@ function ActivityResults({
       now={now}
       query={searching ? query : ''}
       stale={stale}
-      slidingId={saved.slidingId}
-      phase={saved.phase}
+      slide={saved.slide}
       onOpen={(id) => router.push({ pathname: '/transaction/[id]', params: { id: String(id) } })}
       header={
         <>

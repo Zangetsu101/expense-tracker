@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { useScreenFocused } from '@/lib/screen-focus';
 import { Stack, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { QueryBoundary } from '@/components/query-error-boundary';
@@ -172,7 +173,16 @@ export default function LendingScreen() {
 const lendingCardStyle = { padding: 14, gap: 10 } as const;
 
 function CardContent() {
-  const { data: people, error, isFetching, refetch } = useSuspenseQuery(lendingOverviewQuery());
+  const focused = useScreenFocused();
+  const {
+    data: people,
+    error,
+    isFetching,
+    refetch,
+  } = useSuspenseQuery({
+    ...lendingOverviewQuery(),
+    subscribed: focused,
+  });
   return (
     <SectionFrame
       title="Lending"

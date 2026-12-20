@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useScreenFocused } from '@/lib/screen-focus';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { QueryBoundary } from '@/components/query-error-boundary';
@@ -135,7 +136,11 @@ export function usePrefetchTrendCards(scope: ReadScope) {
 }
 
 function PaceCard({ accountId, currency, monthStart, today }: Scope) {
-  const { data } = useSuspenseQuery(spendingRead({ accountId, monthStart, today }));
+  const focused = useScreenFocused();
+  const { data } = useSuspenseQuery({
+    ...spendingRead({ accountId, monthStart, today }),
+    subscribed: focused,
+  });
   const pace = paceResult(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('pace', accountId, currency));
   if (pace.status === 'notEnough')
@@ -172,7 +177,11 @@ function PaceCard({ accountId, currency, monthStart, today }: Scope) {
 }
 
 function MoversCard({ accountId, currency, monthStart, today }: Scope) {
-  const { data } = useSuspenseQuery(spendingRead({ accountId, monthStart, today }));
+  const focused = useScreenFocused();
+  const { data } = useSuspenseQuery({
+    ...spendingRead({ accountId, monthStart, today }),
+    subscribed: focused,
+  });
   const movers = periodSoFar(data.rows, data.periods, today, currency);
   const open = () => router.push(trendHref('movers', accountId, currency));
   if (movers.status === 'notEnough')
@@ -208,7 +217,11 @@ function MoversCard({ accountId, currency, monthStart, today }: Scope) {
 
 /** One total, or one total and one line for each Currency when no Display Rate combines them. */
 function NetWorthCard({ accountId, currency, today }: Omit<Scope, 'monthStart'>) {
-  const { data } = useSuspenseQuery(netWorthRead({ accountId, today }));
+  const focused = useScreenFocused();
+  const { data } = useSuspenseQuery({
+    ...netWorthRead({ accountId, today }),
+    subscribed: focused,
+  });
   const { series } = netWorth(data, 12);
   const [first] = series;
   const manyCurrencies = series.length > 1;

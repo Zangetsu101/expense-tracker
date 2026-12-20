@@ -79,6 +79,7 @@ export type CardContext = {
   period: HomePeriod;
   /** The period that the card bodies read. It lags behind `period` while new data loads. */
   shownSetting: PeriodSetting;
+  selectedAccountId: number | null;
   stale: boolean;
   width: number;
   reset: () => void;
@@ -544,7 +545,10 @@ function TrendBody({
   context: CardContext;
   onScrub: (scrub: Scrub) => void;
 }) {
-  const { data } = useSuspenseQuery(homeTrendQuery(account.id, context.shownSetting, context.now));
+  const { data } = useSuspenseQuery({
+    ...homeTrendQuery(account.id, context.shownSetting, context.now),
+    subscribed: account.id === context.selectedAccountId,
+  });
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   const { points, period } = data;
   const change = points[points.length - 1] - points[0];
@@ -598,7 +602,10 @@ function UsualPaceBody({
   setting: PeriodSetting & { range: 'week' | 'month' };
   context: CardContext;
 }) {
-  const { data } = useSuspenseQuery(homeUsualQuery(accountId, setting, context.now));
+  const { data } = useSuspenseQuery({
+    ...homeUsualQuery(accountId, setting, context.now),
+    subscribed: accountId === context.selectedAccountId,
+  });
   const scoped =
     accountId === null ? context.accounts : context.accounts.filter((a) => a.id === accountId);
   const currency = scoped.length === 1 ? scoped[0].currencyCode : context.mainCurrency;
@@ -665,7 +672,10 @@ function UsualPaceBody({
 }
 
 function PaceBody({ accountId, context }: { accountId: number | null; context: CardContext }) {
-  const { data } = useSuspenseQuery(homePaceQuery(accountId, context.shownSetting, context.now));
+  const { data } = useSuspenseQuery({
+    ...homePaceQuery(accountId, context.shownSetting, context.now),
+    subscribed: accountId === context.selectedAccountId,
+  });
   const { period, rows } = data;
   const scoped =
     accountId === null ? context.accounts : context.accounts.filter((a) => a.id === accountId);

@@ -1,7 +1,11 @@
+import { useState } from 'react';
+import { Pressable } from 'react-native';
 import type { QueryKey } from '@tanstack/react-query';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { archiveAccount, deleteAccount, setFavoriteAccount } from '@/lib/accounts';
+import { QueryTimeContext } from '@/lib/query-time';
+import { TabFocusProvider } from '@/lib/screen-focus';
 import {
   addAccounts,
   addCategory,
@@ -11,7 +15,7 @@ import {
   liquid,
   replaceAccounts,
 } from '@/test/app-data';
-import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
+import { failQueries, holdQueries, holdQueriesAfterNextCommit } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { localNoon } from '@/test/days';
 import { cachedReads, fetchingReads, renderWithQueries } from '@/test/render-with-queries';
@@ -20,12 +24,14 @@ import { ReportsScreen } from './index';
 import { reportSettings, saveFiscalStart } from './read-reports.ts';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
+let mockFocused = true;
 jest.mock('expo-router', () => ({
   Stack: {
     Screen: ({ options }: { options: { headerTitle?: () => React.ReactNode } }) =>
       options.headerTitle?.() ?? null,
   },
   router: { push: jest.fn() },
+  useIsFocused: () => mockFocused,
 }));
 jest.mock('@expo/ui/community/datetime-picker', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -59,6 +65,7 @@ let books: number;
  * Coffee, and Books has none. The fiscal year starts in July.
  */
 beforeEach(async () => {
+  mockFocused = true;
   jest.useFakeTimers({ now });
   await freshDatabase();
   [cash, bank] = await replaceAccounts(liquid('Cash'), liquid('Bank', '0', 'EUR'));
@@ -639,4 +646,54 @@ test('the Trend label says that the range does not change the cards', async () =
   await screen.findByLabelText('Income, $120.00');
   expect(screen.getByText('The range does not change these.')).toBeOnTheScreen();
   expect(screen.getAllByRole('radio', { name: /^Show / })).toHaveLength(2);
+});
+
+test('unfocused Reports tab skips refetches on data change and refetches when focus returns', async () => {
+  const user = userEvent.setup();
+  await addMarch();
+  mockFocused = true;
+  function FocusHost() {
+    const [, setTick] = useState(0);
+    return (
+      <QueryTimeContext value={now}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sync focus"
+          onPress={() => setTick((n) => n + 1)}
+        />
+        <TabFocusProvider>
+          <ReportsScreen />
+        </TabFocusProvider>
+      </QueryTimeContext>
+    );
+  }
+  const view = await renderWithQueries(<FocusHost />);
+  await screen.findByLabelText('Income, $120.00');
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  mockFocused = false;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  const refresh = holdQueriesAfterNextCommit();
+  await act(async () => {
+    await addIncome(cash, 5000, localNoon(2026, 3, 14));
+  });
+  expect(view.client.isFetching()).toBe(0);
+  expect(screen.getByLabelText('Income, $120.00')).toBeOnTheScreen();
+  await act(async () => refresh.release());
+
+  mockFocused = true;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  expect(await screen.findByLabelText('Income, $170.00')).toBeOnTheScreen();
+});
+
+test('cold load starts report settings concurrently while accounts read is pending', async () => {
+  const accountsHold = holdQueries({ table: 'accounts' });
+  const view = await renderScreen();
+  await waitFor(() =>
+    expect(cachedReads(view.client, (key) => key.slice(0, 2).join('/'))).toContain(
+      'reports/settings',
+    ),
+  );
+  await act(async () => accountsHold.release());
+  await screen.findByText('No reportable Expenses in this range.');
 });

@@ -256,13 +256,16 @@ export function useSavedRow({
     [listRef, retryRef, retryTimerRef],
   );
 
-  const phase = (id: number): SlidePhase | undefined => {
-    if (slide?.id !== id) return undefined;
-    return slide.seen && focused ? 'play' : 'hidden';
-  };
   return {
-    phase,
-    slidingId: slide?.id ?? null,
+    slide: slide
+      ? {
+          id: slide.id,
+          phase: (slide.seen && focused ? 'play' : 'hidden') as SlidePhase,
+          onReady: () => {
+            if (pendingRef.current === slide.id && target?.id !== slide.id) see(slide.id);
+          },
+        }
+      : undefined,
     onViewableItemsChanged,
     onScrollToIndexFailed,
   };
