@@ -2,11 +2,16 @@ import { useEffect } from 'react';
 import { Text, View, type TextStyle } from 'react-native';
 import Animated, {
   Easing,
+  LinearTransition,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+
+export const chipLayoutTransition = LinearTransition.duration(350).reduceMotion(
+  ReduceMotion.System,
+);
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const roll = {
