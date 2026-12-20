@@ -223,26 +223,13 @@ function againstUsual(
   };
 }
 
-/**
- * Compares the last full period with the usual full periods before it. `periods` is the output
- * of periodsBack with `historyPeriods`.
- */
-export function moverRows(
+/** Compares the first period of `periods`, up to and including the day `upTo`, with the usual full period. */
+export function againstUsualUpTo(
   allRows: SpendRow[],
   periods: DayRange[],
-  currencyCode: string,
-): UsualComparison {
-  const [, last, ...past] = periods;
-  return againstUsual(allRows, currencyCode, last, past);
-}
-
-/** Compares the current period up to today with the usual full period. */
-export function periodSoFar(
-  allRows: SpendRow[],
-  periods: DayRange[],
-  today: number,
+  upTo: number,
   currencyCode: string,
 ): UsualComparison {
   const [current, ...past] = periods;
-  return againstUsual(allRows, currencyCode, { start: current.start, end: today + 1 }, past);
+  return againstUsual(allRows, currencyCode, { start: current.start, end: upTo + 1 }, past);
 }

@@ -32,7 +32,7 @@ import {
   type ReportRange,
 } from './range.ts';
 import { saveFiscalStart, type RangeSavings } from './read-reports.ts';
-import { periodSoFar, type AgainstUsual } from '@/lib/usual-spending';
+import { againstUsualUpTo, type AgainstUsual } from '@/lib/usual-spending';
 import {
   ExcludedNote,
   LoadError,
@@ -92,7 +92,7 @@ function useMarks(request: ScopeRequest, settings: RangeSettings, today: number)
     enabled: current,
   });
   if (!current || !data) return null;
-  const soFar = periodSoFar(data.rows, data.periods, today, request.currency);
+  const soFar = againstUsualUpTo(data.rows, data.periods, today, request.currency);
   if (soFar.status !== 'ready') return null;
   const level = (rows: (AgainstUsual & { id: number | null })[]) =>
     new Map(rows.filter(isAboveUsual).map((row) => [row.id, row]));

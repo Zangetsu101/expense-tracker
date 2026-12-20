@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import {
   historyPeriods,
   median,
-  periodSoFar,
-  moverRows,
+  againstUsualUpTo,
   paceResult,
   periodsBack,
 } from './usual-spending.ts';
@@ -122,7 +121,7 @@ test('the month so far rolls children up into parent Categories against their us
     row(day(2026, 11, 4), 900, doctor),
     row(day(2026, 11, 20), 999, doctor),
   ];
-  const result = periodSoFar(rows, months, today, 'BDT');
+  const result = againstUsualUpTo(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -145,7 +144,7 @@ test('the month so far rolls children up into parent Categories against their us
 test('an Expense that comes earlier than usual is not above usual', () => {
   // Rent usually comes on the 5th. This month it came on the 2nd, and today is the 3rd.
   const rows = [...history([500, 500, 500], [0, 0, 0], 3), row(day(2026, 11, 2), 500)];
-  const result = periodSoFar(rows, months, day(2026, 11, 3), 'BDT');
+  const result = againstUsualUpTo(rows, months, day(2026, 11, 3), 'BDT');
   assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
@@ -159,46 +158,14 @@ test('the month so far counts Expenses up to and including today', () => {
     row(day(2026, 11, 13), 50),
     row(day(2026, 11, 14), 900),
   ];
-  const result = periodSoFar(rows, months, today, 'BDT');
+  const result = againstUsualUpTo(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
   assert.equal(result.total.nowMinor, 50);
   assert.equal(result.rows[0].nowMinor, 50);
 });
 
-test('movers for the last month compare the full month with the 6 months before it', () => {
-  const rows = [
-    ...history([100, 100, 100, 100], [0, 0, 0, 0], 4),
-    row(day(2026, 10, 25), 300),
-    row(day(2026, 11, 1), 5000),
-  ];
-  const movers = moverRows(rows, months, 'BDT');
-  assert.equal(movers.status, 'ready');
-  assert.deepEqual(
-    movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
-    [['Food', 400, 100]],
-  );
-});
-
-test('movers use the length of each past month for its full total', () => {
-  // October has 31 days and an Expense on the 31st. The comparison for November, which has
-  // 30 days, must still count that Expense in the usual amount.
-  const rows = [...[10, 8, 7].map((m) => row(day(2026, m, 31), 100)), row(day(2026, 9, 30), 100)];
-  const movers = moverRows(rows, periodsBack('month', day(2026, 12, 3), 1, historyPeriods), 'BDT');
-  assert.equal(movers.status, 'ready');
-  assert.deepEqual(
-    movers.rows.map((r) => [r.name, r.nowMinor, r.usualMinor]),
-    [['Food', 0, 100]],
-  );
-  assert.equal(movers.total.usualMinor, 100);
-});
-
 test('movers need 3 full periods with Expenses', () => {
-  // October is the last month, so only September counts toward usual.
-  assert.deepEqual(moverRows(history([100, 100], [0, 0], 2), months, 'BDT'), {
-    status: 'notEnough',
-    needed: 2,
-  });
-  assert.deepEqual(periodSoFar(history([100], [0], 1), months, today, 'BDT'), {
+  assert.deepEqual(againstUsualUpTo(history([100], [0], 1), months, today, 'BDT'), {
     status: 'notEnough',
     needed: 2,
   });
@@ -210,7 +177,7 @@ test('an Expense with no Category is its own row', () => {
     ...[10, 9, 8].map((m) => row(day(2026, m, 6), 40, none)),
     row(day(2026, 11, 2), 100, none),
   ];
-  const result = periodSoFar(rows, months, today, 'BDT');
+  const result = againstUsualUpTo(rows, months, today, 'BDT');
   assert.equal(result.status, 'ready');
   assert.deepEqual(
     result.rows.map((r) => [r.id, r.name, r.nowMinor, r.usualMinor, r.children.length]),
