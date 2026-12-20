@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import NativeDatePicker from '@expo/ui/community/datetime-picker';
 import { Stack } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppSheet } from '@/components/app-sheet';
@@ -102,100 +101,12 @@ export function ReportPage({
   );
 }
 
-function ArrowButton({
-  label,
-  text,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  text: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
+/** The label above a group of cards. */
+export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: theme.controlHeight,
-        height: theme.controlHeight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.3, pressed: 0.65 }),
-      })}
-    >
-      <Text style={{ color: c.accent, fontSize: 26 }}>{text}</Text>
-    </Pressable>
-  );
-}
-
-/** The range name in the middle opens the range sheet. The arrows at the ends move the range. */
-export function RangeHeader({
-  name,
-  dates,
-  nextDisabled,
-  onPrevious,
-  onNext,
-  onOpen,
-}: {
-  name: string;
-  dates: string;
-  nextDisabled: boolean;
-  onPrevious: () => void;
-  onNext: () => void;
-  onOpen: () => void;
-}) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <ArrowButton label="Previous range" text="‹" disabled={false} onPress={onPrevious} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Choose range, ${name}`}
-        accessibilityHint={dates}
-        onPress={onOpen}
-        style={({ pressed }) => ({
-          flex: 1,
-          minHeight: theme.controlHeight,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: pressed ? 0.65 : 1,
-        })}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Text
-            accessibilityLiveRegion="polite"
-            style={{
-              color: c.accent,
-              fontSize: theme.type.heading,
-              fontWeight: '700',
-              flexShrink: 1,
-            }}
-          >
-            {name}
-          </Text>
-          <SymbolView
-            name={{ ios: 'chevron.down', android: 'expand_more' }}
-            size={20}
-            tintColor={c.accent}
-          />
-        </View>
-        <Note>{dates}</Note>
-      </Pressable>
-      <ArrowButton label="Next range" text="›" disabled={nextDisabled} onPress={onNext} />
-    </View>
-  );
-}
-
-export function RangeHeaderSkeleton() {
-  return (
-    <View style={{ minHeight: theme.controlHeight, alignItems: 'center', gap: theme.spacing.xs }}>
-      <Skeleton width="45%" height={20} />
-      <Skeleton width="35%" height={12} />
-    </View>
+    <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>
+      {children}
+    </Text>
   );
 }
 
@@ -276,16 +187,20 @@ export function Chip({
 export function StepButton({
   label,
   text,
+  disabled = false,
   onPress,
 }: {
   label: string;
   text: string;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
         width: theme.controlHeight,
@@ -294,7 +209,7 @@ export function StepButton({
         backgroundColor: c.raised,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.65 : 1,
+        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.3, pressed: 0.65 }),
       })}
     >
       <Text style={{ color: c.text, fontSize: 20 }}>{text}</Text>
@@ -312,6 +227,7 @@ export function RangeSheet({
   settings,
   onChange,
   onFiscalStart,
+  savingFiscalStart,
   onClose,
 }: {
   range: ReportRange;
@@ -319,6 +235,7 @@ export function RangeSheet({
   settings: RangeSettings;
   onChange: (range: ReportRange) => void;
   onFiscalStart: (month: number) => void;
+  savingFiscalStart: boolean;
   onClose: () => void;
 }) {
   const { width } = useWindowDimensions();
@@ -423,6 +340,7 @@ export function RangeSheet({
           <StepButton
             label="Earlier month"
             text="−"
+            disabled={savingFiscalStart}
             onPress={() => onFiscalStart((settings.fiscalStart + 11) % 12)}
           />
           <Text style={{ color: c.text, fontWeight: '700', minWidth: 84, textAlign: 'center' }}>
@@ -431,6 +349,7 @@ export function RangeSheet({
           <StepButton
             label="Later month"
             text="+"
+            disabled={savingFiscalStart}
             onPress={() => onFiscalStart((settings.fiscalStart + 1) % 12)}
           />
         </View>
@@ -893,6 +812,14 @@ export function TotalsSkeleton() {
   );
 }
 
+export function ExcludedNote() {
+  return (
+    <Note>
+      Transfers and Transactions marked Exclude report are left out of Income, Expense and spending.
+    </Note>
+  );
+}
+
 export function LoadError({ message, retry }: { message: string; retry: () => void }) {
   return (
     <View style={{ gap: theme.spacing.md }}>
@@ -904,13 +831,27 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
   );
 }
 
-export function RefreshAlert({ message, retry }: { message: string; retry: () => void }) {
+export function RefreshAlert({
+  message,
+  retry,
+  retryLabel,
+}: {
+  message: string;
+  retry: () => void;
+  /** The name of the Retry button, when the screen has more than one. */
+  retryLabel?: string;
+}) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md }}>
       <Text accessibilityRole="alert" style={{ flex: 1, color: c.warning }}>
         {message}
       </Text>
-      <FormButton variant="secondary" label="Retry" onPress={retry} />
+      <FormButton
+        variant="secondary"
+        label="Retry"
+        accessibilityLabel={retryLabel}
+        onPress={retry}
+      />
     </View>
   );
 }

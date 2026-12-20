@@ -1,7 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { listManagedAccounts } from '@/lib/accounts';
 import { rangeReport, spendHistory } from '@/lib/reports';
-import { netWorthData, reportSettings } from './read-reports.ts';
+import { getDisplayRate } from '@/lib/display-rate-store';
+import { firstTransactionDay, netWorthData, reportSettings, worthAtDays } from './read-reports.ts';
 import type { ReportRange } from './range.ts';
 import { historyPeriods, type PeriodKind } from '@/lib/usual-spending';
 
@@ -39,5 +40,24 @@ export function netWorthQuery(accountId: number | null, today: number) {
   return queryOptions({
     queryKey: [...reportsKey, 'netWorth', accountId, today],
     queryFn: () => netWorthData(accountId, today),
+  });
+}
+
+export function displayRateQuery() {
+  return queryOptions({ queryKey: [...reportsKey, 'displayRate'], queryFn: getDisplayRate });
+}
+
+export function firstTransactionQuery() {
+  return queryOptions({
+    queryKey: [...reportsKey, 'firstTransaction'],
+    queryFn: firstTransactionDay,
+  });
+}
+
+/** The total of the Accounts at the end of each day in `days`. */
+export function worthQuery(days: number[]) {
+  return queryOptions({
+    queryKey: [...reportsKey, 'worth', ...days],
+    queryFn: () => worthAtDays(days),
   });
 }

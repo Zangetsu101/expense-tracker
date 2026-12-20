@@ -6,6 +6,6 @@
 export const reportsReadTables = {
   /** The range report, and the spending history of Pace and Movers. */
   spending: { table: 'report_transactions' },
-  /** The lending entries of Net worth. A read for one Account does not use it. */
-  netWorth: { table: 'people' },
+  /** The totals at each month end of the Net worth card on the overview. */
+  worth: { table: 'worth_days' },
 };

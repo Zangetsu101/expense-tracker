@@ -25,6 +25,11 @@ export function parseKind(value: string | undefined): PeriodKind {
   return value === 'week' ? 'week' : 'month';
 }
 
+/** The Month summary page on the month that starts on `start`. */
+export function summaryHref(start: number) {
+  return { pathname: '/reports/summary' as const, params: { start: String(start) } };
+}
+
 /** The Transaction search with the filters of a report row: the Category, the dates, the Account and Expense. */
 export function transactionsHref(
   categoryId: number,

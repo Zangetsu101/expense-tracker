@@ -33,7 +33,7 @@ import {
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
 import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
 import type { SpendHistory } from '@/lib/reports';
-import { aboveText, monthPeriodName, signed } from './trends.tsx';
+import { aboveText, monthPeriodName, signed } from './report-text.ts';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   moverRows,

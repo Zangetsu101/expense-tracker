@@ -90,3 +90,26 @@ export async function netWorthData(
     today,
   };
 }
+
+export async function firstTransactionDay(): Promise<number | null> {
+  const db = await database();
+  const row = await db.getFirstAsync<{ first: number | null }>(
+    'SELECT MIN(date) AS first FROM transactions',
+  );
+  return row?.first ?? null;
+}
+
+/** The total of the Accounts in each Currency at the end of each day. */
+export type WorthAtDay = { day: number; currencyCode: string; amountMinor: number };
+
+export async function worthAtDays(days: number[]): Promise<WorthAtDay[]> {
+  const db = await database();
+  return db.getAllAsync<WorthAtDay>(
+    `WITH worth_days(day) AS (SELECT value FROM json_each(?))
+    SELECT d.day, a.currencyCode, SUM(a.openingBalanceMinor + COALESCE((
+      SELECT SUM(l.amountMinor) FROM legs l JOIN transactions t ON t.id = l.transactionId
+      WHERE l.accountId = a.id AND t.date <= d.day), 0)) AS amountMinor
+    FROM worth_days d CROSS JOIN accounts a GROUP BY d.day, a.currencyCode ORDER BY d.day`,
+    [JSON.stringify(days)],
+  );
+}
