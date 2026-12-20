@@ -1,11 +1,11 @@
 import { theme } from '@/theme';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { fitChips } from '@/lib/chip-order';
 import type { ManagedCategory } from '@/lib/categories';
 import { Skeleton } from './loading';
-import { chipLayoutTransition } from './motion';
+import { chipEntering, chipExiting, chipLayoutTransition } from './motion';
 import { TextWidthProbe, textWidthKey, useCachedTextWidths, useContainerWidth } from './text-width';
 
 const ink = '#f2f4f0';
@@ -99,7 +99,12 @@ function CategoryChip({
   onSelect: (id: number) => void;
 }) {
   return (
-    <Animated.View layout={chipLayoutTransition} style={styles.chipItem}>
+    <Animated.View
+      entering={chipEntering}
+      exiting={chipExiting}
+      layout={chipLayoutTransition}
+      style={styles.chipItem}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -210,6 +215,8 @@ export function QuickSelectCategory({
 
   const probeLabels = collectProbeLabels(probeCandidates, activeId, labelsById, chipWidths);
   const maxHeight = maxChipsHeight(fontScale);
+  const chipsReady =
+    containerWidth !== undefined && (visibleIds.length > 0 || matches.length === 0);
 
   return (
     <View style={styles.section}>
@@ -225,16 +232,20 @@ export function QuickSelectCategory({
           style={[styles.chips, { maxHeight }]}
         >
           <TextWidthProbe labels={probeLabels} fontScale={fontScale} textStyle={styles.chipText} />
-          {visibleIds.map((id) => (
-            <CategoryChip
-              key={id}
-              id={id}
-              label={labelsById.get(id)!}
-              selected={activeId === id}
-              disabled={disabled}
-              onSelect={onSelect}
-            />
-          ))}
+          {chipsReady && (
+            <LayoutAnimationConfig skipEntering>
+              {visibleIds.map((id) => (
+                <CategoryChip
+                  key={id}
+                  id={id}
+                  label={labelsById.get(id)!}
+                  selected={activeId === id}
+                  disabled={disabled}
+                  onSelect={onSelect}
+                />
+              ))}
+            </LayoutAnimationConfig>
+          )}
         </View>
         {matches.length === 0 && (
           <Text style={{ color: muted, padding: 12 }}>
