@@ -11,6 +11,8 @@ import { monthCycle, shortDay, shortMonthName, type DayRange } from '@/lib/perio
 import { currencyTotals, savingsRate } from '@/lib/report-presentation';
 import { summaryHref, trendHref } from '@/lib/report-links';
 import type { MonthlySummary } from '@/lib/reports';
+import { investmentSplit, type InvestmentSplit, type MonthSplit } from '@/lib/investment-split';
+import type { CurrencyTotal } from '@/lib/investments';
 import { formatBalance } from '@/lib/transaction-format';
 import {
   minimumPeriods,
@@ -21,9 +23,9 @@ import {
 } from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { ChangeBars, LineChart, ProgressMarks } from './charts.tsx';
-import { rangeReportQuery, trendQuery, worthQuery } from './queries.ts';
+import { investmentQuery, rangeReportQuery, trendQuery, worthQuery } from './queries.ts';
 import type { WorthAtDay } from './read-reports.ts';
-import { aboveText, byDayText, pastPaceText, signed } from './report-text.ts';
+import { aboveText, byDayText, pastPaceText, returnText, signed } from './report-text.ts';
 import { c, categoryName, Note, RefreshAlert } from './view.tsx';
 
 const pictureSize = { width: 96, height: 44 };
@@ -54,8 +56,10 @@ function worthDays({ anchor, monthStart }: MonthScope) {
 }
 
 export const cardWorthQuery = (scope: MonthScope) => worthQuery(worthDays(scope));
+export const cardInvestmentQuery = ({ anchor, monthStart }: MonthScope) =>
+  investmentQuery(anchor, monthStart);
 
-type Amount = { currencyCode: string; amountMinor: number };
+type Amount = CurrencyTotal;
 
 /**
  * One total in the main Currency. When the Display Rate converts an amount, `parts` gives the
@@ -522,6 +526,93 @@ export function NetWorthCard({ scope }: { scope: MonthScope }) {
           </View>
         }
         onPress={() => router.push(trendHref('net-worth', undefined, scope.mainCurrency))}
+      />
+    </WithRefresh>
+  );
+}
+
+/** The value and the money put in at each month end in one Currency. */
+const oneCurrencyLines = ({ months }: InvestmentSplit) => ({
+  value: months.map((month) => month.valueMinor),
+  putIn: months.map((month) => month.putInTotalMinor),
+});
+
+const known = (minor: number | null): minor is number => minor !== null;
+
+/** One amount for each split, in the Currency of the split. */
+const amountsOf = (splits: InvestmentSplit[], pick: (split: InvestmentSplit) => number) =>
+  splits.map((split) => ({ currencyCode: split.currencyCode, amountMinor: pick(split) }));
+
+/** The value and the money put in at each month end, in the main Currency. */
+function investmentLines(splits: InvestmentSplit[], scope: MonthScope) {
+  const converted = (pick: (month: MonthSplit) => number) =>
+    (splits[0]?.months ?? []).map((_, monthIndex) =>
+      convertTo(
+        amountsOf(splits, (split) => pick(split.months[monthIndex])),
+        scope.rate,
+        scope.mainCurrency,
+      ),
+    );
+  const value = converted((month) => month.valueMinor);
+  const putIn = converted((month) => month.putInTotalMinor);
+  if (value.every(known) && putIn.every(known)) return { value, putIn };
+  return oneCurrencyLines(
+    splits.find((split) => split.currencyCode === scope.mainCurrency) ?? splits[0],
+  );
+}
+
+export function InvestmentsCard({ scope }: { scope: MonthScope }) {
+  const focused = useScreenFocused();
+  const read = useSuspenseQuery({ ...cardInvestmentQuery(scope), subscribed: focused });
+  const splits = [...new Set(read.data.balances.map((balance) => balance.currencyCode))]
+    .sort(byMainCurrency(scope.mainCurrency))
+    .map((currencyCode) => investmentSplit(read.data, currencyCode));
+  const total = (pick: (split: InvestmentSplit) => number) =>
+    inMainCurrency(amountsOf(splits, pick), scope);
+  const value = total((split) => split.valueMinor);
+  const putIn = total((split) => split.putInMinor);
+  const ownReturns = total((split) => split.returnMinor);
+  const otherDividends = inMainCurrency(
+    splits.flatMap((split) => split.otherDividends),
+    scope,
+  );
+  const returnMinor = ownReturns.totalMinor + otherDividends.totalMinor;
+  const coversEveryCurrency = !value.leftOut.length && !otherDividends.leftOut.length;
+  const note = `Total return ${returnText(returnMinor, scope.current && coversEveryCurrency ? putIn.totalMinor : null, scope.mainCurrency)}`;
+  const leftOut = [
+    ...value.leftOut.map((row) => `${formatAmount(row)} in ${row.currencyCode}`),
+    ...otherDividends.leftOut.map(
+      (row) => `${formatAmount(row)} of Dividends in ${row.currencyCode}`,
+    ),
+  ];
+  const money = (minor: number) => formatBalance(minor, scope.mainCurrency);
+  const head = `${approx(value)}${money(value.totalMinor)}`;
+  const lines = investmentLines(splits, scope);
+  return (
+    <WithRefresh title="Investments" reads={[read]}>
+      <OverviewCard
+        title="Investments"
+        head={scope.current ? head : `${head} on ${shortDay(scope.anchor)}`}
+        headColor={c.accent}
+        note={leftOut.length ? `${note} · ${leftOutText(leftOut)}` : note}
+        parts={value.parts}
+        picture={
+          <LineChart
+            width={pictureSize.width}
+            height={pictureSize.height}
+            slots={lines.value.length}
+            lines={[
+              { values: lines.putIn, color: c.liquid, dashed: true },
+              { values: lines.value, color: c.accent },
+            ]}
+            accessibilityLabel="Value and money put in at each month end"
+          />
+        }
+        onPress={() =>
+          router.push(
+            trendHref('investments', undefined, scope.mainCurrency, { start: scope.period.start }),
+          )
+        }
       />
     </WithRefresh>
   );

@@ -4,7 +4,9 @@ import type { QueryKey } from '@tanstack/react-query';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
+import { epochDay } from '@/lib/database';
 import { saveDisplayRate } from '@/lib/display-rate-store';
+import { recordValuation } from '@/lib/investments';
 import { QueryTimeContext } from '@/lib/query-time';
 import { TabFocusProvider } from '@/lib/screen-focus';
 import {
@@ -15,6 +17,7 @@ import {
   addIncome,
   investment,
   liquid,
+  moveMoney,
   replaceAccounts,
 } from '@/test/app-data';
 import { failQueries, holdQueries, holdQueriesAfterNextCommit } from '@/test/expo-sqlite-stand-in';
@@ -82,9 +85,11 @@ const month = (name: string) => screen.findByRole('header', { name: new RegExp(`
 test.each([
   ['spending', 'spending', ['range', 'trend']],
   ['Net worth', 'worth', ['worth']],
+  ['Investments', 'investments', ['investments']],
 ] as const)(
   'of the reads on the overview, only the %s reads use their table',
   async (_, read, names) => {
+    await addAccounts(investment('Fund'));
     await addMarch();
     const view = await renderScreen();
     await card(/^Net worth, /);
@@ -474,6 +479,22 @@ test('a failed refresh keeps the card and shows a line with Retry', async () => 
   expect(screen.queryByText('Could not refresh this card.')).not.toBeOnTheScreen();
 });
 
+test('a failed refresh of the Investments card keeps the card and shows a line with Retry', async () => {
+  const user = userEvent.setup();
+  const [fund] = await addAccounts(investment('Fund', '100'));
+  await renderScreen();
+  await card(/^Investments, \$100\.00/);
+
+  const stop = failQueries(offline, reportsReadTables.investments);
+  await act(() => moveMoney(cash, fund, 1000, localNoon(2026, 3, 14)));
+  expect(await screen.findByText('Could not refresh this card.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /^Investments, \$100\.00/ })).toBeOnTheScreen();
+
+  stop();
+  await user.press(screen.getByRole('button', { name: 'Retry Investments' }));
+  expect(await card('Investments, $110.00, Total return $0.00 · 0.0%')).toBeOnTheScreen();
+});
+
 test('Net worth keeps the old saved amount when a refresh of the month totals fails', async () => {
   const user = userEvent.setup();
   await addMarch();
@@ -526,6 +547,76 @@ test('the Movers card shows the 3 largest changes so far, up or down', async () 
 
   // Rent is not paid yet this month, so it has the most room left.
   expect(await card('Movers, Rent −$50.00, Travel +$30.00 · Health +$20.00')).toBeOnTheScreen();
+});
+
+test('with no Investment Account, the overview has no Investments group', async () => {
+  await addMarch();
+  await renderScreen();
+
+  expect(await card(/^Net worth, /)).toBeOnTheScreen();
+  expect(screen.queryByText('Investments')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^Investments, / })).not.toBeOnTheScreen();
+});
+
+test('the Investments card shows the value and the Total return, and opens its page on the month', async () => {
+  const user = userEvent.setup();
+  const [fund] = await addAccounts(investment('Fund'));
+  await addIncome(cash, 50000, localNoon(2026, 1, 5));
+  await moveMoney(cash, fund, 20000, localNoon(2026, 2, 10));
+  await recordValuation(fund, 23000, epochDay(localNoon(2026, 3, 5)));
+  await addIncome(cash, 1000, localNoon(2026, 3, 6), { investmentAccountId: fund });
+  await renderScreen();
+
+  expect(await card('Investments, $230.00, Total return +$40.00 · +20.0%')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Previous month' }));
+  expect(await month('February 2026')).toBeOnTheScreen();
+  await user.press(await card('Investments, $200.00 on 28 Feb, Total return $0.00'));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/investments',
+    params: { currency: 'USD', start: '20485' },
+  });
+});
+
+test('the Investments card converts another Currency with the Display Rate, or leaves it out', async () => {
+  const [, euroFund] = await addAccounts(
+    investment('Fund', '100'),
+    investment('Euro fund', '30', 'EUR'),
+  );
+  await recordValuation(euroFund, 4000, epochDay(localNoon(2026, 3, 5)));
+  await renderScreen();
+
+  expect(
+    await card('Investments, $100.00, Total return $0.00 · €40.00 in EUR left out'),
+  ).toBeOnTheScreen();
+
+  await act(() => oneEuroIsTwoDollars());
+  expect(
+    await card('Investments, ≈ $180.00, Total return +$20.00 · +12.5%, $100.00 + €40.00 at $2.00'),
+  ).toBeOnTheScreen();
+});
+
+test('the Investments card shows a loss as a return below zero', async () => {
+  const [fund] = await addAccounts(investment('Fund'));
+  await addIncome(cash, 50000, localNoon(2026, 1, 5));
+  await moveMoney(cash, fund, 20000, localNoon(2026, 2, 10));
+  await recordValuation(fund, 18000, epochDay(localNoon(2026, 3, 5)));
+  await renderScreen();
+
+  expect(await card('Investments, $180.00, Total return −$20.00 · −10.0%')).toBeOnTheScreen();
+});
+
+test('the Investments card converts a Dividend in another Currency, or says that it leaves it out', async () => {
+  const [fund] = await addAccounts(investment('Fund', '100'));
+  await addIncome(bank, 500, localNoon(2026, 3, 6), { investmentAccountId: fund });
+  await renderScreen();
+
+  expect(
+    await card('Investments, $100.00, Total return $0.00 · €5.00 of Dividends in EUR left out'),
+  ).toBeOnTheScreen();
+
+  await act(() => oneEuroIsTwoDollars());
+  expect(await card('Investments, $100.00, Total return +$10.00 · +10.0%')).toBeOnTheScreen();
 });
 
 test('with Investments, Net worth says how much was saved', async () => {

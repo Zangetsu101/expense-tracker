@@ -14,6 +14,7 @@ import {
 } from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { Headline, NotEnough } from './page-parts.tsx';
+import { AccountTitle } from '@/components/account-sheet';
 import { PeriodPage, usePeriodHistory, type PeriodContent } from './period-page.tsx';
 import { aboveText, signed } from './report-text.ts';
 import { AboveUsualArrow, BarTrack, c, categoryName, CategoryTree, Meter, Note } from './view.tsx';
@@ -257,5 +258,5 @@ function MoversView(props: PeriodContent) {
 }
 
 export function MoversScreen() {
-  return <PeriodPage title="Movers" Content={MoversView} />;
+  return <PeriodPage title="Movers" Content={MoversView} Picker={AccountTitle} />;
 }

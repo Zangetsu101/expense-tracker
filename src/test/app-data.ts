@@ -16,7 +16,7 @@ import { addQuickTransaction, type QuickAddInput } from '@/lib/quick-add-tags';
 import { listPeople, saveLendingEntry, type LendingInput } from '@/lib/lending';
 import { accountBalances } from '@/lib/reports';
 import { loadEditableTransaction } from '@/lib/transaction-edit';
-import { loadTransfer } from '@/lib/transfers';
+import { addTransfer, loadTransfer } from '@/lib/transfers';
 import { sqlite } from './expo-sqlite-stand-in';
 import { required } from './required';
 
@@ -44,9 +44,13 @@ export const creditCard = (
   card: { parentAccountId, statementDay, dueDay },
 });
 
-export const investment = (name: string, openingBalance = '0'): AccountInput => ({
+export const investment = (
+  name: string,
+  openingBalance = '0',
+  currencyCode = 'USD',
+): AccountInput => ({
   name,
-  currencyCode: 'USD',
+  currencyCode,
   openingBalance,
   kind: 'INVESTMENT',
 });
@@ -105,7 +109,10 @@ export function recordAddedIds() {
 }
 
 export type QuickAddOptions = Partial<
-  Pick<QuickAddInput, 'categoryId' | 'note' | 'excludeFromReport' | 'shares' | 'reimbursement'>
+  Pick<
+    QuickAddInput,
+    'categoryId' | 'note' | 'excludeFromReport' | 'shares' | 'reimbursement' | 'investmentAccountId'
+  >
 > & {
   /** The Tags as the user types them, for example "trip, work". */
   tags?: string;
@@ -151,6 +158,14 @@ export const addIncome = (
   date: Date,
   options?: QuickAddOptions,
 ) => addQuick('INCOME', accountId, amountMinor, date, options);
+
+/** Moves the same amount between two Accounts in one Currency on `date`. */
+export const moveMoney = (
+  fromAccountId: number,
+  toAccountId: number,
+  amountMinor: number,
+  date: Date,
+) => addTransfer({ fromAccountId, toAccountId, amountMinor, note: null, date });
 
 /** Saves a lending Transaction or a Write-off that needs no confirmation, and returns its id. */
 export async function addLending(input: LendingInput) {

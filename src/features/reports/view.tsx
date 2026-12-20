@@ -888,6 +888,17 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
   );
 }
 
+type Read = { error: Error | null; isFetching: boolean; refetch: () => Promise<unknown> };
+
+/** A line with Retry when the refresh of one of `reads` failed. Retry reads that one again. */
+export function ReadsRefreshAlert({ title, reads }: { title: string; reads: Read[] }) {
+  const failed = reads.find((read) => read.error && !read.isFetching);
+  if (!failed) return null;
+  return (
+    <RefreshAlert message={`Could not refresh ${title}.`} retry={() => void failed.refetch()} />
+  );
+}
+
 export function RefreshAlert({
   message,
   retry,

@@ -3,6 +3,22 @@ import type { DayRange } from '@/lib/periods';
 import type { PeriodKind, ReadyPace } from '@/lib/usual-spending';
 import { rangeTitle } from './range.ts';
 
+/** The return as a percent of the money put in, such as "+17.9%". With nothing put in, null. */
+function returnPercent(returnMinor: number, putInMinor: number) {
+  if (putInMinor <= 0) return null;
+  const percent = ((returnMinor / putInMinor) * 100).toFixed(1);
+  return `${returnMinor > 0 ? '+' : ''}${percent.replace('-', '−')}%`;
+}
+
+/**
+ * A return with its percent of the money put in, such as "+$40.00 · +20.0%". Without
+ * `putInMinor`, only the return.
+ */
+export function returnText(returnMinor: number, putInMinor: number | null, currency: string) {
+  const percent = putInMinor === null ? null : returnPercent(returnMinor, putInMinor);
+  return `${signed(returnMinor, currency)}${percent ? ` · ${percent}` : ''}`;
+}
+
 export function signed(minor: number, currency: string) {
   let sign = '';
   if (minor > 0) sign = '+';
