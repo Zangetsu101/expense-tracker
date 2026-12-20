@@ -1,0 +1,229 @@
+import { useState, type ComponentType } from 'react';
+import {
+  QueryErrorResetBoundary,
+  useSuspenseQueries,
+  useSuspenseQuery,
+} from '@tanstack/react-query';
+import { useLocalSearchParams } from 'expo-router';
+import { View } from 'react-native';
+import { AccountTitle } from '@/components/account-sheet';
+import { QueryBoundary } from '@/components/query-error-boundary';
+import { parseRouteId } from '@/lib/account-selection';
+import type { ManagedAccount } from '@/lib/accounts';
+import { shortDay, shortMonthName, weekdayName, type DayRange } from '@/lib/periods';
+import { parseKind, type TrendParams } from '@/lib/report-links';
+import { periodsBack, type PeriodKind } from '@/lib/usual-spending';
+import { theme } from '@/theme';
+import { PageSkeleton } from './page-parts.tsx';
+import {
+  firstTransactionQuery,
+  managedAccountsQuery,
+  reportSettingsQuery,
+  trendQuery,
+} from './queries.ts';
+import { monthTitle } from './report-text.ts';
+import { useReportScope, type ScopeRequest } from './report-scope.ts';
+import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
+import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
+import { useToday } from './today.ts';
+import { LoadError, RefreshAlert, ReportPage, scopeLabel } from './view.tsx';
+
+/** What the content of a period page gets: the scope that it shows, and the period settings. */
+export type PeriodContent = {
+  /** The name of the page, for example "Movers". */
+  title: string;
+  request: ScopeRequest;
+  account: ManagedAccount | undefined;
+  kind: PeriodKind;
+  monthStart: number;
+  today: number;
+};
+
+/**
+ * The spending history that the content of a period page reads. `scopeLine` names the scope and
+ * the period, for example "Cash · USD · March 2026 so far".
+ */
+export function usePeriodHistory({
+  title,
+  request,
+  account,
+  kind,
+  monthStart,
+  today,
+}: PeriodContent) {
+  const { range: period, accountId, currency } = request;
+  const current = period.end > today;
+  const anchor = current ? today : period.end - 1;
+  const read = useSuspenseQuery(trendQuery(accountId ?? null, kind, monthStart, anchor));
+  const texts = periodTexts(kind, period, today, monthStart);
+  const scope = account ? scopeLabel(account) : `All accounts · ${currency}`;
+  return {
+    current,
+    anchor,
+    read,
+    texts,
+    scopeLine: `${scope} · ${texts.inLabel}${current ? ' so far' : ''}`,
+    refreshAlert: read.error && !read.isFetching && (
+      <RefreshAlert message={`Could not refresh ${title}.`} retry={() => void read.refetch()} />
+    ),
+  };
+}
+
+type PeriodPageProps = { title: string; Content: ComponentType<PeriodContent> };
+
+/** The month or the week that has `day`. */
+function periodOf(kind: PeriodKind, day: number, monthStart: number): DayRange {
+  return periodsBack(kind, day, monthStart, 0)[0];
+}
+
+/**
+ * The texts of a period: its name and dates in the stepper, its name in the headline label,
+ * and the name in the line of a past period.
+ */
+function periodTexts(kind: PeriodKind, period: DayRange, today: number, monthStart: number) {
+  if (kind === 'month') {
+    const { name, dates } = monthTitle(period, today, monthStart);
+    return { name, dates, inLabel: name, spentIn: shortMonthName(period) };
+  }
+  const span = `${shortDay(period.start)} – ${shortDay(period.end - 1)}`;
+  if (period.end > today)
+    return {
+      name: 'This week',
+      dates: `${span} · in progress`,
+      inLabel: 'this week',
+      spentIn: 'the week',
+    };
+  const days = `${weekdayName(period.start)} to ${weekdayName(period.end - 1)}`;
+  return { name: span, dates: days, inLabel: span, spentIn: 'the week' };
+}
+
+function PeriodBody({
+  title,
+  Content,
+  reset,
+  today,
+}: PeriodPageProps & { reset: () => void; today: number }) {
+  const params = useLocalSearchParams<TrendParams>();
+  const kind = parseKind(params.kind);
+  const [accountsRead, settingsRead, firstRead] = useSuspenseQueries({
+    queries: [managedAccountsQuery(), reportSettingsQuery(), firstTransactionQuery()],
+  });
+  const accounts = accountsRead.data;
+  const { monthStart } = settingsRead.data;
+  const [period, setPeriod] = useState(() =>
+    periodOf(kind, Math.min(parseRouteId(params.start) ?? today, today), monthStart),
+  );
+  const [sheet, setSheet] = useState(false);
+  const scope = useReportScope(accounts, period, {
+    accountId: parseRouteId(params.accountId),
+    currency: params.currency,
+  });
+  const { account, currencies, request, deferred, deferredAccount, key, muted } = scope;
+  const { accountId, currency } = request;
+  const texts = periodTexts(kind, period, today, monthStart);
+  const first = firstRead.data;
+  const change = (update: () => void) => {
+    reset();
+    update();
+  };
+  return (
+    <ReportPage
+      title={title}
+      headerTitle={
+        <AccountTitle name={account?.name ?? 'All accounts'} onPress={() => setSheet(true)} />
+      }
+      sheet={
+        sheet && (
+          <ScopeSheet
+            accounts={accounts}
+            accountId={accountId}
+            onSelect={(id) =>
+              change(() => {
+                scope.selectAccount(id);
+                setSheet(false);
+              })
+            }
+            onDismiss={() => setSheet(false)}
+          />
+        )
+      }
+    >
+      <Stepper
+        unit={kind}
+        previousDisabled={first === null || period.start <= first}
+        nextDisabled={period.end > today}
+        onPrevious={() => change(() => setPeriod(periodOf(kind, period.start - 1, monthStart)))}
+        onNext={() => change(() => setPeriod(periodOf(kind, period.end, monthStart)))}
+      >
+        <PeriodTitle name={texts.name} dates={texts.dates}>
+          {muted && <PeriodSpinner />}
+        </PeriodTitle>
+      </Stepper>
+      <ScopeCurrencySwitch
+        currencies={currencies}
+        currency={currency}
+        onSelect={(code) => change(() => scope.chooseCurrency(code))}
+      />
+      <QueryBoundary
+        reset={reset}
+        resetKey={key}
+        pending={<PageSkeleton />}
+        error={(retry) => <LoadError message={`Could not load ${title}.`} retry={retry} />}
+      >
+        <View
+          accessibilityElementsHidden={muted}
+          importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
+          style={{ gap: theme.spacing.lg, opacity: muted ? 0.4 : 1 }}
+        >
+          <Content
+            key={key}
+            title={title}
+            request={deferred}
+            account={deferredAccount}
+            kind={kind}
+            monthStart={monthStart}
+            today={today}
+          />
+        </View>
+      </QueryBoundary>
+    </ReportPage>
+  );
+}
+
+function PeriodSkeleton({ title }: { title: string }) {
+  return (
+    <ReportPage title={title}>
+      <RangeHeaderSkeleton />
+      <PageSkeleton />
+    </ReportPage>
+  );
+}
+
+/**
+ * A Reports page for one month or one week, such as Pace. It has the account picker in the
+ * title, the stepper, the Currency switch, and `Content` for the period under one boundary.
+ * The page opens on the period, the Account and the Currency of its link.
+ */
+export function PeriodPage({ title, Content }: PeriodPageProps) {
+  const today = useToday();
+  const { accountId, currency, kind, start } = useLocalSearchParams<TrendParams>();
+  // A link to the open page can bring new params. Then the page starts again from them.
+  const linkKey = [accountId, currency, kind, start].join('/');
+  return (
+    <QueryErrorResetBoundary>
+      {({ reset }) => (
+        <QueryBoundary
+          reset={reset}
+          pending={<PeriodSkeleton title={title} />}
+          error={(retry) => (
+            <ReportPage title={title}>
+              <LoadError message={`Could not load ${title}.`} retry={retry} />
+            </ReportPage>
+          )}
+        >
+          <PeriodBody key={linkKey} title={title} Content={Content} reset={reset} today={today} />
+        </QueryBoundary>
+      )}
+    </QueryErrorResetBoundary>
+  );
+}

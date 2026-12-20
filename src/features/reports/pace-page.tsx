@@ -1,66 +1,13 @@
-import { useState } from 'react';
-import {
-  QueryErrorResetBoundary,
-  useSuspenseQueries,
-  useSuspenseQuery,
-} from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
 import { Text, useWindowDimensions, View } from 'react-native';
-import { AccountTitle } from '@/components/account-sheet';
-import { QueryBoundary } from '@/components/query-error-boundary';
-import { parseRouteId } from '@/lib/account-selection';
-import { shortDay, shortMonthName, weekdayName, type DayRange } from '@/lib/periods';
-import type { ManagedAccount } from '@/lib/accounts';
-import { parseKind, type TrendParams } from '@/lib/report-links';
-import {
-  paceResult,
-  periodsBack,
-  usualPeriods,
-  type PeriodKind,
-  type ReadyPace,
-} from '@/lib/usual-spending';
+import { shortDay } from '@/lib/periods';
+import { paceResult, usualPeriods, type PeriodKind, type ReadyPace } from '@/lib/usual-spending';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
-import { Headline, Line, NotEnough, PageSkeleton, thousands } from './page-parts.tsx';
-import {
-  firstTransactionQuery,
-  managedAccountsQuery,
-  reportSettingsQuery,
-  trendQuery,
-} from './queries.ts';
-import { byDayText, monthTitle, pastPaceText } from './report-text.ts';
-import { useReportScope, type ScopeRequest } from './report-scope.ts';
-import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
-import { useToday } from './today.ts';
-import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
-import { c, Card, LoadError, Note, RefreshAlert, ReportPage, scopeLabel } from './view.tsx';
-
-/** The month or the week that has `day`. */
-function periodOf(kind: PeriodKind, day: number, monthStart: number): DayRange {
-  return periodsBack(kind, day, monthStart, 0)[0];
-}
-
-/**
- * The texts of a period: its name and dates in the stepper, its name in the headline label,
- * and the name in the line of a past period.
- */
-function periodTexts(kind: PeriodKind, period: DayRange, today: number, monthStart: number) {
-  if (kind === 'month') {
-    const { name, dates } = monthTitle(period, today, monthStart);
-    return { name, dates, inLabel: name, spentIn: shortMonthName(period) };
-  }
-  const span = `${shortDay(period.start)} – ${shortDay(period.end - 1)}`;
-  if (period.end > today)
-    return {
-      name: 'This week',
-      dates: `${span} · in progress`,
-      inLabel: 'this week',
-      spentIn: 'the week',
-    };
-  const days = `${weekdayName(period.start)} to ${weekdayName(period.end - 1)}`;
-  return { name: span, dates: days, inLabel: span, spentIn: 'the week' };
-}
+import { Headline, Line, NotEnough, thousands } from './page-parts.tsx';
+import { PeriodPage, usePeriodHistory, type PeriodContent } from './period-page.tsx';
+import { byDayText, pastPaceText } from './report-text.ts';
+import { c, Card, Note } from './view.tsx';
 
 /** The headline of a period with a usual amount. */
 function headlineOf(pace: ReadyPace, kind: PeriodKind, current: boolean, currency: string) {
@@ -93,38 +40,19 @@ function endNote(pace: ReadyPace, kind: PeriodKind) {
     : `You already spent the usual ${kind}.`;
 }
 
-function PaceView({
-  request,
-  account,
-  kind,
-  monthStart,
-  today,
-}: {
-  request: ScopeRequest;
-  account: ManagedAccount | undefined;
-  kind: PeriodKind;
-  monthStart: number;
-  today: number;
-}) {
-  const { range: period, accountId, currency } = request;
+function PaceView(props: PeriodContent) {
+  const { kind, request } = props;
+  const { range: period, currency } = request;
   const { width } = useWindowDimensions();
-  const current = period.end > today;
-  const texts = periodTexts(kind, period, today, monthStart);
-  const anchor = current ? today : period.end - 1;
-  const read = useSuspenseQuery(trendQuery(accountId ?? null, kind, monthStart, anchor));
+  const { current, anchor, read, texts, scopeLine, refreshAlert } = usePeriodHistory(props);
   const pace = paceResult(read.data.rows, read.data.periods, anchor, currency);
   const money = (minor: number) => formatBalance(minor, currency);
-  const refresh = read.error && !read.isFetching && (
-    <RefreshAlert message="Could not refresh Pace." retry={() => void read.refetch()} />
-  );
-  const label = account ? scopeLabel(account) : `All accounts · ${currency}`;
-  const headLabel = `${label} · ${texts.inLabel}${current ? ' so far' : ''}`;
   if (pace.status === 'notEnough')
     return (
       <>
-        {refresh}
+        {refreshAlert}
         <Headline
-          label={headLabel}
+          label={scopeLine}
           head={`${money(pace.spentMinor)} ${current ? 'so far' : 'spent'}`}
           color={c.text}
         />
@@ -143,8 +71,8 @@ function PaceView({
   );
   return (
     <>
-      {refresh}
-      <Headline label={headLabel} head={head} color={color} note={note} />
+      {refreshAlert}
+      <Headline label={scopeLine} head={head} color={color} note={note} />
       <Card>
         <LineChart
           width={width - 2 * theme.spacing.xl - 2 * theme.spacing.lg}
@@ -209,122 +137,6 @@ function PaceView({
   );
 }
 
-function PaceBody({ reset, today }: { reset: () => void; today: number }) {
-  const params = useLocalSearchParams<TrendParams>();
-  const kind = parseKind(params.kind);
-  const [accountsRead, settingsRead, firstRead] = useSuspenseQueries({
-    queries: [managedAccountsQuery(), reportSettingsQuery(), firstTransactionQuery()],
-  });
-  const accounts = accountsRead.data;
-  const { monthStart } = settingsRead.data;
-  const [period, setPeriod] = useState(() =>
-    periodOf(kind, Math.min(parseRouteId(params.start) ?? today, today), monthStart),
-  );
-  const [sheet, setSheet] = useState(false);
-  const scope = useReportScope(accounts, period, {
-    accountId: parseRouteId(params.accountId),
-    currency: params.currency,
-  });
-  const { account, currencies, request, deferred, deferredAccount, key, muted } = scope;
-  const { accountId, currency } = request;
-  const title = periodTexts(kind, period, today, monthStart);
-  const first = firstRead.data;
-  const change = (update: () => void) => {
-    reset();
-    update();
-  };
-  return (
-    <ReportPage
-      title="Pace"
-      headerTitle={
-        <AccountTitle name={account?.name ?? 'All accounts'} onPress={() => setSheet(true)} />
-      }
-      sheet={
-        sheet && (
-          <ScopeSheet
-            accounts={accounts}
-            accountId={accountId}
-            onSelect={(id) =>
-              change(() => {
-                scope.selectAccount(id);
-                setSheet(false);
-              })
-            }
-            onDismiss={() => setSheet(false)}
-          />
-        )
-      }
-    >
-      <Stepper
-        unit={kind}
-        previousDisabled={first === null || period.start <= first}
-        nextDisabled={period.end > today}
-        onPrevious={() => change(() => setPeriod(periodOf(kind, period.start - 1, monthStart)))}
-        onNext={() => change(() => setPeriod(periodOf(kind, period.end, monthStart)))}
-      >
-        <PeriodTitle name={title.name} dates={title.dates}>
-          {muted && <PeriodSpinner />}
-        </PeriodTitle>
-      </Stepper>
-      <ScopeCurrencySwitch
-        currencies={currencies}
-        currency={currency}
-        onSelect={(code) => change(() => scope.chooseCurrency(code))}
-      />
-      <QueryBoundary
-        reset={reset}
-        resetKey={key}
-        pending={<PageSkeleton />}
-        error={(retry) => <LoadError message="Could not load Pace." retry={retry} />}
-      >
-        <View
-          accessibilityElementsHidden={muted}
-          importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
-          style={{ gap: theme.spacing.lg, opacity: muted ? 0.4 : 1 }}
-        >
-          <PaceView
-            key={key}
-            request={deferred}
-            account={deferredAccount}
-            kind={kind}
-            monthStart={monthStart}
-            today={today}
-          />
-        </View>
-      </QueryBoundary>
-    </ReportPage>
-  );
-}
-
-function PaceSkeleton() {
-  return (
-    <ReportPage title="Pace">
-      <RangeHeaderSkeleton />
-      <PageSkeleton />
-    </ReportPage>
-  );
-}
-
 export function PaceScreen() {
-  const today = useToday();
-  const { accountId, currency, kind, start } = useLocalSearchParams<TrendParams>();
-  // A link to the open page can bring new params. Then the page starts again from them.
-  const linkKey = [accountId, currency, kind, start].join('/');
-  return (
-    <QueryErrorResetBoundary>
-      {({ reset }) => (
-        <QueryBoundary
-          reset={reset}
-          pending={<PaceSkeleton />}
-          error={(retry) => (
-            <ReportPage title="Pace">
-              <LoadError message="Could not load Pace." retry={retry} />
-            </ReportPage>
-          )}
-        >
-          <PaceBody key={linkKey} reset={reset} today={today} />
-        </QueryBoundary>
-      )}
-    </QueryErrorResetBoundary>
-  );
+  return <PeriodPage title="Pace" Content={PaceView} />;
 }

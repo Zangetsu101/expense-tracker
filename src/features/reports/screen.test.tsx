@@ -351,11 +351,22 @@ test('a card opens its page on the month of the overview', async () => {
     params: { currency: 'USD', start: '20513' },
   });
 
+  await user.press(await card(/^Movers, /));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/movers',
+    params: { currency: 'USD', start: '20513' },
+  });
+
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
   await month('February 2026');
   await user.press(await card(/^Pace, /));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/reports/pace',
+    params: { currency: 'USD', start: '20485' },
+  });
+  await user.press(await card(/^Movers, /));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/movers',
     params: { currency: 'USD', start: '20485' },
   });
 });

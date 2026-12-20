@@ -15,7 +15,7 @@ import { formatBalance } from '@/lib/transaction-format';
 import {
   minimumPeriods,
   paceResult,
-  periodSoFar,
+  againstUsualUpTo,
   type MoverRow,
   type ReadyPace,
 } from '@/lib/usual-spending';
@@ -326,8 +326,9 @@ function moverTexts(rows: MoverRow[], scope: MonthScope) {
 
 export function MoversCard({ scope }: { scope: MonthScope }) {
   const { read, rows, periods } = useSpending(scope);
-  const movers = periodSoFar(rows, periods, scope.anchor, scope.mainCurrency);
-  const open = () => router.push(trendHref('movers', undefined, scope.mainCurrency));
+  const movers = againstUsualUpTo(rows, periods, scope.anchor, scope.mainCurrency);
+  const open = () =>
+    router.push(trendHref('movers', undefined, scope.mainCurrency, { start: scope.period.start }));
   let card: ReactNode;
   if (movers.status === 'notEnough')
     card = (

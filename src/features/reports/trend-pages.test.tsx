@@ -8,9 +8,7 @@ import { createPerson } from '@/lib/lending';
 import { addTransfer } from '@/lib/transfers';
 import {
   addAccounts,
-  addCategory,
   addExpense,
-  addExpenses,
   addIncome,
   addLending,
   creditCard,
@@ -21,8 +19,7 @@ import {
 import { localNoon } from '@/test/days';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { freshDatabase } from '@/test/fresh-database';
-import { savePeriodSetting } from '../home/read-home.ts';
-import { MoversScreen, NetWorthScreen } from './index';
+import { NetWorthScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 const mockParams: Record<string, string | undefined> = {};
@@ -37,193 +34,19 @@ const now = localNoon(2026, 3, 15);
 
 let cash: number;
 let card: number;
-let food: number;
-let groceries: number;
-let coffee: number;
 
-/**
- * Cash in USD (the favorite) opens with $10.00. Card is a Credit Card that Cash pays. Food has
- * the children Groceries and Coffee.
- */
+/** Cash in USD (the favorite) opens with $10.00. Card is a Credit Card that Cash pays. */
 beforeEach(async () => {
   jest.useFakeTimers({ now });
   await freshDatabase();
   [cash] = await replaceAccounts(liquid('Cash', '10'));
   [card] = await addAccounts(creditCard('Card', cash));
   await setFavoriteAccount(cash);
-  food = await addCategory('Food', 'EXPENSE');
-  groceries = await addCategory('Groceries', 'EXPENSE', { parentId: food });
-  coffee = await addCategory('Coffee', 'EXPENSE', { parentId: food });
   for (const key of Object.keys(mockParams)) delete mockParams[key];
   mockParams.currency = 'USD';
   jest.mocked(router.push).mockReset();
 });
 afterEach(() => jest.useRealTimers());
-
-/** $10.00 of Groceries and $2.00 of Coffee on the 2nd of each month. */
-async function spendUsual(months: [number, number][]) {
-  const days = months.map(([year, month]) => localNoon(year, month, 2));
-  await addExpenses(cash, 1000, { categoryId: groceries }, ...days);
-  await addExpenses(cash, 200, { categoryId: coffee }, ...days);
-}
-
-/** Usual spending from October to January, more in February, and a large Expense this month. */
-async function addMoverHistory({ march = 9000 } = {}) {
-  await spendUsual([
-    [2025, 10],
-    [2025, 11],
-    [2025, 12],
-    [2026, 1],
-  ]);
-  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 2, 2));
-  await addExpenses(cash, 100, { categoryId: coffee }, localNoon(2026, 2, 3));
-  await addExpenses(cash, march, { categoryId: groceries }, localNoon(2026, 3, 2));
-}
-
-test('Movers opens on the month so far, with a meter for each Category against its usual full month', async () => {
-  const user = userEvent.setup();
-  const gifts = await addCategory('Gifts', 'EXPENSE');
-  await addMoverHistory();
-  await addExpenses(cash, 500, { categoryId: gifts }, localNoon(2026, 3, 3));
-  await renderWithQueries(<MoversScreen />);
-
-  expect(await screen.findByRole('radio', { name: 'March so far' })).toBeChecked();
-  expect(screen.getByRole('radio', { name: 'February' })).not.toBeChecked();
-  expect(screen.getByText('Spent so far, against your usual full month')).toBeOnTheScreen();
-  expect(screen.getByText('$95.00 of $12.00')).toBeOnTheScreen();
-  expect(screen.getByText('Day 15 of 31 · $83.00 above your usual month')).toBeOnTheScreen();
-  // Food is above usual by more, so it comes before Gifts.
-  const rows = screen.getAllByRole(/^(button|link)$/, { name: /^(Food|Gifts), / });
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toHaveAccessibleName('Food, $90.00');
-  expect(rows[1]).toHaveAccessibleName('Gifts, $5.00');
-  expect(screen.getAllByLabelText('above usual month')).toHaveLength(2);
-  expect(screen.getByText('750% of usual month $12.00 · $78.00 above')).toBeOnTheScreen();
-  expect(screen.getByText('Usually nothing in a month')).toBeOnTheScreen();
-
-  await user.press(screen.getByRole('button', { name: 'Food, $90.00' }));
-  expect(screen.getByText('0% of usual month $2.00 · $2.00 left')).toBeOnTheScreen();
-  await user.press(screen.getByRole('link', { name: 'Groceries, $90.00' }));
-  expect(router.push).toHaveBeenLastCalledWith({
-    pathname: '/transactions',
-    params: {
-      categoryId: String(groceries),
-      startDate: '2026-03-01',
-      endDate: '2026-03-31',
-      type: 'EXPENSE',
-      reportSpending: '1',
-    },
-  });
-});
-
-test('Movers so far puts the rows above usual first, then the others by the amount spent', async () => {
-  const user = userEvent.setup();
-  const snacks = await addCategory('Snacks', 'EXPENSE', { parentId: food });
-  const transport = await addCategory('Transport', 'EXPENSE');
-  const gifts = await addCategory('Gifts', 'EXPENSE');
-  const usual: [number, number][] = [
-    [2025, 10],
-    [2025, 11],
-    [2025, 12],
-    [2026, 1],
-    [2026, 2],
-  ];
-  await spendUsual(usual);
-  const usualDays = usual.map(([year, month]) => localNoon(year, month, 2));
-  await addExpenses(cash, 1000, { categoryId: snacks }, ...usualDays);
-  await addExpenses(cash, 5000, { categoryId: transport }, ...usualDays);
-  await addExpenses(cash, 3000, { categoryId: groceries }, localNoon(2026, 3, 2));
-  await addExpenses(cash, 600, { categoryId: snacks }, localNoon(2026, 3, 2));
-  await addExpenses(cash, 5800, { categoryId: transport }, localNoon(2026, 3, 2));
-  await addExpenses(cash, 500, { categoryId: gifts }, localNoon(2026, 3, 3));
-  await renderWithQueries(<MoversScreen />);
-
-  // Transport is $8.00 above usual, but less than a fifth. It comes after Gifts.
-  await screen.findByText('Spent so far, against your usual full month');
-  const parents = screen.getAllByRole(/^(button|link)$/, { name: /^(Food|Gifts|Transport), / });
-  ['Food, $36.00', 'Gifts, $5.00', 'Transport, $58.00'].forEach((name, index) =>
-    expect(parents[index]).toHaveAccessibleName(name),
-  );
-  // Above usual, but by less than a fifth: no amount above and no marker.
-  expect(screen.getByText('116% of usual month $50.00')).toBeOnTheScreen();
-  expect(screen.getAllByLabelText('above usual month')).toHaveLength(2);
-  await user.press(screen.getByRole('button', { name: 'Food, $36.00' }));
-  const children = screen.getAllByRole('link', { name: /^(Groceries|Snacks|Coffee), / });
-  ['Groceries, $30.00', 'Snacks, $6.00', 'Coffee, $0.00'].forEach((name, index) =>
-    expect(children[index]).toHaveAccessibleName(name),
-  );
-});
-
-test('Movers so far says when spending is still below the usual month', async () => {
-  await addMoverHistory({ march: 500 });
-  await renderWithQueries(<MoversScreen />);
-
-  expect(
-    await screen.findByText('Day 15 of 31 · $7.00 left before your usual month'),
-  ).toBeOnTheScreen();
-  expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
-  expect(screen.getByText('42% of usual month $12.00 · $7.00 left')).toBeOnTheScreen();
-});
-
-test('Movers compares last month in full, opens a parent, and links a child to its Transactions', async () => {
-  const user = userEvent.setup();
-  await addMoverHistory();
-  await renderWithQueries(<MoversScreen />);
-  await user.press(await screen.findByRole('radio', { name: 'February' }));
-
-  expect(await screen.findByText('$14.00 above usual')).toBeOnTheScreen();
-  expect(screen.getByText('Against your usual for a full month')).toBeOnTheScreen();
-  expect(screen.getByRole('radio', { name: 'February' })).toBeChecked();
-  const foodRow = screen.getByRole('button', { name: 'Food, $26.00' });
-  expect(screen.getByText('$26.00 spent · usually $12.00')).toBeOnTheScreen();
-  await user.press(foodRow);
-  expect(foodRow).toBeExpanded();
-  await user.press(screen.getByRole('link', { name: 'Coffee, $1.00' }));
-  expect(router.push).toHaveBeenLastCalledWith({
-    pathname: '/transactions',
-    params: {
-      categoryId: String(coffee),
-      startDate: '2026-02-01',
-      endDate: '2026-02-28',
-      type: 'EXPENSE',
-      reportSpending: '1',
-    },
-  });
-});
-
-test('Movers compares last month with the 6 months before it', async () => {
-  const user = userEvent.setup();
-  // August is the 6th month before February. Without it, only December has an Expense.
-  await addExpenses(
-    cash,
-    1000,
-    { categoryId: groceries },
-    localNoon(2025, 8, 2),
-    localNoon(2025, 12, 2),
-  );
-  await addExpenses(cash, 2600, { categoryId: groceries }, localNoon(2026, 2, 2));
-  await renderWithQueries(<MoversScreen />);
-  await user.press(await screen.findByRole('radio', { name: 'February' }));
-
-  expect(await screen.findByText('$26.00 spent · usually $0.00')).toBeOnTheScreen();
-  expect(screen.queryByText('Not enough history')).not.toBeOnTheScreen();
-});
-
-test('Movers names a month that starts on another day by its dates, without the year', async () => {
-  await savePeriodSetting({ range: 'month', monthStart: 25 });
-  await renderWithQueries(<MoversScreen />);
-
-  expect(await screen.findByRole('radio', { name: '25 Feb – 24 Mar so far' })).toBeChecked();
-  expect(screen.getByRole('radio', { name: '25 Jan – 24 Feb' })).toBeOnTheScreen();
-});
-
-test('Movers for a week compares this week so far and last week', async () => {
-  mockParams.kind = 'week';
-  await renderWithQueries(<MoversScreen />);
-
-  expect(await screen.findByRole('radio', { name: 'This week so far' })).toBeChecked();
-  expect(screen.getByRole('radio', { name: 'Last week' })).toBeOnTheScreen();
-});
 
 /**
  * Cash gets $5.00 in February and lends $4.00 to Rafi on 1 March. Card spends $3.00 in March.

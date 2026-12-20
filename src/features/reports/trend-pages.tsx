@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useToday } from './today.ts';
-import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { DisplayRateLink } from '@/components/display-rate-link';
@@ -14,8 +14,8 @@ import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investment
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
-import { Headline, Line, NotEnough, PageSkeleton, thousands } from './page-parts.tsx';
-import { parseKind, transactionsHref, trendHref, type TrendParams } from '@/lib/report-links';
+import { Headline, Line, PageSkeleton, thousands } from './page-parts.tsx';
+import { trendHref, type TrendParams } from '@/lib/report-links';
 import {
   breakdownOrder,
   combinedCurrency,
@@ -29,40 +29,15 @@ import {
   type NetWorthSpan,
   type WorthGroup,
 } from './net-worth.ts';
-import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames, shortMonthName } from '@/lib/periods';
-import type { SpendHistory } from '@/lib/reports';
-import { aboveText, signed } from './report-text.ts';
-import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
-import {
-  moverRows,
-  periodSoFar,
-  type AgainstUsual,
-  type MoverRow,
-  type PeriodKind,
-} from '@/lib/usual-spending';
-import {
-  AboveUsualArrow,
-  BarTrack,
-  c,
-  Card,
-  categoryName,
-  CategoryTree,
-  Chip,
-  LoadError,
-  Meter,
-  Note,
-  ReportPage,
-  scopeLabel,
-  SegmentedSwitch,
-} from './view.tsx';
+import { managedAccountsQuery, netWorthQuery } from './queries.ts';
+import { dayParts, monthNames } from '@/lib/periods';
+import { signed } from './report-text.ts';
+import { c, Card, Chip, LoadError, Note, ReportPage, scopeLabel } from './view.tsx';
 
-/** The Account, the Currency and the kind of period from the route. */
+/** The Account and the Currency from the route. */
 type TrendScope = {
   accountId: number | undefined;
   currency: string;
-  kind: PeriodKind;
-  monthStart: number;
   /** The Account or "All accounts", and the Currency. */
   label: string;
 };
@@ -70,16 +45,12 @@ type TrendScope = {
 function useTrendScope(): TrendScope {
   const params = useLocalSearchParams<TrendParams>();
   const accountId = parseRouteId(params.accountId);
-  const [{ data: accounts }, { data: settings }] = useSuspenseQueries({
-    queries: [managedAccountsQuery(), reportSettingsQuery()],
-  });
+  const { data: accounts } = useSuspenseQuery(managedAccountsQuery());
   const account = accounts.find((item) => item.id === accountId);
   const currency = account?.currencyCode ?? params.currency ?? defaultCurrencyCode;
   return {
     accountId: account?.id,
     currency,
-    kind: parseKind(params.kind),
-    monthStart: settings.monthStart,
     label: `${scopeLabel(account)}${account ? '' : ` · ${currency}`}`,
   };
 }
@@ -94,260 +65,6 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </QueryBoundary>
     </ReportPage>
-  );
-}
-
-type MoverLine = Omit<MoverRow, 'children'> & { amountMinor: number };
-type RowProps = {
-  row: Omit<MoverRow, 'children'>;
-  currency: string;
-  toggle?: { open: boolean };
-  small: boolean;
-};
-
-/** The Category name and the amount at the top of a Movers row. */
-function MoverHeader({
-  row,
-  toggle,
-  small,
-  value,
-  color,
-  mark,
-}: Omit<RowProps, 'currency'> & { value: string; color: string; mark?: ReactNode }) {
-  const fontSize = small ? theme.type.detail : undefined;
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
-      <Text style={{ color: c.text, flex: 1, fontSize }}>
-        {categoryName(row.name)}
-        {mark}
-        {toggle && <Text style={{ color: c.accent }}>{toggle.open ? ' ▾' : ' ▸'}</Text>}
-      </Text>
-      <Text style={{ color, fontVariant: ['tabular-nums'], fontSize }}>
-        {value}
-        {!toggle && row.id !== null && <Text style={{ color: c.accent }}> ›</Text>}
-      </Text>
-    </View>
-  );
-}
-
-function MoverValue({ largest, ...props }: RowProps & { largest: number }) {
-  const { row, currency } = props;
-  const change = row.nowMinor - row.usualMinor;
-  let color: string = c.text;
-  if (change > 0) color = c.warning;
-  else if (change < 0) color = c.accent;
-  const size = `${(Math.abs(change) / Math.max(1, largest)) * 50}%` as const;
-  return (
-    <View style={{ gap: 6 }}>
-      <MoverHeader {...props} value={signed(change, currency)} color={color} />
-      <BarTrack>
-        <View
-          style={{
-            position: 'absolute',
-            left: '50%',
-            top: -3,
-            bottom: -3,
-            width: 1,
-            backgroundColor: c.muted,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            borderRadius: 6,
-            width: size,
-            backgroundColor: color,
-            ...(change >= 0 ? { left: '50%' } : { right: '50%' }),
-          }}
-        />
-      </BarTrack>
-      <Note>
-        {formatBalance(row.nowMinor, currency)} spent · usually{' '}
-        {formatBalance(row.usualMinor, currency)}
-      </Note>
-    </View>
-  );
-}
-
-/** "৳6,210 left" when spending is below usual, or "৳8,673 above". */
-function gapText({ nowMinor, usualMinor }: AgainstUsual, currency: string) {
-  const difference = nowMinor - usualMinor;
-  return `${formatBalance(Math.abs(difference), currency)} ${difference > 0 ? 'above' : 'left'}`;
-}
-
-/** The note under a row of the period so far, for example "50% of usual month ৳12,428 · ৳6,210 left". */
-function soFarNote(row: AgainstUsual, currency: string, kind: PeriodKind) {
-  if (row.usualMinor <= 0) return `Usually nothing in a ${kind}`;
-  const share = `${Math.round((row.nowMinor / row.usualMinor) * 100)}% of usual ${kind} ${formatBalance(row.usualMinor, currency)}`;
-  return isAboveUsual(row) || row.nowMinor < row.usualMinor
-    ? `${share} · ${gapText(row, currency)}`
-    : share;
-}
-
-function SoFarValue({ kind, ...props }: RowProps & { kind: PeriodKind }) {
-  const { row, currency } = props;
-  const above = isAboveUsual(row);
-  return (
-    <View style={{ gap: 6 }}>
-      <MoverHeader
-        {...props}
-        value={formatBalance(row.nowMinor, currency)}
-        color={above ? c.warning : c.text}
-        mark={above && <AboveUsualArrow />}
-      />
-      <Meter {...row} />
-      <Note>{soFarNote(row, currency, kind)}</Note>
-    </View>
-  );
-}
-
-/** The rows for CategoryTree. The amount of each row is the spending in the period. */
-function treeRows(rows: MoverRow[], order?: (a: MoverLine, b: MoverLine) => number) {
-  const line = <R extends Omit<MoverRow, 'children'>>(row: R) => ({
-    ...row,
-    amountMinor: row.nowMinor,
-  });
-  const result = rows.map((row) => {
-    const children = row.children.map(line);
-    return { ...line(row), children: order ? children.sort(order) : children };
-  });
-  return order ? result.sort(order) : result;
-}
-
-type TabProps = {
-  scope: TrendScope;
-  history: SpendHistory;
-};
-
-function SoFarTab({ scope, history, today }: TabProps & { today: number }) {
-  const movers = periodSoFar(history.rows, history.periods, today, scope.currency);
-  if (movers.status === 'notEnough')
-    return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
-  const [current] = history.periods;
-  const { total } = movers;
-  const above = total.nowMinor > total.usualMinor;
-  return (
-    <>
-      <View style={{ gap: theme.spacing.sm }}>
-        <Headline
-          label={`Spent so far, against your usual full ${scope.kind}`}
-          head={
-            <>
-              {formatBalance(total.nowMinor, scope.currency)}
-              <Text style={{ color: c.muted, fontSize: theme.type.body, fontWeight: '400' }}>
-                {` of ${formatBalance(total.usualMinor, scope.currency)}`}
-              </Text>
-            </>
-          }
-          color={c.text}
-        />
-        <Meter {...total} warning={above} />
-        <Note>
-          {`Day ${today - current.start + 1} of ${current.end - current.start} · `}
-          {`${gapText(total, scope.currency)} ${above ? '' : 'before '}your usual ${scope.kind}`}
-        </Note>
-      </View>
-      <CategoryTree<MoverLine>
-        rows={treeRows(movers.rows, aboveUsualFirst)}
-        currency={scope.currency}
-        renderRow={(row, options) => (
-          <SoFarValue row={row} currency={scope.currency} kind={scope.kind} {...options} />
-        )}
-        onOpenTransactions={(categoryId) =>
-          router.push(transactionsHref(categoryId, current, scope.accountId))
-        }
-      />
-    </>
-  );
-}
-
-function LastTab({ scope, history }: TabProps) {
-  const movers = moverRows(history.rows, history.periods, scope.currency);
-  if (movers.status === 'notEnough')
-    return <NotEnough what="Movers" kind={scope.kind} needed={movers.needed} />;
-  const largest = Math.max(
-    1,
-    ...movers.rows
-      .flatMap((row) => [row, ...row.children])
-      .map((row) => Math.abs(row.nowMinor - row.usualMinor)),
-  );
-  const changed = movers.rows.filter((row) => row.nowMinor !== row.usualMinor);
-  const same = movers.rows.length - changed.length;
-  const { nowMinor, usualMinor } = movers.total;
-  return (
-    <>
-      <Headline
-        label={`Against your usual for a full ${scope.kind}`}
-        head={aboveText(nowMinor, usualMinor, scope.currency)}
-        color={nowMinor > usualMinor ? c.warning : c.accent}
-      />
-      {changed.length === 0 ? (
-        <Note>No Category changed against usual.</Note>
-      ) : (
-        <CategoryTree<MoverLine>
-          rows={treeRows(changed)}
-          currency={scope.currency}
-          renderRow={(row, options) => (
-            <MoverValue row={row} currency={scope.currency} largest={largest} {...options} />
-          )}
-          onOpenTransactions={(categoryId) =>
-            router.push(transactionsHref(categoryId, history.periods[1], scope.accountId))
-          }
-        />
-      )}
-      {same > 0 && (
-        <Note>
-          {same} {same === 1 ? 'Category' : 'Categories'} with no change
-        </Note>
-      )}
-    </>
-  );
-}
-
-const moverTabs = ['soFar', 'last'] as const;
-type MoverTab = (typeof moverTabs)[number];
-
-function MoversContent() {
-  const today = useToday();
-  const scope = useTrendScope();
-  const [tab, setTab] = useState<MoverTab>('soFar');
-  const { data } = useSuspenseQuery(
-    trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
-  );
-  const [current, last] = data.periods;
-  const names: Record<MoverTab, string> =
-    scope.kind === 'week'
-      ? { soFar: 'This week so far', last: 'Last week' }
-      : { soFar: `${shortMonthName(current)} so far`, last: shortMonthName(last) };
-  return (
-    <>
-      <Note>{scope.label}</Note>
-      <SegmentedSwitch
-        options={moverTabs.map((value) => ({
-          value,
-          text: names[value],
-          label: names[value],
-        }))}
-        selected={tab}
-        onSelect={setTab}
-        fontSize={theme.type.detail}
-      />
-      {tab === 'soFar' ? (
-        <SoFarTab scope={scope} history={data} today={today} />
-      ) : (
-        <LastTab scope={scope} history={data} />
-      )}
-    </>
-  );
-}
-
-export function MoversScreen() {
-  return (
-    <Page title="Movers">
-      <MoversContent />
-    </Page>
   );
 }
 
