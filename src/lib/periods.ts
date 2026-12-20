@@ -22,6 +22,21 @@ export const monthNames = [
   'December',
 ] as const;
 
+const weekdayNames = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+/** The name of the day of the week, for example "Saturday". */
+export function weekdayName(day: number): string {
+  return weekdayNames[dayParts(day).weekday];
+}
+
 /** A day with its short month, for example "25 Oct". */
 export function shortDay(day: number): string {
   const { date, month } = dayParts(day);

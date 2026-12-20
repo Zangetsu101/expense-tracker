@@ -21,12 +21,15 @@ afterEach(async () => {
  */
 export async function renderWithQueries(ui: ReactElement, client = createQueryClient()) {
   clients.push(client);
-  const view = await render(
+  const wrap = (element: ReactElement) => (
     <QueryClientProvider client={client}>
-      <AppQueryLifecycle>{ui}</AppQueryLifecycle>
-    </QueryClientProvider>,
+      <AppQueryLifecycle>{element}</AppQueryLifecycle>
+    </QueryClientProvider>
   );
-  return { ...view, client };
+  const view = await render(wrap(ui));
+  /** Renders `next` in the same client and lifecycle, so the screen keeps its state. */
+  const rerender = (next: ReactElement) => view.rerender(wrap(next));
+  return { ...view, rerender, client };
 }
 
 /** Returns the name of each read in the cache. `readName` works as in `fetchingReads`. */

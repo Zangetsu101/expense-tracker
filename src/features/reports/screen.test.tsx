@@ -337,6 +337,7 @@ test('a month that starts on day 25 steps by those months', async () => {
 test('a card opens its page on the month of the overview', async () => {
   const user = userEvent.setup();
   await addMarch();
+  await addExpense(cash, 500, localNoon(2026, 2, 10), { categoryId: groceries });
   await renderScreen();
 
   await user.press(await card(/^Month summary, /));
@@ -347,7 +348,15 @@ test('a card opens its page on the month of the overview', async () => {
   await user.press(screen.getByRole('button', { name: /^Pace, / }));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/reports/pace',
-    params: { currency: 'USD' },
+    params: { currency: 'USD', start: '20513' },
+  });
+
+  await user.press(screen.getByRole('button', { name: 'Previous month' }));
+  await month('February 2026');
+  await user.press(await card(/^Pace, /));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/pace',
+    params: { currency: 'USD', start: '20485' },
   });
 });
 

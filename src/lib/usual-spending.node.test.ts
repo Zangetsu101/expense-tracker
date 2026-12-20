@@ -217,3 +217,29 @@ test('an Expense with no Category is its own row', () => {
     [[null, null, 100, 40, 1]],
   );
 });
+
+test('the allowance is the usual full period minus the spending so far, and goes below zero when spending passes it', () => {
+  const below = paceResult(history([100, 100, 100], [300, 300, 300], 3), months, today, 'BDT');
+  assert.equal(below.status, 'ready');
+  // A usual month is 400. Nothing is spent yet in November.
+  assert.equal(below.allowanceMinor, 400);
+
+  const above = paceResult(
+    [...history([100, 100, 100], [300, 300, 300], 3), row(day(2026, 11, 2), 450)],
+    months,
+    today,
+    'BDT',
+  );
+  assert.equal(above.status, 'ready');
+  assert.equal(above.allowanceMinor, -50);
+});
+
+test('the allowance of a week uses the usual full week', () => {
+  // Friday 13 November 2026. Its week started on Saturday 7 November.
+  const weeks = periodsBack('week', today, 1, historyPeriods);
+  const rows = [1, 2, 3].map((back) => row(weeks[back].start + 1, 200 * back));
+  const pace = paceResult([...rows, row(weeks[0].start, 150)], weeks, today, 'BDT');
+  assert.equal(pace.status, 'ready');
+  // The usual week is the median of 200, 400 and 600, and 150 is spent.
+  assert.equal(pace.allowanceMinor, 250);
+});

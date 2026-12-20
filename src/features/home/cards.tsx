@@ -625,7 +625,7 @@ function UsualPaceBody({
       accessibilityRole="button"
       accessibilityLabel={`Spent ${formatBalance(pace.spentMinor, currency)}. ${comparison}`}
       accessibilityHint="Opens Pace in Reports"
-      onPress={() => router.push(trendHref('pace', accountId, currency, setting.range))}
+      onPress={() => router.push(trendHref('pace', accountId, currency, { kind: setting.range }))}
       style={({ pressed }) => ({ gap: 6, opacity: pressed ? 0.65 : 1 })}
     >
       <Text style={{ color: c.text, fontSize: 13 }}>

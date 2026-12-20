@@ -3,13 +3,14 @@ import type { PeriodKind } from './usual-spending.ts';
 
 export type TrendPage = 'pace' | 'movers' | 'net-worth';
 /** The route params of a Trend page. */
-export type TrendParams = { accountId?: string; currency?: string; kind?: string };
+export type TrendParams = { accountId?: string; currency?: string; kind?: string; start?: string };
 
+/** A Trend page. With `start`, the page opens on the period that has that day. */
 export function trendHref(
   page: TrendPage,
   accountId: number | undefined | null,
   currency: string,
-  kind: PeriodKind = 'month',
+  { kind = 'month', start }: { kind?: PeriodKind; start?: number } = {},
 ) {
   return {
     pathname: `/reports/${page}` as const,
@@ -17,6 +18,7 @@ export function trendHref(
       currency,
       ...(accountId == null ? {} : { accountId: String(accountId) }),
       ...(kind === 'month' ? {} : { kind }),
+      ...(start === undefined ? {} : { start: String(start) }),
     },
   };
 }
