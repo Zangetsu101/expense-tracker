@@ -1,11 +1,5 @@
-import {
-  use,
-  useDeferredValue,
-  useOptimistic,
-  useState,
-  useTransition,
-  type ReactNode,
-} from 'react';
+import { useOptimistic, useState, useTransition, type ReactNode } from 'react';
+import { useToday } from './today.ts';
 import {
   QueryErrorResetBoundary,
   useMutation,
@@ -14,15 +8,11 @@ import {
   useSuspenseQueries,
 } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AccountSheet, AccountTitle } from '@/components/account-sheet';
+import { AccountTitle } from '@/components/account-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { isActiveAccount } from '@/lib/account-archive';
-import { defaultCurrencyCode, mainCurrencyOf } from '@/lib/currency';
 import { parseRouteId } from '@/lib/account-selection';
-import { epochDay } from '@/lib/database';
 import { monthCycle, shortMonthName } from '@/lib/periods';
-import { QueryTimeContext } from '@/lib/query-time';
-import { currencyTotals, isAboveUsual, scopeCurrencies } from '@/lib/report-presentation';
+import { currencyTotals, isAboveUsual } from '@/lib/report-presentation';
 import { transactionsHref } from '@/lib/report-links';
 import {
   managedAccountsQuery,
@@ -57,6 +47,8 @@ import {
   type Marks,
 } from './view.tsx';
 import { RangeHeader, RangeHeaderSkeleton } from './stepper.tsx';
+import { useReportScope, type ScopeRequest } from './report-scope.ts';
+import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
 import {
   CategorySplit,
   SizeSplit,
@@ -89,15 +81,11 @@ function savingsOfMonths(
   });
 }
 
-type TotalsRequest = { range: ReportRange; accountId: number | undefined; currency: string };
-const requestKey = ({ range, accountId, currency }: TotalsRequest) =>
-  `${range.start}-${range.end}-${accountId ?? 'all'}-${currency}`;
-
 /**
  * ▲ for each Category that is already above its usual full month, when the range is the
  * current month. Totals do not wait for them.
  */
-function useMarks(request: TotalsRequest, settings: RangeSettings, today: number): Marks | null {
+function useMarks(request: ScopeRequest, settings: RangeSettings, today: number): Marks | null {
   const current = matchingShortcut(request.range, today, settings) === 'month';
   const { data } = useQuery({
     ...trendQuery(request.accountId ?? null, 'month', settings.monthStart, today),
@@ -122,7 +110,7 @@ function Totals({
   split,
   onSplit,
 }: {
-  request: TotalsRequest;
+  request: ScopeRequest;
   settings: RangeSettings;
   today: number;
   muted: boolean;
@@ -195,25 +183,11 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
       ? shortcutRange('month', today, settings)
       : monthCycle(Math.min(day, today), settings.monthStart);
   });
-  const [selected, setSelected] = useState<number>();
-  const [chosenCurrency, setChosenCurrency] = useState<string>();
   const [sheet, setSheet] = useState<'range' | 'scope' | null>(null);
   const [split, setSplit] = useState<SpendingSplit>('category');
-  const account = accounts.find((item) => item.id === selected);
-  const accountId = account?.id;
-  const currencies = scopeCurrencies(accounts, accountId, mainCurrencyOf(accounts));
-  const currency =
-    chosenCurrency && currencies.includes(chosenCurrency)
-      ? chosenCurrency
-      : (currencies[0] ?? defaultCurrencyCode);
-  const request = { range, accountId, currency };
-  // Each part keeps its identity, so the deferred render ends when the new totals are ready.
-  const deferred = {
-    range: useDeferredValue(range),
-    accountId: useDeferredValue(accountId),
-    currency: useDeferredValue(currency),
-  };
-  const key = requestKey(deferred);
+  const scope = useReportScope(accounts, range);
+  const { account, currencies, request, deferred, key, muted } = scope;
+  const { accountId, currency } = request;
   const title = rangeTitle(range, today, settings);
   const change = (next: ReportRange) => {
     reset();
@@ -221,7 +195,7 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
   };
   const selectAccount = (id: number | undefined) => {
     reset();
-    setSelected(id);
+    scope.selectAccount(id);
     setSheet(null);
   };
   const changeFiscalStart = (month: number) =>
@@ -245,29 +219,12 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
     );
   else if (sheet === 'scope')
     sheetContent = (
-      <AccountSheet
-        onAddAccount={() => {
-          setSheet(null);
-          router.push('/accounts');
-        }}
+      <ScopeSheet
+        accounts={accounts}
+        accountId={accountId}
+        onSelect={selectAccount}
         onDismiss={() => setSheet(null)}
-      >
-        <AccountSheet.Option
-          name="All accounts"
-          selected={accountId === undefined}
-          onPress={() => selectAccount(undefined)}
-        />
-        {accounts.filter(isActiveAccount).map((item) => (
-          <AccountSheet.Option
-            key={item.id}
-            name={item.name}
-            detail={item.currencyCode}
-            favorite={!!item.isFavorite}
-            selected={accountId === item.id}
-            onPress={() => selectAccount(item.id)}
-          />
-        ))}
-      </AccountSheet>
+      />
     );
   return (
     <ReportPage
@@ -288,16 +245,14 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
       {!!error && !isFetching && (
         <RefreshAlert message="Could not refresh accounts." retry={() => void refetch()} />
       )}
-      {!account && currencies.length > 1 && (
-        <SegmentedSwitch
-          options={currencies.map((code) => ({ value: code, text: code, label: `Show ${code}` }))}
-          selected={currency}
-          onSelect={(code) => {
-            reset();
-            setChosenCurrency(code);
-          }}
-        />
-      )}
+      <ScopeCurrencySwitch
+        currencies={currencies}
+        currency={currency}
+        onSelect={(code) => {
+          reset();
+          scope.chooseCurrency(code);
+        }}
+      />
       {accounts.length === 0 ? (
         <Note>Add an account and transactions to see reports.</Note>
       ) : (
@@ -312,7 +267,7 @@ function SummaryBody({ reset, today }: { reset: () => void; today: number }) {
             request={deferred}
             settings={settings}
             today={today}
-            muted={key !== requestKey(request)}
+            muted={muted}
             split={split}
             onSplit={setSplit}
           />
@@ -341,7 +296,7 @@ function SummaryLoadError({ retry }: { retry: () => void }) {
 }
 
 export function SummaryScreen() {
-  const today = epochDay(useDeferredValue(use(QueryTimeContext)));
+  const today = useToday();
   return (
     <QueryErrorResetBoundary>
       {({ reset }) => (

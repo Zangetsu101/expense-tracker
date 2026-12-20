@@ -22,7 +22,7 @@ import { localNoon } from '@/test/days';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { freshDatabase } from '@/test/fresh-database';
 import { savePeriodSetting } from '../home/read-home.ts';
-import { MoversScreen, NetWorthScreen, PaceScreen } from './index';
+import { MoversScreen, NetWorthScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 const mockParams: Record<string, string | undefined> = {};
@@ -66,76 +66,6 @@ async function spendUsual(months: [number, number][]) {
   await addExpenses(cash, 1000, { categoryId: groceries }, ...days);
   await addExpenses(cash, 200, { categoryId: coffee }, ...days);
 }
-
-/** Usual spending in 3 months, then more this month. */
-async function addHistory() {
-  await spendUsual([
-    [2025, 12],
-    [2026, 1],
-    [2026, 2],
-  ]);
-  await addExpenses(cash, 2500, { categoryId: groceries }, localNoon(2026, 3, 2));
-  await addExpenses(cash, 100, { categoryId: coffee }, localNoon(2026, 3, 3));
-}
-
-test('Pace shows the comparison and the projection, and says when the usual month is passed', async () => {
-  await addHistory();
-  await renderWithQueries(<PaceScreen />);
-
-  expect(await screen.findByText('$14.00 above usual')).toBeOnTheScreen();
-  expect(screen.getByText('$26.00 by day 15 · usually $12.00')).toBeOnTheScreen();
-  expect(screen.getByText(`about ${'$53.73'}`)).toBeOnTheScreen();
-  expect(screen.getByText('You already spent more than the usual month.')).toBeOnTheScreen();
-  expect(
-    screen.getByText(
-      'Usual is the median of the last 6 months at the same day. It uses 3 months now.',
-    ),
-  ).toBeOnTheScreen();
-});
-
-test('Pace shows the amount left for each day while spending is below the usual month', async () => {
-  const months: [number, number][] = [
-    [2025, 12],
-    [2026, 1],
-    [2026, 2],
-  ];
-  await spendUsual(months);
-  await addExpenses(
-    cash,
-    3000,
-    { categoryId: groceries },
-    ...months.map(([year, month]) => localNoon(year, month, 20)),
-  );
-  await addExpenses(cash, 1000, { categoryId: groceries }, localNoon(2026, 3, 2));
-  await renderWithQueries(<PaceScreen />);
-
-  expect(await screen.findByText('$2.00 below usual')).toBeOnTheScreen();
-  expect(screen.getByText('Left per day to end at usual')).toBeOnTheScreen();
-  // Usual for a month is $42.00. $10.00 is spent, and 16 days are left.
-  expect(screen.getByText('$2.00')).toBeOnTheScreen();
-});
-
-test('Pace for one Account reads that Account, and a short history says what is missing', async () => {
-  mockParams.accountId = String(cash);
-  await addExpenses(cash, 700, { categoryId: groceries }, localNoon(2026, 3, 2));
-  await addExpense(card, 900, localNoon(2026, 3, 2), { categoryId: groceries });
-  await renderWithQueries(<PaceScreen />);
-
-  expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
-  expect(screen.getByText('$7.00 so far')).toBeOnTheScreen();
-  expect(screen.getByText(/Needs 3 full months · 3 more\./)).toBeOnTheScreen();
-});
-
-test('Pace for a week compares the weeks that start on Saturday', async () => {
-  mockParams.kind = 'week';
-  // Sunday 15 March 2026. Its week started on Saturday 14 March.
-  await addExpenses(cash, 300, { categoryId: groceries }, localNoon(2026, 3, 13));
-  await addExpenses(cash, 700, { categoryId: groceries }, localNoon(2026, 3, 14));
-  await renderWithQueries(<PaceScreen />);
-
-  expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
-  expect(screen.getByText('$7.00 so far')).toBeOnTheScreen();
-});
 
 /** Usual spending from October to January, more in February, and a large Expense this month. */
 async function addMoverHistory({ march = 9000 } = {}) {

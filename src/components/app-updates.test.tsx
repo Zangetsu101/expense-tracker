@@ -1,10 +1,8 @@
-import type { ReactElement } from 'react';
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
-import { notifyManager, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { notifyManager, useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { Alert, AppState, Linking, Platform, Text, type AppStateStatus } from 'react-native';
-import { AppQueryLifecycle } from '@/components/app-queries';
 import { notifyDataChanged } from '@/lib/data-changes';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
@@ -82,17 +80,6 @@ function releaseResponse(
   );
 }
 
-async function renderUpdates(ui: ReactElement) {
-  const view = await renderWithQueries(ui);
-  const rerender = (next: ReactElement) =>
-    view.rerender(
-      <QueryClientProvider client={view.client}>
-        <AppQueryLifecycle>{next}</AppQueryLifecycle>
-      </QueryClientProvider>,
-    );
-  return { ...view, rerender };
-}
-
 function BadgeProbe() {
   const badge = useSettingsUpdateBadge();
   return <Text>{badge ? 'badge:on' : 'badge:off'}</Text>;
@@ -151,7 +138,7 @@ test('waits for native startup and reports native download progress', async () =
   const remove = jest.fn();
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove });
   native.mockReturnValue({ ...idle, isStartupProcedureRunning: true });
-  const { rerender, unmount } = await renderUpdates(tree());
+  const { rerender, unmount } = await renderWithQueries(tree());
   expect(button('Checking for updates')).toBeDisabled();
   expect(check).not.toHaveBeenCalled();
 
@@ -181,7 +168,7 @@ test('waits for native startup and reports native download progress', async () =
 test('checks again when Settings regains focus and restores the cached restart on failure', async () => {
   const user = userEvent.setup();
   native.mockReturnValue({ ...idle, isUpdatePending: true });
-  await renderUpdates(tree());
+  await renderWithQueries(tree());
   expect(button('Restart to update')).toBeEnabled();
   expect(check).toHaveBeenCalledTimes(1);
 
@@ -208,7 +195,7 @@ test('checks again when Settings regains focus and restores the cached restart o
 test('manual errors are actionable and their status clears on the next visit', async () => {
   const user = userEvent.setup();
   check.mockRejectedValue(Error('offline'));
-  const { rerender } = await renderUpdates(tree());
+  const { rerender } = await renderWithQueries(tree());
   expect(Alert.alert).not.toHaveBeenCalled();
   await user.press(button('Check for updates'));
   expect(button('Update failed. Tap to retry')).toBeEnabled();
@@ -230,7 +217,7 @@ test('manual errors are actionable and their status clears on the next visit', a
 test('development builds explain that updates require an installed release build', async () => {
   const user = userEvent.setup();
   environment.__DEV__ = true;
-  await renderUpdates(tree());
+  await renderWithQueries(tree());
   const label = 'Updates are available in an installed release build.';
   await user.press(button(label));
   expect(Alert.alert).toHaveBeenCalledWith('Updates', label);
@@ -240,7 +227,7 @@ test('development builds explain that updates require an installed release build
 
 test('non-Android platforms disable OTA and GitHub APK checks', async () => {
   Platform.OS = 'ios';
-  await renderUpdates(homeAndSettingsTree());
+  await renderWithQueries(homeAndSettingsTree());
   expect(button('Updates are available in an installed release build.')).toBeEnabled();
   expect(check).not.toHaveBeenCalled();
   expect(fetchMock).not.toHaveBeenCalled();
@@ -263,7 +250,7 @@ test('Home pill shows APK over OTA, opens download without hiding, persists clos
     downloadedUpdate: downloaded('ota-1'),
   });
 
-  const view = await renderUpdates(homeAndSettingsTree());
+  const view = await renderWithQueries(homeAndSettingsTree());
   expect(await screen.findByText('Version 0.3.0')).toBeOnTheScreen();
   expect(screen.getByText('badge:off')).toBeOnTheScreen();
   expect(button('Download version 0.3.0')).toBeEnabled();
@@ -289,7 +276,7 @@ test('Home pill shows APK over OTA, opens download without hiding, persists clos
   await waitFor(() => expect(view.client.isMutating()).toBe(0));
 
   await view.unmount();
-  await renderUpdates(homeAndSettingsTree());
+  await renderWithQueries(homeAndSettingsTree());
   expect(await screen.findByRole('button', { name: 'Download version 0.3.0' })).toBeEnabled();
   await waitFor(() => expect(screen.getByText('badge:on')).toBeOnTheScreen());
   expect(screen.queryByText('Version 0.3.0')).toBeNull();
@@ -306,7 +293,7 @@ test('Home OTA pill restarts immediately without dialog, and shows Try again on 
   const reload = Promise.withResolvers<void>();
   jest.mocked(Updates.reloadAsync).mockReturnValueOnce(reload.promise);
 
-  await renderUpdates(
+  await renderWithQueries(
     <AppUpdatesProvider>
       <HomeUpdateBanner />
     </AppUpdatesProvider>,
@@ -330,7 +317,7 @@ test('Home pill shows downloading a newer update even if older OTA was closed, a
     downloadedUpdate: downloaded('ota-1'),
   });
 
-  const { rerender } = await renderUpdates(
+  const { rerender } = await renderWithQueries(
     <AppUpdatesProvider>
       <HomeUpdateBanner />
     </AppUpdatesProvider>,
@@ -404,7 +391,7 @@ test('Home pill still renders when reading dismissed versions fails', async () =
     isUpdatePending: true,
     downloadedUpdate: downloaded('ota-1'),
   });
-  await renderUpdates(
+  await renderWithQueries(
     <AppUpdatesProvider>
       <HomeUpdateBanner />
     </AppUpdatesProvider>,
@@ -419,14 +406,14 @@ test('Home pill stays hidden while dismissed versions load from SQLite', async (
     isUpdatePending: true,
     downloadedUpdate: downloaded('ota-1'),
   });
-  const first = await renderUpdates(homeAndSettingsTree());
+  const first = await renderWithQueries(homeAndSettingsTree());
   expect(await screen.findByText('Update ready')).toBeOnTheScreen();
   await user.press(button('Close'));
   await waitFor(() => expect(first.client.isMutating()).toBe(0));
   await first.unmount();
 
   const hold = holdQueries({ table: 'app_settings' });
-  await renderUpdates(homeAndSettingsTree());
+  await renderWithQueries(homeAndSettingsTree());
   expect(screen.queryByText('Update ready')).toBeNull();
   expect(screen.getByText('badge:off')).toBeOnTheScreen();
 
@@ -443,7 +430,7 @@ test('closing the Home pill still hides it and lights up the badge when saving f
     isUpdatePending: true,
     downloadedUpdate: downloaded('ota-1'),
   });
-  const view = await renderUpdates(homeAndSettingsTree());
+  const view = await renderWithQueries(homeAndSettingsTree());
   expect(await screen.findByText('Update ready')).toBeOnTheScreen();
 
   await user.press(button('Close'));
@@ -454,7 +441,7 @@ test('closing the Home pill still hides it and lights up the badge when saving f
 
 test('Settings manual Check for updates runs both OTA and GitHub checks bypassing the 6-hour limit', async () => {
   const user = userEvent.setup();
-  await renderUpdates(tree());
+  await renderWithQueries(tree());
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
   fetchMock.mockResolvedValueOnce(releaseResponse('v0.3.0'));
@@ -471,7 +458,7 @@ test('failed GitHub check shows nothing and retries at the next foreground', asy
     return { remove: () => {} };
   });
   fetchMock.mockResolvedValueOnce(new Response('rate limited', { status: 403 }));
-  await renderUpdates(homeAndSettingsTree());
+  await renderWithQueries(homeAndSettingsTree());
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   expect(screen.queryByText(/^Version /)).toBeNull();
   expect(screen.queryByRole('button', { name: /^Download version / })).toBeNull();
@@ -491,7 +478,7 @@ test('successful GitHub APK check is not refetched on foreground within the 6-ho
     listeners.push(listener);
     return { remove: () => {} };
   });
-  await renderUpdates(homeAndSettingsTree());
+  await renderWithQueries(homeAndSettingsTree());
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
   await act(async () => {
@@ -511,7 +498,7 @@ test('data changes refresh ledger queries without refetching the GitHub APK rele
     return <Text>{`reads:${data ?? 0}`}</Text>;
   }
 
-  await renderUpdates(
+  await renderWithQueries(
     <AppUpdatesProvider>
       <DataProbe />
       <HomeUpdateBanner />

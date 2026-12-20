@@ -1,4 +1,5 @@
-import { use, useDeferredValue, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useToday } from './today.ts';
 import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -6,16 +7,14 @@ import { DisplayRateLink } from '@/components/display-rate-link';
 import type { AccountKindName } from '@/lib/account-kind';
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { Skeleton } from '@/components/loading';
 import { parseRouteId } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
-import { epochDay } from '@/lib/database';
-import { QueryTimeContext } from '@/lib/query-time';
 import type { DisplayRate } from '@/lib/display-rate';
 import { investmentReturnTotals, type InvestmentBalance } from '@/lib/investments';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
+import { Headline, Line, NotEnough, PageSkeleton, thousands } from './page-parts.tsx';
 import { parseKind, transactionsHref, trendHref, type TrendParams } from '@/lib/report-links';
 import {
   breakdownOrder,
@@ -31,16 +30,13 @@ import {
   type WorthGroup,
 } from './net-worth.ts';
 import { managedAccountsQuery, netWorthQuery, reportSettingsQuery, trendQuery } from './queries.ts';
-import { dayParts, monthNames, shortDay, shortMonthName } from '@/lib/periods';
+import { dayParts, monthNames, shortMonthName } from '@/lib/periods';
 import type { SpendHistory } from '@/lib/reports';
-import { aboveText, monthPeriodName, signed } from './report-text.ts';
+import { aboveText, signed } from './report-text.ts';
 import { aboveUsualFirst, isAboveUsual } from '@/lib/report-presentation';
 import {
   moverRows,
-  needsText,
-  paceResult,
   periodSoFar,
-  usualPeriods,
   type AgainstUsual,
   type MoverRow,
   type PeriodKind,
@@ -53,7 +49,6 @@ import {
   categoryName,
   CategoryTree,
   Chip,
-  Heading,
   LoadError,
   Meter,
   Note,
@@ -61,12 +56,6 @@ import {
   scopeLabel,
   SegmentedSwitch,
 } from './view.tsx';
-
-const thousands = (minor: number) => `${Math.round(minor / 100000)}k`;
-
-function useToday() {
-  return epochDay(useDeferredValue(use(QueryTimeContext)));
-}
 
 /** The Account, the Currency and the kind of period from the route. */
 type TrendScope = {
@@ -95,75 +84,6 @@ function useTrendScope(): TrendScope {
   };
 }
 
-function Headline({
-  label,
-  head,
-  color,
-  note,
-}: {
-  label: string;
-  head: ReactNode;
-  color: string;
-  note?: string;
-}) {
-  return (
-    <View style={{ gap: theme.spacing.xs }}>
-      <Text style={{ color: c.muted, fontSize: theme.type.detail }}>{label}</Text>
-      <Text style={{ color, fontSize: 26, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-        {head}
-      </Text>
-      {note && <Note>{note}</Note>}
-    </View>
-  );
-}
-
-function NotEnough({ what, kind, needed }: { what: string; kind: PeriodKind; needed: number }) {
-  return (
-    <Card>
-      <Heading>Not enough history</Heading>
-      <Note>
-        {what} compares with your usual amount. It needs 3 full {kind}s with Expenses in this
-        Currency. {needsText(kind, needed)}.
-      </Note>
-    </Card>
-  );
-}
-
-function Line({
-  label,
-  value,
-  strong = false,
-  color = c.text,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  color?: string;
-}) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
-      <Text style={{ color: c.text, flex: 1, fontWeight: strong ? '700' : '400' }}>{label}</Text>
-      <Text style={{ color, fontVariant: ['tabular-nums'], fontWeight: strong ? '700' : '400' }}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function PageSkeleton() {
-  return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel="Loading"
-      style={{ gap: theme.spacing.md }}
-    >
-      <Skeleton width="45%" height={14} />
-      <Skeleton width="70%" height={28} />
-      <Skeleton width="100%" height={160} />
-    </View>
-  );
-}
-
 function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
     <ReportPage title={title}>
@@ -174,101 +94,6 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </QueryBoundary>
     </ReportPage>
-  );
-}
-
-function PaceContent() {
-  const today = useToday();
-  const scope = useTrendScope();
-  const { width } = useWindowDimensions();
-  const { data } = useSuspenseQuery(
-    trendQuery(scope.accountId ?? null, scope.kind, scope.monthStart, today),
-  );
-  const pace = paceResult(data.rows, data.periods, today, scope.currency);
-  const period = data.periods[0];
-  const label = `${scope.label} · ${scope.kind === 'week' ? 'this week' : monthPeriodName(period, today, scope.monthStart)} so far`;
-  const money = (minor: number) => formatBalance(minor, scope.currency);
-  if (pace.status === 'notEnough')
-    return (
-      <>
-        <Headline label={label} head={`${money(pace.spentMinor)} so far`} color={c.text} />
-        <NotEnough what="Pace" kind={scope.kind} needed={pace.needed} />
-      </>
-    );
-  const above = pace.spentMinor > pace.usualMinor;
-  const color = above ? c.warning : c.accent;
-  const lastDay = shortDay(period.end - 1);
-  const projection = Array.from({ length: pace.length }, (_, index) =>
-    index < pace.dayOfPeriod - 1
-      ? pace.spent[index]
-      : pace.spentMinor +
-        ((index - pace.dayOfPeriod + 1) * (pace.projectedMinor - pace.spentMinor)) /
-          Math.max(1, pace.length - pace.dayOfPeriod),
-  );
-  return (
-    <>
-      <Headline
-        label={label}
-        head={aboveText(pace.spentMinor, pace.usualMinor, scope.currency)}
-        color={color}
-        note={`${money(pace.spentMinor)} by day ${pace.dayOfPeriod} · usually ${money(pace.usualMinor)}`}
-      />
-      <Card>
-        <LineChart
-          width={width - 2 * theme.spacing.xl - 2 * theme.spacing.lg}
-          height={180}
-          slots={pace.length}
-          zeroBased
-          axis={thousands}
-          band={{ low: pace.low, high: pace.high }}
-          labels={[shortDay(period.start), lastDay]}
-          lines={[
-            { values: pace.usual, color: c.muted, dashed: true, thin: true },
-            { values: projection, color, dashed: true, thin: true },
-            { values: pace.spent, color },
-          ]}
-          accessibilityLabel={`Spending by day. ${money(pace.spentMinor)} so far, usually ${money(pace.usualMinor)} by day ${pace.dayOfPeriod}.`}
-        />
-        <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-          <Text style={{ color, fontSize: theme.type.caption }}>━ This {scope.kind}</Text>
-          <Text style={{ color: c.muted, fontSize: theme.type.caption }}>
-            ┄ Usual, with its range
-          </Text>
-        </View>
-      </Card>
-      <Card>
-        <Line
-          label={`At this pace by ${lastDay}`}
-          value={`about ${money(pace.projectedMinor)}`}
-          strong
-          color={color}
-        />
-        <Line label={`Usual for a ${scope.kind}`} value={money(pace.usualFullMinor)} />
-        <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: theme.spacing.md }}>
-          {pace.leftPerDayMinor > 0 ? (
-            <Line label="Left per day to end at usual" value={money(pace.leftPerDayMinor)} strong />
-          ) : (
-            <Note>
-              {pace.length === pace.dayOfPeriod
-                ? `Today is the last day of the ${scope.kind}.`
-                : `You already spent more than the usual ${scope.kind}.`}
-            </Note>
-          )}
-        </View>
-      </Card>
-      <Note>
-        Usual is the median of the last {usualPeriods} {scope.kind}s at the same day. It uses{' '}
-        {pace.periods} {pace.periods === 1 ? scope.kind : `${scope.kind}s`} now.
-      </Note>
-    </>
-  );
-}
-
-export function PaceScreen() {
-  return (
-    <Page title="Pace">
-      <PaceContent />
-    </Page>
   );
 }
 

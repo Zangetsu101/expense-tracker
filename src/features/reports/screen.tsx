@@ -1,4 +1,5 @@
-import { use, useDeferredValue, useState, type ReactNode } from 'react';
+import { useDeferredValue, useState, type ReactNode } from 'react';
+import { useToday } from './today.ts';
 import { QueryErrorResetBoundary, usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 import { DisplayRateLink } from '@/components/display-rate-link';
@@ -6,9 +7,7 @@ import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { isInvestmentAccount } from '@/lib/account-kind';
 import { mainCurrencyOf } from '@/lib/currency';
-import { epochDay } from '@/lib/database';
 import { monthCycle } from '@/lib/periods';
-import { QueryTimeContext } from '@/lib/query-time';
 import { useScreenFocused } from '@/lib/screen-focus';
 import { scopeCurrencies } from '@/lib/report-presentation';
 import { theme } from '@/theme';
@@ -207,7 +206,7 @@ function OverviewSkeleton() {
 }
 
 export default function ReportsScreen() {
-  const today = epochDay(useDeferredValue(use(QueryTimeContext)));
+  const today = useToday();
   return (
     <ReportPage title="Reports">
       <QueryErrorResetBoundary>

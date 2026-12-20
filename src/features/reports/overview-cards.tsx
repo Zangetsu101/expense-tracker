@@ -12,12 +12,18 @@ import { currencyTotals, savingsRate } from '@/lib/report-presentation';
 import { summaryHref, trendHref } from '@/lib/report-links';
 import type { MonthlySummary } from '@/lib/reports';
 import { formatBalance } from '@/lib/transaction-format';
-import { minimumPeriods, paceResult, periodSoFar, type MoverRow } from '@/lib/usual-spending';
+import {
+  minimumPeriods,
+  paceResult,
+  periodSoFar,
+  type MoverRow,
+  type ReadyPace,
+} from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { ChangeBars, LineChart, ProgressMarks } from './charts.tsx';
 import { rangeReportQuery, trendQuery, worthQuery } from './queries.ts';
 import type { WorthAtDay } from './read-reports.ts';
-import { aboveText, signed } from './report-text.ts';
+import { aboveText, byDayText, pastPaceText, signed } from './report-text.ts';
 import { c, categoryName, Note, RefreshAlert } from './view.tsx';
 
 const pictureSize = { width: 96, height: 44 };
@@ -232,28 +238,23 @@ function useSpending(scope: MonthScope) {
   return { read, rows, periods: read.data.periods, month };
 }
 
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
 /** The texts of the Pace card when usual is known. `above` is true when spending is above usual. */
-function paceTexts(
-  pace: Extract<ReturnType<typeof paceResult>, { status: 'ready' }>,
-  scope: MonthScope,
-) {
+function paceTexts(pace: ReadyPace, scope: MonthScope) {
   const money = (minor: number) => formatBalance(minor, scope.mainCurrency);
-  const usualMonth = `usual month ${money(pace.usualFullMinor)}`;
-  const allowanceMinor = pace.usualFullMinor - pace.spentMinor;
-  if (!scope.current || allowanceMinor < 0)
+  if (!scope.current)
     return {
-      head: aboveText(pace.spentMinor, pace.usualFullMinor, scope.mainCurrency),
-      note: scope.current
-        ? `Spent ${money(pace.spentMinor)} by day ${pace.dayOfPeriod} · ${usualMonth}`
-        : `Spent ${money(pace.spentMinor)} · ${usualMonth}`,
+      ...pastPaceText(pace, 'month', scope.mainCurrency),
       above: pace.spentMinor > pace.usualFullMinor,
     };
-  const byToday = lowerFirst(aboveText(pace.spentMinor, pace.usualMinor, scope.mainCurrency));
+  if (pace.allowanceMinor < 0)
+    return {
+      head: aboveText(pace.spentMinor, pace.usualFullMinor, scope.mainCurrency),
+      note: `Spent ${money(pace.spentMinor)} by day ${pace.dayOfPeriod} · usual month ${money(pace.usualFullMinor)}`,
+      above: true,
+    };
   return {
-    head: `${money(allowanceMinor)} left`,
-    note: `to stay at a usual month · ${byToday} by day ${pace.dayOfPeriod}`,
+    head: `${money(pace.allowanceMinor)} left`,
+    note: `to stay at a usual month · ${byDayText(pace, scope.mainCurrency)}`,
     above: pace.spentMinor > pace.usualMinor,
   };
 }
@@ -261,7 +262,8 @@ function paceTexts(
 export function PaceCard({ scope }: { scope: MonthScope }) {
   const { read, rows, periods, month } = useSpending(scope);
   const pace = paceResult(rows, periods, scope.anchor, scope.mainCurrency);
-  const open = () => router.push(trendHref('pace', undefined, scope.mainCurrency));
+  const open = () =>
+    router.push(trendHref('pace', undefined, scope.mainCurrency, { start: scope.period.start }));
   let card: ReactNode;
   if (pace.status === 'notEnough') {
     const spent = formatBalance(pace.spentMinor, scope.mainCurrency);

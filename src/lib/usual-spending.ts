@@ -87,6 +87,8 @@ export type PaceResult =
       usualMinor: number;
       /** The median of the full past periods. */
       usualFullMinor: number;
+      /** The usual full period minus the spending so far. Negative when spending is above it. */
+      allowanceMinor: number;
       periods: number;
       /** The day of the period that today is, from 1. */
       dayOfPeriod: number;
@@ -101,6 +103,9 @@ export type PaceResult =
       low: number[];
       high: number[];
     };
+
+/** The Pace result of a period that has a usual amount. */
+export type ReadyPace = Extract<PaceResult, { status: 'ready' }>;
 
 /** `periods` is the output of periodsBack: the current period first. */
 export function paceResult(
@@ -126,6 +131,7 @@ export function paceResult(
     spentMinor,
     usualMinor: median(used.map((period) => sumIn(rows, period.start, period.start + elapsed))),
     usualFullMinor,
+    allowanceMinor: usualFullMinor - spentMinor,
     periods: used.length,
     dayOfPeriod: elapsed,
     length,

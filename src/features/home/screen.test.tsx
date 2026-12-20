@@ -372,6 +372,24 @@ test('monthly spending compares against prior months and opens Pace in Reports',
   });
 });
 
+test('weekly spending opens Pace in Reports for the week', async () => {
+  const user = setup();
+  await open();
+  const allAccounts = await screen.findByLabelText('All accounts');
+  await user.press(within(allAccounts).getByRole('button', { name: 'Period, November' }));
+  await user.press(screen.getByRole('radio', { name: 'This week' }));
+
+  await user.press(
+    await within(screen.getByLabelText('All accounts')).findByRole('button', {
+      name: /Needs 3 full weeks · 3 more/,
+    }),
+  );
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/pace',
+    params: { currency: 'BDT', kind: 'week' },
+  });
+});
+
 test('with two Currencies, All accounts links to the Display Rate sheet, and a saved rate combines them without showing the rate', async () => {
   const user = setup();
   await createAccount(liquid('Wise', '10', 'USD'));
