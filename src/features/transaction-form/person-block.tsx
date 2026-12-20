@@ -1,7 +1,8 @@
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { personBalanceSummary } from '@/components/entry-choices';
-import { ChipGroup } from '@/components/chip-group';
 import { FormButton, FormInput } from '@/components/form-controls';
+import { chipLayoutTransition } from '@/components/motion';
 import { pressableOpacity, theme } from '@/theme';
 import { Label } from './blocks';
 import { ChoicesSection, PeopleChoicesSkeleton } from './choices-section';
@@ -10,6 +11,11 @@ import type { ShownPerson } from './split-expense';
 
 const c = theme.colors;
 const maxVisiblePeople = 4;
+const styles = StyleSheet.create({
+  grid: { gap: 8 },
+  row: { flexDirection: 'row', gap: 8 },
+  cell: { flex: 1 },
+});
 
 function PersonChip({
   item,
@@ -123,44 +129,59 @@ export function PersonBlock({
             onAddPerson &&
             !!search &&
             !choices.some((item) => item.name.toLocaleLowerCase() === search);
+          const rows: ShownPerson[][] = [];
+          for (let i = 0; i < visible.length; i += 2) {
+            rows.push(visible.slice(i, i + 2));
+          }
           return (
-            <ChipGroup columns={2} gap={8} disabled={disabled}>
-              <View style={{ gap: 10 }}>
-                {visible.length > 0 && (
-                  <ChipGroup.List testID="person-chips">
-                    {visible.map((item) => (
-                      <ChipGroup.Item key={item.id} id={item.id} testID={`person-chip-${item.id}`}>
-                        <PersonChip
-                          item={item}
-                          selected={item.id === personId}
-                          detail={personBalanceSummary(readyPeople.totals, item.id, currency ?? '')}
-                          disabled={disabled}
-                          onSelect={onSelect}
-                        />
-                      </ChipGroup.Item>
-                    ))}
-                  </ChipGroup.List>
-                )}
-                {!matches.length && (
-                  <Text style={{ color: c.muted }}>
-                    {search ? 'No matching people.' : 'No saved people.'}
-                  </Text>
-                )}
-                {canCreatePerson && (
-                  <ChipGroup.Footer>
-                    <FormButton
-                      label={`Add “${query.trim()}”`}
-                      variant="secondary"
-                      disabled={writePending}
-                      onPress={() => {
-                        onAddPerson(query);
-                        onQuery('');
-                      }}
-                    />
-                  </ChipGroup.Footer>
-                )}
-              </View>
-            </ChipGroup>
+            <View style={{ gap: 10 }}>
+              {rows.length > 0 && (
+                <View style={styles.grid}>
+                  {rows.map((pair, rowIndex) => (
+                    <View key={rowIndex} style={styles.row}>
+                      {pair.map((item) => (
+                        <Animated.View
+                          key={item.id}
+                          layout={chipLayoutTransition}
+                          style={styles.cell}
+                        >
+                          <PersonChip
+                            item={item}
+                            selected={item.id === personId}
+                            detail={personBalanceSummary(
+                              readyPeople.totals,
+                              item.id,
+                              currency ?? '',
+                            )}
+                            disabled={disabled}
+                            onSelect={onSelect}
+                          />
+                        </Animated.View>
+                      ))}
+                      {pair.length === 1 && <View style={styles.cell} />}
+                    </View>
+                  ))}
+                </View>
+              )}
+              {!matches.length && (
+                <Text style={{ color: c.muted }}>
+                  {search ? 'No matching people.' : 'No saved people.'}
+                </Text>
+              )}
+              {canCreatePerson && (
+                <Animated.View layout={chipLayoutTransition}>
+                  <FormButton
+                    label={`Add “${query.trim()}”`}
+                    variant="secondary"
+                    disabled={writePending}
+                    onPress={() => {
+                      onAddPerson(query);
+                      onQuery('');
+                    }}
+                  />
+                </Animated.View>
+              )}
+            </View>
           );
         }}
       </ChoicesSection>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepSelectedVisible } from './chip-order.ts';
+import { fitChips } from './chip-order.ts';
 
 // Each row is 100 wide with a gap of 10. Two chips of 40 fill a row, so `e` starts row 3.
 const area = { rowWidth: 100, gap: 10, rows: 2 };
@@ -8,59 +8,122 @@ const ids = ['a', 'b', 'c', 'd', 'e'];
 const widths = (extra: Record<string, number> = {}) =>
   new Map(ids.map((id) => [id, extra[id] ?? 40]));
 
-test('a selected chip that shows keeps its place, also in the last row that shows', () => {
-  assert.deepEqual(keepSelectedVisible(ids, 'b', widths(), area), ids);
-  assert.deepEqual(keepSelectedVisible(ids, 'd', widths(), area), ids);
-});
-
-test('a hidden selected chip takes the last spot that shows', () => {
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths(), area), ['a', 'b', 'c', 'e', 'd']);
-});
-
-test('the number of rows that show sets the last spot', () => {
-  const oneRow = { ...area, rows: 1 };
-  assert.deepEqual(keepSelectedVisible(ids, 'c', widths(), oneRow), ['a', 'c', 'b', 'd', 'e']);
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths(), { ...area, rows: 3 }), ids);
-});
-
-test('a hidden selected chip that does not fit in the last spot takes an earlier spot', () => {
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths({ e: 60 }), area), [
-    'a',
-    'b',
-    'e',
-    'c',
-    'd',
+test('fitChips returns only the chips that fit without requiring widths beyond the overflow point', () => {
+  const partial = new Map([
+    ['a', 40],
+    ['b', 40],
+    ['c', 40],
+    ['d', 40],
+    ['e', 40],
   ]);
+  assert.deepEqual(fitChips(['a', 'b', 'c', 'd', 'e', 'f', 'g'], undefined, partial, area), {
+    visible: ['a', 'b', 'c', 'd'],
+    missing: [],
+  });
 });
 
-test('a hidden selected chip uses free space in the last row before it moves a chip', () => {
-  // `d` is too wide for row 2, so row 2 holds only `c` and has free space.
-  const order = keepSelectedVisible(ids, 'e', widths({ d: 60, e: 20 }), area);
-  assert.deepEqual(order, ['a', 'b', 'c', 'e', 'd']);
+test('fitChips keeps a visible selected chip in place and promotes a clipped selected chip', () => {
+  assert.deepEqual(fitChips(ids, 'b', widths(), area), {
+    visible: ['a', 'b', 'c', 'd'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'd', widths(), area), {
+    visible: ['a', 'b', 'c', 'd'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'e', widths(), area), {
+    visible: ['a', 'b', 'c', 'e'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'e', widths({ e: 60 }), area), {
+    visible: ['a', 'b', 'e'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'e', widths({ d: 60, e: 20 }), area), {
+    visible: ['a', 'b', 'c', 'e'],
+    missing: [],
+  });
 });
 
-test('the order does not change until every chip and the row width are measured', () => {
-  const partial = widths();
-  partial.delete('c');
-  assert.deepEqual(keepSelectedVisible(ids, 'e', partial, area), ids);
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths(), undefined), ids);
+test('fitChips respects row count and ignores absent or undefined selection', () => {
+  assert.deepEqual(fitChips(ids, 'c', widths(), { ...area, rows: 1 }), {
+    visible: ['a', 'c'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'e', widths(), { ...area, rows: 3 }), {
+    visible: ['a', 'b', 'c', 'd', 'e'],
+    missing: [],
+  });
+  assert.deepEqual(fitChips(ids, 'z', widths(), area), {
+    visible: ['a', 'b', 'c', 'd'],
+    missing: [],
+  });
 });
 
-test('the order does not change without a selected chip in the list', () => {
-  assert.deepEqual(keepSelectedVisible(ids, undefined, widths(), area), ids);
-  assert.deepEqual(keepSelectedVisible(ids, 'z', widths(), area), ids);
+test('fitChips reports missing widths when packing stops early or selected chip is unmeasured', () => {
+  const partial = new Map([
+    ['a', 40],
+    ['b', 40],
+  ]);
+  assert.deepEqual(fitChips(ids, 'e', partial, area), {
+    visible: ['a', 'b'],
+    missing: ['c', 'd', 'e'],
+  });
+
+  const withoutSelected = new Map([
+    ['a', 40],
+    ['b', 40],
+    ['c', 40],
+    ['d', 40],
+    ['e', 40],
+  ]);
+  assert.deepEqual(fitChips([...ids, 'f'], 'f', withoutSelected, area), {
+    visible: ['a', 'b', 'c', 'd'],
+    missing: ['f'],
+  });
+
+  const nonContiguous = new Map([
+    ['a', 40],
+    ['b', 40],
+    ['d', 40],
+  ]);
+  assert.deepEqual(fitChips(ids, 'e', nonContiguous, area), {
+    visible: ['a', 'b'],
+    missing: ['c', 'e'],
+  });
 });
 
-test('a chip must leave 1 point of free space in a row, so a rounding error cannot hide it', () => {
+test('fitChips evicts all prior chips when a wide selected chip needs the whole row', () => {
+  assert.deepEqual(fitChips(ids, 'e', widths({ e: 90 }), { ...area, rows: 1 }), {
+    visible: ['e'],
+    missing: [],
+  });
+});
+
+test('fitChips clamps wide chips to rowWidth and honors the 1pt rounding slack', () => {
+  assert.deepEqual(
+    fitChips(
+      ['a', 'b'],
+      undefined,
+      new Map([
+        ['a', 200],
+        ['b', 40],
+      ]),
+      area,
+    ),
+    {
+      visible: ['a', 'b'],
+      missing: [],
+    },
+  );
   // `a` and `b` leave 1 point of free space in row 1, so they share the row.
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths(), { ...area, rowWidth: 91 }), [
-    'a',
-    'b',
-    'c',
-    'e',
-    'd',
-  ]);
+  assert.deepEqual(fitChips(ids, 'e', widths(), { ...area, rowWidth: 91 }), {
+    visible: ['a', 'b', 'c', 'e'],
+    missing: [],
+  });
   // `a` and `b` fill row 1 exactly. The rule treats `b` as the start of row 2.
-  const exact = { ...area, rowWidth: 90 };
-  assert.deepEqual(keepSelectedVisible(ids, 'e', widths(), exact), ['a', 'e', 'b', 'c', 'd']);
+  assert.deepEqual(fitChips(ids, 'e', widths(), { ...area, rowWidth: 90 }), {
+    visible: ['a', 'e'],
+    missing: [],
+  });
 });

@@ -19,6 +19,20 @@ jest.mock(
 // React Native Modal, which the test renderer can render.
 jest.mock('@/components/app-sheet', () => jest.requireActual('@/components/app-sheet.tsx'));
 
+// The test renderer does not implement Fabric's getBoundingClientRect().
+jest.mock('@/components/native-rect', () => {
+  const { Dimensions } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    readElementWidth: (node: { props?: { children?: unknown } } | null) => {
+      if (!node) return undefined;
+      if (typeof node.props?.children === 'string') {
+        return node.props.children.length * 8 * Dimensions.get('window').fontScale;
+      }
+      return 360;
+    },
+  };
+});
+
 // Touchable dispatches native button events, which userEvent cannot synthesize.
 jest.mock('react-native-gesture-handler', () => {
   const actual = jest.requireActual('react-native-gesture-handler');
