@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Keyboard, ScrollView, Text, View } from 'react-native';
 import { fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { dateFromEpochDay } from '@/lib/database';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
@@ -7,7 +7,7 @@ import { emptyTagEntry, tagEntryText, type TagEntry } from '@/lib/tag-entry';
 import { liquid, replaceAccounts } from '@/test/app-data';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
-import { TagsField } from './tags-field';
+import { TagsField, useFormScroll } from './tags-field';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 
@@ -151,4 +151,85 @@ test('a real new tag gets no question', async () => {
   await user.type(input(), 'Ramen,');
   expect(screen.queryByText(/is new/)).not.toBeOnTheScreen();
   expect(suggestions()).toEqual(['#japan-trip', '#office', '#reimbursable']);
+});
+
+function FormWithTags() {
+  const [value, setValue] = useState(emptyTagEntry);
+  const formScroll = useFormScroll();
+  return (
+    <ScrollView
+      ref={(node) => formScroll.ref(node)}
+      testID="form-scroll"
+      onLayout={(event) => formScroll.onLayout(event)}
+    >
+      <TagsField value={value} disabled={false} form={formScroll} onChange={setValue} />
+    </ScrollView>
+  );
+}
+
+test('useFormScroll notifies TagsField only while focused and when height changes', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  const getInnerViewRef = jest
+    .spyOn(ScrollView.prototype, 'getInnerViewRef')
+    .mockReturnValue({} as never);
+  const isVisible = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const measureInWindow = jest
+    .spyOn(View.prototype, 'measureInWindow')
+    .mockImplementation(function (this: unknown, cb: unknown) {
+      const done = cb as (x: number, y: number, w: number, h: number) => void;
+      if (this instanceof ScrollView) done(0, 0, 400, 300);
+      else done(0, 260, 400, 100);
+    });
+  const measureLayout = jest
+    .spyOn(View.prototype, 'measureLayout')
+    .mockImplementation((_rel: unknown, cb: unknown) =>
+      (cb as (x: number, y: number, w: number, h: number) => void)(0, 500, 400, 100),
+    );
+  try {
+    await renderWithQueries(<FormWithTags />);
+    await screen.findByRole('button', { name: '#japan-trip' });
+
+    await fireEvent.layout(screen.getByTestId('form-scroll'), {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 300,
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await fireEvent(input(), 'focus');
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 312, animated: true });
+
+    await fireEvent.layout(screen.getByTestId('form-scroll'), {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 250,
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+
+    await fireEvent.layout(screen.getByTestId('form-scroll'), {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 250,
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+
+    await fireEvent(input(), 'blur');
+    await fireEvent.layout(screen.getByTestId('form-scroll'), {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  } finally {
+    scrollTo.mockRestore();
+    getInnerViewRef.mockRestore();
+    isVisible.mockRestore();
+    measureInWindow.mockRestore();
+    measureLayout.mockRestore();
+  }
 });

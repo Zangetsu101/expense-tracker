@@ -40,6 +40,7 @@ import { createPerson, saveLendingEntry, type LendingKind, type Person } from '@
 import type { LendingTotal } from '@/lib/lending-totals';
 import { TransferAmountInput } from '@/components/transfer-amount-input';
 import { ControlledAmountInput, useAmountInputDraft } from '@/components/amount-input';
+import { createKeypadPause, KeypadDeferredContext } from '@/components/amount-calculator';
 import { AmountSuggestions } from './amount-suggestions.tsx';
 import type { AmountSuggestion } from '@/lib/amount-suggestions';
 import { Disclosure, FormButton, JoinedChoice } from '@/components/form-controls';
@@ -167,22 +168,22 @@ function QuickAddForm() {
     preset === undefined ? '' : formatAmountMinor(preset),
     preset === undefined,
   );
-  const [deferKeypad, setDeferKeypad] = useState(preset === undefined);
-  const endKeypadPause = useCallback(() => setDeferKeypad(false), []);
+  const [keypadPause] = useState(() => createKeypadPause(preset === undefined));
+  const endKeypadPause = () => keypadPause.end();
   useEffect(() => {
-    if (!deferKeypad) return;
+    if (!keypadPause.get()) return;
     let active = true;
-    const timer = setTimeout(endKeypadPause, keypadEntryDelay);
+    const timer = setTimeout(() => keypadPause.end(), keypadEntryDelay);
     void AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (active && enabled) endKeypadPause();
+        if (active && enabled) keypadPause.end();
       })
       .catch(() => {});
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [deferKeypad, endKeypadPause]);
+  }, [keypadPause]);
   const categoryMode = mode === 'EXPENSE' || mode === 'INCOME' ? mode : undefined;
   const categoryRead = useQuery({ ...categoriesQuery(categoryMode ?? 'EXPENSE'), enabled: false });
   const peopleRead = useQuery({ ...peopleQuery(), enabled: false });
@@ -458,299 +459,305 @@ function QuickAddForm() {
   const AmountEntry = transferAmount ? TransferAmountInput : ControlledAmountInput;
   const changeSingleAmount = dividend ? setDividendAmount : setAmountMinor;
   return (
-    <AmountEntry
-      source={account}
-      destination={destination}
-      initialReceived={preset}
-      initialPaid={preset === undefined ? amountMinor : undefined}
-      key={dividend ? 'dividend' : 'entry'}
-      draft={dividend ? dividendDraft : amountDraft}
-      currency={dividend ? destination.currencyCode : account?.currencyCode}
-      deferKeypad={deferKeypad}
-      onRequestKeypad={endKeypadPause}
-      disabled={saving}
-      onChange={transferAmount ? onTransferAmounts : changeSingleAmount}
-    >
-      {({
-        input,
-        validationAlert,
-        keypad,
-        dismiss: dismissCalculator,
-        editing,
-        ...amountActions
-      }) => (
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={headerHeight}
-        >
-          <Stack.Screen
-            options={{
-              headerLeft: () => <CancelAction disabled={writePending} />,
-              gestureEnabled: !writePending,
-            }}
-          />
-          <ScrollView
-            ref={formScroll.ref}
-            onLayout={formScroll.onLayout}
-            testID="quick-add-form"
+    <KeypadDeferredContext value={keypadPause}>
+      <AmountEntry
+        source={account}
+        destination={destination}
+        initialReceived={preset}
+        initialPaid={preset === undefined ? amountMinor : undefined}
+        key={dividend ? 'dividend' : 'entry'}
+        draft={dividend ? dividendDraft : amountDraft}
+        currency={dividend ? destination.currencyCode : account?.currencyCode}
+        onRequestKeypad={endKeypadPause}
+        disabled={saving}
+        onChange={transferAmount ? onTransferAmounts : changeSingleAmount}
+      >
+        {({
+          input,
+          validationAlert,
+          keypad,
+          dismiss: dismissCalculator,
+          editing,
+          ...amountActions
+        }) => (
+          <KeyboardAvoidingView
             style={{ flex: 1 }}
-            contentInsetAdjustmentBehavior="automatic"
-            keyboardShouldPersistTaps="handled"
-            onScrollBeginDrag={() => {
-              dismissCalculator();
-              endKeypadPause();
-            }}
-            contentContainerStyle={{ padding: 22, gap: 18, paddingBottom: 48 }}
+            behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={headerHeight}
           >
-            {input}
-            {validationAlert}
-            <View
-              style={{ gap: 18 }}
-              onTouchStart={() => {
+            <Stack.Screen
+              options={{
+                headerLeft: () => <CancelAction disabled={writePending} />,
+                gestureEnabled: !writePending,
+              }}
+            />
+            <ScrollView
+              ref={formScroll.ref}
+              onLayout={formScroll.onLayout}
+              testID="quick-add-form"
+              style={{ flex: 1 }}
+              contentInsetAdjustmentBehavior="automatic"
+              keyboardShouldPersistTaps="handled"
+              onScrollBeginDrag={() => {
                 dismissCalculator();
                 endKeypadPause();
               }}
+              contentContainerStyle={{ padding: 22, gap: 18, paddingBottom: 48 }}
             >
-              <JoinedChoice
-                key="mode"
-                value={mode}
-                options={modes}
-                disabled={saving}
-                onChange={(value) => {
-                  if (mode === 'TRANSFER' && value !== 'TRANSFER') {
-                    amountDraft.reset(
-                      amountMinor === undefined ? '' : formatAmountMinor(amountMinor),
-                      amountMinor === undefined,
-                    );
-                    setPreset(undefined);
-                  }
-                  if (mode !== value) endKeypadPause();
-                  setMode(value);
-                  setMoreOptions(false);
-                  setDividendSelected(false);
-                  setError('');
+              {input}
+              {validationAlert}
+              <View
+                style={{ gap: 18 }}
+                onTouchStart={() => {
+                  dismissCalculator();
+                  endKeypadPause();
                 }}
-              />
-              <AccountsSection
-                pending={
-                  <>
-                    <AccountFieldSkeleton label={accountLabel} />
-                    {mode === 'TRANSFER' && <AccountFieldSkeleton label={destinationLabel} />}
-                  </>
-                }
               >
-                {(readyAccounts) => (
-                  <>
-                    <AccountField
-                      accounts={
-                        mode === 'TRANSFER'
-                          ? readyAccounts
-                          : readyAccounts.filter((item) => !isInvestmentAccount(item))
-                      }
-                      selectedId={accountId}
-                      label={accountLabel}
-                      incoming={incoming}
-                      currency={accountCurrency}
-                      currencyReason={currencyReason}
-                      disabled={saving}
-                      onSelect={({ id }) => {
-                        setAccountId(id);
-                        setAccountChosen(true);
-                        setDividendSelected(false);
-                        setToId((current) => (current !== id ? current : undefined));
-                        setError('');
-                      }}
-                    />
-                    {mode === 'TRANSFER' && (
-                      <TransferDestinationField
-                        accounts={readyAccounts}
-                        sourceId={accountId}
-                        selectedId={toId}
-                        label={destinationLabel}
-                        disabled={saving}
-                        onSelect={(selected) => {
-                          setToId(selected.id);
-                          if (!isDividendDestination(selected)) setDividendSelected(false);
-                        }}
-                        onPreset={
-                          'applyReceivedPreset' in amountActions
-                            ? amountActions.applyReceivedPreset
-                            : undefined
-                        }
-                      />
-                    )}
-                  </>
-                )}
-              </AccountsSection>
-              {canPayDividend && (
                 <JoinedChoice
-                  value={dividend ? 'DIVIDEND' : 'CAPITAL'}
-                  options={[
-                    { value: 'CAPITAL', label: 'Capital withdrawal' },
-                    { value: 'DIVIDEND', label: 'Dividend payout' },
-                  ]}
-                  onChange={(value) => setDividendSelected(value === 'DIVIDEND')}
+                  key="mode"
+                  value={mode}
+                  options={modes}
                   disabled={saving}
-                />
-              )}
-              {dividend && (
-                <View style={{ gap: 8 }}>
-                  <Label>Income category · optional</Label>
-                  <ChoicesSection
-                    options={categoriesQuery('INCOME')}
-                    label="income categories"
-                    pending={<CategoryChoicesSkeleton />}
-                  >
-                    {(categoryChoices) => (
-                      <>
-                        <QuickSelectCategory
-                          categories={categoryChoices}
-                          selectedId={dividendCategoryId ?? undefined}
-                          onSelect={setDividendCategory}
-                          disabled={saving}
-                        />
-                        <JoinedChoice
-                          value={dividendCategoryId === null ? 'NONE' : ''}
-                          options={[{ value: 'NONE', label: 'No category' }]}
-                          disabled={saving}
-                          onChange={() => setDividendCategory(null)}
-                        />
-                      </>
-                    )}
-                  </ChoicesSection>
-                </View>
-              )}
-              {mode === 'PERSON' && (
-                <>
-                  <PersonBlock
-                    name={person?.name}
-                    personId={personId}
-                    people={shownPeople}
-                    query={personSearch}
-                    onQuery={setPersonSearch}
-                    currency={account?.currencyCode}
-                    disabled={saving}
-                    writePending={writePending}
-                    onSelect={({ id }) => setPersonId(id)}
-                    onAddPerson={(name) => addPerson(name, 'PERSON')}
-                  />
-                  <LendingActions
-                    action={action}
-                    incoming={incoming}
-                    account={account}
-                    disabled={saving}
-                    onChange={setAction}
-                  />
-                </>
-              )}
-              {mode === 'INCOME' && (
-                <ExpenseLink
-                  key="expense-link"
-                  expense={reimbursement}
-                  payer={payer}
-                  amountMinor={amountMinor ?? 0}
-                  disabled={saving}
-                  onSelectExpense={selectExpense}
-                  onSelectPayer={selectPayer}
-                  onRemove={() => {
-                    setLinked(null);
-                    setPayer(undefined);
+                  onChange={(value) => {
+                    if (mode === 'TRANSFER' && value !== 'TRANSFER') {
+                      amountDraft.reset(
+                        amountMinor === undefined ? '' : formatAmountMinor(amountMinor),
+                        amountMinor === undefined,
+                      );
+                      setPreset(undefined);
+                    }
+                    if (mode !== value) endKeypadPause();
+                    setMode(value);
+                    setMoreOptions(false);
+                    setDividendSelected(false);
                     setError('');
                   }}
                 />
-              )}
-              {categoryMode && !reimbursement && (
-                <CategoryBlock
-                  kind={categoryMode}
-                  scope={categoryScope}
-                  amountMinor={amountMinor}
-                  selectedId={categoryIds[categoryMode]}
-                  disabled={saving}
-                  onSelect={(id) => setCategoryIds((ids) => ({ ...ids, [categoryMode]: id }))}
-                />
-              )}
-              {mode === 'EXPENSE' && (
-                <SplitExpense
-                  key="split"
-                  draft={split}
-                  amount={amountMinor ?? 0}
-                  currency={account?.currencyCode}
-                  disabled={saving}
-                  people={shownPeople}
-                  onChange={setSplit}
-                  onAddPerson={(name) => addPerson(name, 'SPLIT')}
-                />
-              )}
-              <DateField
-                date={date}
-                disabled={saving}
-                minimumDate={reimbursement ? dateFromEpochDay(reimbursement.row.date) : undefined}
-                onChange={setDate}
-              />
-              <NoteField value={note} disabled={saving} onChange={setNote} />
-              <TagsField value={tags} disabled={saving} form={formScroll} onChange={setTags} />
-              {categoryMode && (
-                <View style={{ gap: 12 }}>
-                  <Disclosure
-                    label="More options"
-                    expanded={moreOptions}
-                    disabled={saving}
-                    onPress={() => setMoreOptions(!moreOptions)}
-                  />
-                  {moreOptions && (
+                <AccountsSection
+                  pending={
                     <>
-                      {!reimbursement && (
-                        <LineItemsBlock items={items} setItems={setItems} disabled={saving}>
-                          <AddLineItemButton disabled={saving} setItems={setItems} />
-                        </LineItemsBlock>
-                      )}
-                      <ReportExclusion
-                        excluded={excluded}
-                        inherited={!!reimbursement?.row.excludeFromReport}
+                      <AccountFieldSkeleton label={accountLabel} />
+                      {mode === 'TRANSFER' && <AccountFieldSkeleton label={destinationLabel} />}
+                    </>
+                  }
+                >
+                  {(readyAccounts) => (
+                    <>
+                      <AccountField
+                        accounts={
+                          mode === 'TRANSFER'
+                            ? readyAccounts
+                            : readyAccounts.filter((item) => !isInvestmentAccount(item))
+                        }
+                        selectedId={accountId}
+                        label={accountLabel}
+                        incoming={incoming}
+                        currency={accountCurrency}
+                        currencyReason={currencyReason}
                         disabled={saving}
-                        onChange={setExcluded}
+                        onSelect={({ id }) => {
+                          setAccountId(id);
+                          setAccountChosen(true);
+                          setDividendSelected(false);
+                          setToId((current) => (current !== id ? current : undefined));
+                          setError('');
+                        }}
                       />
+                      {mode === 'TRANSFER' && (
+                        <TransferDestinationField
+                          accounts={readyAccounts}
+                          sourceId={accountId}
+                          selectedId={toId}
+                          label={destinationLabel}
+                          disabled={saving}
+                          onSelect={(selected) => {
+                            setToId(selected.id);
+                            if (!isDividendDestination(selected)) setDividendSelected(false);
+                          }}
+                          onPreset={
+                            'applyReceivedPreset' in amountActions
+                              ? amountActions.applyReceivedPreset
+                              : undefined
+                          }
+                        />
+                      )}
                     </>
                   )}
-                </View>
-              )}
-              {!!error && (
-                <Text key="error" selectable accessibilityRole="alert" style={{ color: c.warning }}>
-                  {error}
-                </Text>
-              )}
-              <FormButton
-                key="save"
-                label={saveLabel}
-                loading={saving}
-                disabled={writePending || !canSave || editing}
-                onPress={() => {
-                  if (!editing) void save();
-                }}
-              />
-            </View>
-          </ScrollView>
-          {/*
+                </AccountsSection>
+                {canPayDividend && (
+                  <JoinedChoice
+                    value={dividend ? 'DIVIDEND' : 'CAPITAL'}
+                    options={[
+                      { value: 'CAPITAL', label: 'Capital withdrawal' },
+                      { value: 'DIVIDEND', label: 'Dividend payout' },
+                    ]}
+                    onChange={(value) => setDividendSelected(value === 'DIVIDEND')}
+                    disabled={saving}
+                  />
+                )}
+                {dividend && (
+                  <View style={{ gap: 8 }}>
+                    <Label>Income category · optional</Label>
+                    <ChoicesSection
+                      options={categoriesQuery('INCOME')}
+                      label="income categories"
+                      pending={<CategoryChoicesSkeleton />}
+                    >
+                      {(categoryChoices) => (
+                        <>
+                          <QuickSelectCategory
+                            categories={categoryChoices}
+                            selectedId={dividendCategoryId ?? undefined}
+                            onSelect={setDividendCategory}
+                            disabled={saving}
+                          />
+                          <JoinedChoice
+                            value={dividendCategoryId === null ? 'NONE' : ''}
+                            options={[{ value: 'NONE', label: 'No category' }]}
+                            disabled={saving}
+                            onChange={() => setDividendCategory(null)}
+                          />
+                        </>
+                      )}
+                    </ChoicesSection>
+                  </View>
+                )}
+                {mode === 'PERSON' && (
+                  <>
+                    <PersonBlock
+                      name={person?.name}
+                      personId={personId}
+                      people={shownPeople}
+                      query={personSearch}
+                      onQuery={setPersonSearch}
+                      currency={account?.currencyCode}
+                      disabled={saving}
+                      writePending={writePending}
+                      onSelect={({ id }) => setPersonId(id)}
+                      onAddPerson={(name) => addPerson(name, 'PERSON')}
+                    />
+                    <LendingActions
+                      action={action}
+                      incoming={incoming}
+                      account={account}
+                      disabled={saving}
+                      onChange={setAction}
+                    />
+                  </>
+                )}
+                {mode === 'INCOME' && (
+                  <ExpenseLink
+                    key="expense-link"
+                    expense={reimbursement}
+                    payer={payer}
+                    amountMinor={amountMinor ?? 0}
+                    disabled={saving}
+                    onSelectExpense={selectExpense}
+                    onSelectPayer={selectPayer}
+                    onRemove={() => {
+                      setLinked(null);
+                      setPayer(undefined);
+                      setError('');
+                    }}
+                  />
+                )}
+                {categoryMode && !reimbursement && (
+                  <CategoryBlock
+                    kind={categoryMode}
+                    scope={categoryScope}
+                    amountMinor={amountMinor}
+                    selectedId={categoryIds[categoryMode]}
+                    disabled={saving}
+                    onSelect={(id) => setCategoryIds((ids) => ({ ...ids, [categoryMode]: id }))}
+                  />
+                )}
+                {mode === 'EXPENSE' && (
+                  <SplitExpense
+                    key="split"
+                    draft={split}
+                    amount={amountMinor ?? 0}
+                    currency={account?.currencyCode}
+                    disabled={saving}
+                    people={shownPeople}
+                    onChange={setSplit}
+                    onAddPerson={(name) => addPerson(name, 'SPLIT')}
+                  />
+                )}
+                <DateField
+                  date={date}
+                  disabled={saving}
+                  minimumDate={reimbursement ? dateFromEpochDay(reimbursement.row.date) : undefined}
+                  onChange={setDate}
+                />
+                <NoteField value={note} disabled={saving} onChange={setNote} />
+                <TagsField value={tags} disabled={saving} form={formScroll} onChange={setTags} />
+                {categoryMode && (
+                  <View style={{ gap: 12 }}>
+                    <Disclosure
+                      label="More options"
+                      expanded={moreOptions}
+                      disabled={saving}
+                      onPress={() => setMoreOptions(!moreOptions)}
+                    />
+                    {moreOptions && (
+                      <>
+                        {!reimbursement && (
+                          <LineItemsBlock items={items} setItems={setItems} disabled={saving}>
+                            <AddLineItemButton disabled={saving} setItems={setItems} />
+                          </LineItemsBlock>
+                        )}
+                        <ReportExclusion
+                          excluded={excluded}
+                          inherited={!!reimbursement?.row.excludeFromReport}
+                          disabled={saving}
+                          onChange={setExcluded}
+                        />
+                      </>
+                    )}
+                  </View>
+                )}
+                {!!error && (
+                  <Text
+                    key="error"
+                    selectable
+                    accessibilityRole="alert"
+                    style={{ color: c.warning }}
+                  >
+                    {error}
+                  </Text>
+                )}
+                <FormButton
+                  key="save"
+                  label={saveLabel}
+                  loading={saving}
+                  disabled={writePending || !canSave || editing}
+                  onPress={() => {
+                    if (!editing) void save();
+                  }}
+                />
+              </View>
+            </ScrollView>
+            {/*
             The row does not suspend on the Categories. When the Accounts, the Categories and
             this row suspend together on thrown promises, React 19.3 can retry them without end:
             https://github.com/react/react/issues/37556
             Remove this check when React fixes that issue.
           */}
-          {categoryScope && categoryRead.data && (
-            <AmountSuggestions
-              scope={categoryScope}
-              categories={categoryRead.data}
-              accounts={accounts.filter((item) => !isInvestmentAccount(item))}
-              accountChosen={accountChosen}
-              keypadText={amountDraft.entry.amount}
-              open={editing && !deferKeypad && !saving}
-              onSelect={fillSuggestion}
-            />
-          )}
-          {keypad}
-        </KeyboardAvoidingView>
-      )}
-    </AmountEntry>
+            {categoryScope && categoryRead.data && (
+              <AmountSuggestions
+                scope={categoryScope}
+                categories={categoryRead.data}
+                accounts={accounts.filter((item) => !isInvestmentAccount(item))}
+                accountChosen={accountChosen}
+                keypadText={amountDraft.entry.amount}
+                open={editing && !saving}
+                onSelect={fillSuggestion}
+              />
+            )}
+            {keypad}
+          </KeyboardAvoidingView>
+        )}
+      </AmountEntry>
+    </KeypadDeferredContext>
   );
 }
