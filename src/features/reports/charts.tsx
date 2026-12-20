@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { theme } from '@/theme';
 
 const c = theme.colors;
@@ -143,6 +143,98 @@ export function ProgressMarks({ done, total }: { done: number; total: number }) 
           }}
         />
       ))}
+    </View>
+  );
+}
+
+/** The money put in and the market change of one month, and the Dividends in it. */
+type MonthBar = { putInMinor: number; marketMinor: number; dividendsMinor: number };
+
+/** The top of the money bar and of the market bar, when both start at the line `base`. */
+function stackedY(month: MonthBar, putIn: number, market: number, base: number) {
+  const putInUp = month.putInMinor > 0;
+  const putInDown = month.putInMinor < 0;
+  return {
+    putInY: putInUp ? base - putIn : base + 1,
+    marketY:
+      month.marketMinor > 0
+        ? base - (putInUp ? putIn + 1 : 0) - market
+        : base + 1 + (putInDown ? putIn + 1 : 0),
+  };
+}
+
+/**
+ * One bar for each month. Money put in and a market gain go up from the line. Money taken out
+ * and a market loss go down from it. A circle under the line marks a month with Dividends.
+ */
+export function MonthBars({
+  months,
+  labels,
+  width,
+  accessibilityLabel,
+}: {
+  months: MonthBar[];
+  labels: string[];
+  width: number;
+  accessibilityLabel: string;
+}) {
+  const height = 122;
+  const base = 64;
+  const up = (month: MonthBar) => Math.max(0, month.putInMinor) + Math.max(0, month.marketMinor);
+  const down = (month: MonthBar) =>
+    Math.max(0, -month.putInMinor) + Math.max(0, -month.marketMinor);
+  const scale = 48 / Math.max(1, ...months.map(up), ...months.map(down));
+  const slot = width / Math.max(1, months.length);
+  const bar = slot * 0.7;
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
+      <Svg width={width} height={height}>
+        <Line x1={0} x2={width} y1={base} y2={base} stroke={c.line} />
+        {months.map((month, index) => {
+          const x = index * slot + (slot - bar) / 2;
+          const putIn = Math.abs(month.putInMinor) * scale;
+          const market = Math.abs(month.marketMinor) * scale;
+          const last = index === months.length - 1;
+          const gain = month.marketMinor > 0;
+          const { putInY, marketY } = stackedY(month, putIn, market, base);
+          return (
+            <G key={index} opacity={last ? 1 : 0.55}>
+              {putIn > 0 && (
+                <Rect x={x} y={putInY} width={bar} height={putIn} rx={2} fill={c.liquid} />
+              )}
+              {market > 0 && (
+                <Rect
+                  x={x}
+                  y={marketY}
+                  width={bar}
+                  height={market}
+                  rx={2}
+                  fill={gain ? c.accent : c.warning}
+                />
+              )}
+              {month.dividendsMinor > 0 && (
+                <Circle
+                  cx={x + bar / 2}
+                  cy={height - 22}
+                  r={4}
+                  fill="none"
+                  stroke={c.accent}
+                  strokeWidth={1.5}
+                />
+              )}
+              <SvgText
+                x={x + bar / 2}
+                y={height - 4}
+                fontSize={9}
+                fill={last ? c.text : c.muted}
+                textAnchor="middle"
+              >
+                {labels[index]}
+              </SvgText>
+            </G>
+          );
+        })}
+      </Svg>
     </View>
   );
 }

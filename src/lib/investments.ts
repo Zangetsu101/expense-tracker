@@ -3,8 +3,9 @@ import { database, epochDay } from '@/lib/database';
 import { notifyDataChanged } from './data-changes.ts';
 import { insertTransaction, loadTransaction, updateTransaction } from './ledger-store.ts';
 import { convertTo, usableRate, type DisplayRate } from './display-rate.ts';
+import type { DayRange } from './periods.ts';
 
-type CurrencyTotal = { currencyCode: string; amountMinor: number };
+export type CurrencyTotal = { currencyCode: string; amountMinor: number };
 export type InvestmentBalance = {
   id: number;
   currencyCode: string;
@@ -45,6 +46,68 @@ export async function investmentBalances(today: number): Promise<InvestmentBalan
       .filter(({ id }) => id === balance.id)
       .map(({ currencyCode, amountMinor }) => ({ currencyCode, amountMinor })),
   }));
+}
+
+/** The money put into Investments and their Valuations in one month, by Investment. */
+export type InvestmentMonth = {
+  start: number;
+  accountId: number;
+  putInMinor: number;
+  marketMinor: number;
+};
+
+/** The Dividends of one Investment in one month, by the Currency of the Dividend. */
+export type InvestmentMonthDividend = {
+  start: number;
+  accountId: number;
+  currencyCode: string;
+  amountMinor: number;
+};
+
+/** The Investments at the end of a day, and their changes in each month up to that day. */
+export type InvestmentReport = {
+  /** The months of the report, the oldest first. */
+  periods: DayRange[];
+  balances: InvestmentBalance[];
+  months: InvestmentMonth[];
+  dividends: InvestmentMonthDividend[];
+};
+
+/** `periods` are the months of the report, the oldest first. A month gets only the changes up to the day `upTo`. */
+export async function investmentReport(
+  periods: DayRange[],
+  upTo: number,
+): Promise<InvestmentReport> {
+  const db = await database();
+  const monthRanges = `WITH investment_months(start, end) AS (
+    SELECT json_extract(value, '$.start'), json_extract(value, '$.end') FROM json_each(?))`;
+  const params = [JSON.stringify(periods), upTo];
+  const [balances, monthRows, dividends] = await Promise.all([
+    investmentBalances(upTo),
+    db.getAllAsync<InvestmentMonth>(
+      `${monthRanges}
+      SELECT r.start, l.accountId,
+        COALESCE(SUM(CASE WHEN t.kind <> 'VALUATION' THEN l.amountMinor END), 0) AS putInMinor,
+        COALESCE(SUM(CASE WHEN t.kind = 'VALUATION' THEN l.amountMinor END), 0) AS marketMinor
+      FROM investment_months r
+      JOIN transactions t ON t.date >= r.start AND t.date < r.end AND t.date <= ?
+      JOIN legs l ON l.transactionId = t.id JOIN investments i ON i.accountId = l.accountId
+      GROUP BY r.start, l.accountId`,
+      params,
+    ),
+    db.getAllAsync<InvestmentMonthDividend>(
+      `${monthRanges}
+      SELECT r.start, d.investmentAccountId AS accountId, l.currencyCode,
+        SUM(l.amountMinor) AS amountMinor
+      FROM investment_months r
+      JOIN transactions t ON t.date >= r.start AND t.date < r.end AND t.date <= ?
+      JOIN investment_dividends d ON d.transactionId = t.id
+      JOIN legs l ON l.transactionId = t.id
+      GROUP BY r.start, d.investmentAccountId, l.currencyCode`,
+      params,
+    ),
+  ]);
+  return { periods, balances, months: monthRows, dividends };
 }
 
 /** Uses the Display Rate if it covers every dividend. Otherwise returns totals by Currency. */

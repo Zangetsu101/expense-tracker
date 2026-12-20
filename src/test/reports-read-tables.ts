@@ -16,4 +16,6 @@ export const reportsReadTables = {
   savings: { table: 'savings_ranges' },
   /** The totals at each month end of the Net worth card on the overview. */
   worth: { table: 'worth_days' },
+  /** The Investments and their months, for the Investments card and page. */
+  investments: { table: 'investment_months' },
 };

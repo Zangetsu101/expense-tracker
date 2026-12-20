@@ -5,6 +5,7 @@ import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart } from './charts.tsx';
 import { Headline, Line, NotEnough, thousands } from './page-parts.tsx';
+import { AccountTitle } from '@/components/account-sheet';
 import { PeriodPage, usePeriodHistory, type PeriodContent } from './period-page.tsx';
 import { byDayText, pastPaceText } from './report-text.ts';
 import { c, Card, Note } from './view.tsx';
@@ -138,5 +139,5 @@ function PaceView(props: PeriodContent) {
 }
 
 export function PaceScreen() {
-  return <PeriodPage title="Pace" Content={PaceView} />;
+  return <PeriodPage title="Pace" Content={PaceView} Picker={AccountTitle} />;
 }

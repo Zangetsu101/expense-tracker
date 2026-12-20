@@ -6,7 +6,6 @@ import {
 } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
-import { AccountTitle } from '@/components/account-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import { parseRouteId } from '@/lib/account-selection';
 import type { ManagedAccount } from '@/lib/accounts';
@@ -26,7 +25,7 @@ import { useReportScope, type ScopeRequest } from './report-scope.ts';
 import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
 import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
 import { useToday } from './today.ts';
-import { LoadError, RefreshAlert, ReportPage, scopeLabel } from './view.tsx';
+import { LoadError, ReadsRefreshAlert, ReportPage, scopeLabel } from './view.tsx';
 
 /** What the content of a period page gets: the scope that it shows, and the period settings. */
 export type PeriodContent = {
@@ -38,6 +37,12 @@ export type PeriodContent = {
   monthStart: number;
   today: number;
 };
+
+/** Whether the period is the current one, and its last day so far: today, or else its last day. */
+export function periodAnchor(period: DayRange, today: number) {
+  const current = period.end > today;
+  return { current, anchor: current ? today : period.end - 1 };
+}
 
 /**
  * The spending history that the content of a period page reads. `scopeLine` names the scope and
@@ -52,8 +57,7 @@ export function usePeriodHistory({
   today,
 }: PeriodContent) {
   const { range: period, accountId, currency } = request;
-  const current = period.end > today;
-  const anchor = current ? today : period.end - 1;
+  const { current, anchor } = periodAnchor(period, today);
   const read = useSuspenseQuery(trendQuery(accountId ?? null, kind, monthStart, anchor));
   const texts = periodTexts(kind, period, today, monthStart);
   const scope = account ? scopeLabel(account) : `All accounts · ${currency}`;
@@ -63,13 +67,18 @@ export function usePeriodHistory({
     read,
     texts,
     scopeLine: `${scope} · ${texts.inLabel}${current ? ' so far' : ''}`,
-    refreshAlert: read.error && !read.isFetching && (
-      <RefreshAlert message={`Could not refresh ${title}.`} retry={() => void read.refetch()} />
-    ),
+    refreshAlert: <ReadsRefreshAlert title={title} reads={[read]} />,
   };
 }
 
-type PeriodPageProps = { title: string; Content: ComponentType<PeriodContent> };
+type PeriodPageProps = {
+  title: string;
+  Content: ComponentType<PeriodContent>;
+  /** The title that opens the account picker. Without it, the page shows all its Accounts. */
+  Picker?: ComponentType<{ name: string; onPress: () => void }>;
+  /** The Accounts that the page shows. By default, all Accounts. */
+  accountsOf?: (accounts: ManagedAccount[]) => ManagedAccount[];
+};
 
 /** The month or the week that has `day`. */
 function periodOf(kind: PeriodKind, day: number, monthStart: number): DayRange {
@@ -100,6 +109,8 @@ function periodTexts(kind: PeriodKind, period: DayRange, today: number, monthSta
 function PeriodBody({
   title,
   Content,
+  Picker,
+  accountsOf = (all) => all,
   reset,
   today,
 }: PeriodPageProps & { reset: () => void; today: number }) {
@@ -108,14 +119,14 @@ function PeriodBody({
   const [accountsRead, settingsRead, firstRead] = useSuspenseQueries({
     queries: [managedAccountsQuery(), reportSettingsQuery(), firstTransactionQuery()],
   });
-  const accounts = accountsRead.data;
+  const accounts = accountsOf(accountsRead.data);
   const { monthStart } = settingsRead.data;
   const [period, setPeriod] = useState(() =>
     periodOf(kind, Math.min(parseRouteId(params.start) ?? today, today), monthStart),
   );
   const [sheet, setSheet] = useState(false);
   const scope = useReportScope(accounts, period, {
-    accountId: parseRouteId(params.accountId),
+    accountId: Picker ? parseRouteId(params.accountId) : undefined,
     currency: params.currency,
   });
   const { account, currencies, request, deferred, deferredAccount, key, muted } = scope;
@@ -130,7 +141,7 @@ function PeriodBody({
     <ReportPage
       title={title}
       headerTitle={
-        <AccountTitle name={account?.name ?? 'All accounts'} onPress={() => setSheet(true)} />
+        Picker && <Picker name={account?.name ?? 'All accounts'} onPress={() => setSheet(true)} />
       }
       sheet={
         sheet && (
@@ -200,11 +211,12 @@ function PeriodSkeleton({ title }: { title: string }) {
 }
 
 /**
- * A Reports page for one month or one week, such as Pace. It has the account picker in the
- * title, the stepper, the Currency switch, and `Content` for the period under one boundary.
+ * A Reports page for one month or one week, such as Pace. It has the title, the stepper, the
+ * Currency switch, and `Content` for the period under one boundary.
  * The page opens on the period, the Account and the Currency of its link.
  */
-export function PeriodPage({ title, Content }: PeriodPageProps) {
+export function PeriodPage(props: PeriodPageProps) {
+  const { title } = props;
   const today = useToday();
   const { accountId, currency, kind, start } = useLocalSearchParams<TrendParams>();
   // A link to the open page can bring new params. Then the page starts again from them.
@@ -221,7 +233,7 @@ export function PeriodPage({ title, Content }: PeriodPageProps) {
             </ReportPage>
           )}
         >
-          <PeriodBody key={linkKey} title={title} Content={Content} reset={reset} today={today} />
+          <PeriodBody key={linkKey} {...props} reset={reset} today={today} />
         </QueryBoundary>
       )}
     </QueryErrorResetBoundary>

@@ -99,9 +99,8 @@ function LendingCard({ series }: { series: NetWorthSeries }) {
   );
 }
 
-const liquidLineColor = '#8cc8ef';
 const groupDisplay: Record<AccountKindName, { label: string; color: string }> = {
-  LIQUID: { label: 'Liquid', color: liquidLineColor },
+  LIQUID: { label: 'Liquid', color: c.liquid },
   CREDIT_CARD: { label: 'Credit cards', color: c.warning },
   INVESTMENT: { label: 'Investments', color: c.accent },
 };
@@ -369,7 +368,7 @@ function WorthSeries({
               ? [
                   {
                     values: series.liquidNet,
-                    color: liquidLineColor,
+                    color: c.liquid,
                     dashed: true,
                     thin: true,
                   },
@@ -382,7 +381,7 @@ function WorthSeries({
         {!singleAccount && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.md }}>
             <Text style={{ color: c.accent, fontSize: theme.type.caption }}>━ Net worth</Text>
-            <Text style={{ color: liquidLineColor, fontSize: theme.type.caption }}>
+            <Text style={{ color: c.liquid, fontSize: theme.type.caption }}>
               ┄ Liquid (net of cards)
             </Text>
             {showLending && (

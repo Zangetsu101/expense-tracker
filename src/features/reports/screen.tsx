@@ -13,11 +13,13 @@ import { scopeCurrencies } from '@/lib/report-presentation';
 import { theme } from '@/theme';
 import {
   CardSkeleton,
+  InvestmentsCard,
   MoversCard,
   NetWorthCard,
   PaceCard,
   cardSpendingQuery,
   SummaryCard,
+  cardInvestmentQuery,
   cardSummaryQuery,
   cardWorthQuery,
   type MonthScope,
@@ -36,6 +38,7 @@ const cards = {
   Pace: PaceCard,
   Movers: MoversCard,
   'Month summary': SummaryCard,
+  Investments: InvestmentsCard,
   'Net worth': NetWorthCard,
 } satisfies Record<string, (props: { scope: MonthScope }) => ReactNode>;
 type CardName = keyof typeof cards;
@@ -57,6 +60,12 @@ function usePrefetchCards(scope: MonthScope) {
   usePrefetchQuery(cardSpendingQuery(scope));
   usePrefetchQuery(cardSummaryQuery(scope));
   usePrefetchQuery(cardWorthQuery(scope));
+}
+
+/** Starts the read of the Investments card with the other card reads. */
+function PrefetchInvestments({ scope }: { scope: MonthScope }) {
+  usePrefetchQuery(cardInvestmentQuery(scope));
+  return null;
 }
 
 /** The card of one report, with its own skeleton, error and Retry. */
@@ -145,6 +154,7 @@ function Overview({ today }: { today: number }) {
   const groups: [string, CardName[]][] = [
     [cardMonthsBack === 0 ? 'This month' : 'Against usual', ['Pace', 'Movers']],
     ['Spending', ['Month summary']],
+    ...(scope.hasInvestments ? [['Investments', ['Investments']] as [string, CardName[]]] : []),
     ['Wealth', ['Net worth']],
   ];
   return (
@@ -166,6 +176,7 @@ function Overview({ today }: { today: number }) {
         rate={rate.data}
         onPress={() => setRateSheet(true)}
       />
+      {scope.hasInvestments && <PrefetchInvestments scope={scope} />}
       <View
         accessibilityElementsHidden={muted}
         importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}

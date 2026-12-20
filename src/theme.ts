@@ -12,6 +12,8 @@ export const theme = {
     selected: '#52766c',
     onSelected: '#f2f4f0',
     warning: '#f4c998',
+    /** Liquid Accounts, and the money put into Investments. */
+    liquid: '#8cc8ef',
     /** The band behind a Transfer in a list of Transactions, and the bar at its left edge. */
     transferBg: '#172330',
     transferBar: '#8da8dc',

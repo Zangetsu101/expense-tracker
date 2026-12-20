@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import { listManagedAccounts } from '@/lib/accounts';
 import { rangeReport, spendHistory, spendingEntries } from '@/lib/reports';
 import { getDisplayRate } from '@/lib/display-rate-store';
+import { investmentReport } from '@/lib/investments';
+import type { DayRange } from '@/lib/periods';
 import {
   firstTransactionDay,
   netWorthData,
@@ -10,7 +12,7 @@ import {
   worthAtDays,
 } from './read-reports.ts';
 import type { ReportRange } from './range.ts';
-import { historyPeriods, type PeriodKind } from '@/lib/usual-spending';
+import { historyPeriods, periodsBack, type PeriodKind } from '@/lib/usual-spending';
 
 const reportsKey = ['reports'] as const;
 
@@ -65,6 +67,21 @@ export function firstTransactionQuery() {
   return queryOptions({
     queryKey: [...reportsKey, 'firstTransaction'],
     queryFn: firstTransactionDay,
+  });
+}
+
+/** The number of months that the Investments page and card show. */
+export const investmentMonthCount = 12;
+
+/** The months that end with the month that has `day`, the oldest first. */
+export const investmentMonths = (day: number, monthStart: number): DayRange[] =>
+  periodsBack('month', day, monthStart, investmentMonthCount - 1).reverse();
+
+/** The Investments at the end of the day `upTo`, and their changes in each month up to it. */
+export function investmentQuery(upTo: number, monthStart: number) {
+  return queryOptions({
+    queryKey: [...reportsKey, 'investments', monthStart, upTo],
+    queryFn: () => investmentReport(investmentMonths(upTo, monthStart), upTo),
   });
 }
 
