@@ -277,12 +277,10 @@ export function PeriodSkeleton({ title }: { title: string }) {
 export function PeriodScreen({
   title,
   linkKey,
-  pending = <PeriodSkeleton title={title} />,
   children,
 }: {
   title: string;
   linkKey: string;
-  pending?: ReactNode;
   children: (reset: () => void) => ReactNode;
 }) {
   return (
@@ -291,7 +289,7 @@ export function PeriodScreen({
         <QueryBoundary
           key={linkKey}
           reset={reset}
-          pending={pending}
+          pending={<PeriodSkeleton title={title} />}
           error={(retry) => (
             <ReportPage title={title}>
               <LoadError message={`Could not load ${title}.`} retry={retry} />
