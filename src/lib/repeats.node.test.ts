@@ -162,8 +162,9 @@ test('a repeat with no note and no Category is Uncategorized', () => {
   );
 });
 
-test('a month with one usual payment and one other Expense at another amount counts', () => {
+test('a month with a total far from the usual amount does not stop a repeat in the other 3 months', () => {
   const expenses = [
+    expense(day(2025, 11, 12), 80_000, 'Netflix'),
     expense(day(2025, 12, 12), 80_000, 'Netflix'),
     expense(day(2026, 1, 12), 80_000, 'Netflix'),
     expense(day(2026, 1, 20), 300_000, 'Netflix'),
@@ -172,5 +173,83 @@ test('a month with one usual payment and one other Expense at another amount cou
   assert.deepEqual(
     findRepeats(expenses, months).map((repeat) => [repeat.name, repeat.usualMinor]),
     [['Netflix', 80_000]],
+  );
+});
+
+test('a payment in two parts is one repeat with the total, due on the day of the last part', () => {
+  const rent = (date: number, amountMinor: number) =>
+    expense(date, amountMinor, null, { categoryId: 3, categoryName: 'Rent' });
+  const expenses = [
+    rent(day(2025, 12, 1), 2_000_000),
+    rent(day(2025, 12, 8), 500_000),
+    rent(day(2026, 1, 2), 2_000_000),
+    rent(day(2026, 1, 10), 500_000),
+    rent(day(2026, 2, 1), 2_000_000),
+    rent(day(2026, 2, 9), 500_000),
+  ];
+  assert.deepEqual(
+    findRepeats(expenses, months).map((repeat) => [
+      repeat.name,
+      repeat.usualMinor,
+      repeat.usualOffset,
+    ]),
+    [['Rent', 2_500_000, 8]],
+  );
+});
+
+test('a payment near the first day of the month counts in the month that it is nearest to', () => {
+  const expenses = [
+    expense(day(2025, 11, 1), 50_000, 'Gym'),
+    expense(day(2025, 12, 1), 50_000, 'Gym'),
+    expense(day(2025, 12, 31), 50_000, 'Gym'),
+    expense(day(2026, 2, 1), 50_000, 'Gym'),
+  ];
+  assert.deepEqual(
+    findRepeats(expenses, months).map((repeat) => [repeat.name, repeat.usualOffset]),
+    [['Gym', 0]],
+  );
+});
+
+test('a month with more than 3 Expenses of the group does not count', () => {
+  const coffee = (month: number, year = 2026) =>
+    [3, 10, 17, 24].map((date) => expense(day(year, month, date), 2_000, 'Coffee'));
+  const expenses = [...coffee(12, 2025), ...coffee(1), ...coffee(2)];
+  assert.deepEqual(findRepeats(expenses, months), []);
+});
+
+test('a month with 3 Expenses of the group counts, and the usual amount is their total', () => {
+  const expenses = [12, 1, 2].flatMap((month) => {
+    const year = month === 12 ? 2025 : 2026;
+    return [
+      expense(day(year, month, 1), 1_000, 'Tuition'),
+      expense(day(year, month, 8), 1_000, 'Tuition'),
+      expense(day(year, month, 15), 500, 'Tuition'),
+    ];
+  });
+  assert.deepEqual(
+    findRepeats(expenses, months).map((repeat) => [repeat.usualMinor, repeat.usualOffset]),
+    [[2_500, 14]],
+  );
+});
+
+test('a payment with its last part early in the next month is due on the day of that part', () => {
+  const expenses = [
+    [day(2025, 11, 25), day(2025, 12, 2)],
+    [day(2025, 12, 25), day(2026, 1, 2)],
+    [day(2026, 1, 25), day(2026, 2, 2)],
+  ].flatMap(([first, last]) => [expense(first, 10_000, 'Rent'), expense(last, 5_000, 'Rent')]);
+  assert.deepEqual(
+    findRepeats(expenses, months).map((repeat) => [repeat.usualMinor, repeat.usualOffset]),
+    [[15_000, 1]],
+  );
+});
+
+test('a payment usually on the 1st, once paid on the 31st, counts for the month that it is nearest to', () => {
+  const expenses = [day(2025, 11, 1), day(2025, 12, 31), day(2026, 2, 1)].map((date) =>
+    expense(date, 50_000, 'Gym'),
+  );
+  assert.deepEqual(
+    findRepeats(expenses, months).map((repeat) => [repeat.name, repeat.usualOffset]),
+    [['Gym', 0]],
   );
 });

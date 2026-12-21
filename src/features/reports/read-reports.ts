@@ -13,7 +13,7 @@ import {
   type RepeatChoice,
   type RepeatDecision,
 } from '@/lib/repeat-store';
-import type { Repeat, RepeatExpense } from '@/lib/repeats';
+import { ownMonthShift, reportRange, type Repeat, type RepeatExpense } from '@/lib/repeats';
 import { parsePeriodSetting } from '../home/period.ts';
 import type { NetWorthAccount, NetWorthInput } from './net-worth.ts';
 import { parseFiscalStart, type RangeSettings, type ReportRange } from './range.ts';
@@ -150,8 +150,9 @@ export async function savingsByRange(
 }
 
 /**
- * The Expenses of the repeat rule in the month of the page and the months `before` it, and the
- * repeats that the user chose. With an Account, only the Expenses of that Account.
+ * The Expenses of the repeat rule in the month of the page and the months `before` it, with the
+ * days around them that the own months of a repeat can reach, and the repeats that the user
+ * chose. With an Account, only the Expenses of that Account.
  */
 export type RegularReport = {
   month: DayRange;
@@ -176,7 +177,11 @@ export async function regularReport(
       LEFT JOIN categories c ON c.id = tx.categoryId
       WHERE t.date >= ? AND t.date < ? ${accountId === null ? '' : 'AND t.accountId = ?'}
       ORDER BY t.date, t.id`,
-      [before.at(-1)!.start, month.end, ...(accountId === null ? [] : [accountId])],
+      [
+        reportRange({ month, before }).start - ownMonthShift,
+        month.end + ownMonthShift,
+        ...(accountId === null ? [] : [accountId]),
+      ],
     ),
     readRepeatChoices(db),
   ]);

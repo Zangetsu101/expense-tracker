@@ -12,15 +12,30 @@ import { PeriodPage, periodAnchor, type PeriodContent } from './period-page.tsx'
 import { regularQuery, regularReportsKey } from './queries.ts';
 import { chooseRepeat } from './read-reports.ts';
 import { noRepeatsText, paidText, repeatRuleText, suggestionsStartText } from './report-text.ts';
-import { regularMonth, type PaymentStatus, type RegularMonth } from './regular.ts';
+import { isOverdue, regularMonth, type PaymentStatus, type RegularMonth } from './regular.ts';
 import { c, Card, Heading, Note, ReadsRefreshAlert } from './view.tsx';
 
-const statusDisplay: Record<PaymentStatus['kind'], { text: (day: string) => string; dot: string }> =
-  {
-    paid: { text: (day) => `Paid ${day}`, dot: c.accent },
-    due: { text: (day) => `Due about ${day}`, dot: c.liquid },
-    late: { text: (day) => `Not seen yet · usually by ${day}`, dot: c.warning },
-  };
+function dotColor(status: PaymentStatus) {
+  if (status.kind === 'paid') return c.accent;
+  return isOverdue(status) ? c.warning : c.liquid;
+}
+
+/** The line about the status of a repeat, such as "Paid 12 Mar". */
+function statusText(status: PaymentStatus, repeat: Repeat, currency: string) {
+  const day = shortDay(status.day);
+  switch (status.kind) {
+    case 'paid':
+      return `Paid ${day}`;
+    case 'part': {
+      const paidOfUsual = `${formatBalance(status.paidMinor, currency)} of ${formatBalance(repeat.usualMinor, currency)}`;
+      return `${paidOfUsual} paid · rest usually by ${day}`;
+    }
+    case 'due':
+      return `Due about ${day}`;
+    case 'late':
+      return `Not seen yet · usually by ${day}`;
+  }
+}
 
 /** A button with a short text, such as ✓, and a label for screen readers. */
 function ChoiceButton({
@@ -118,21 +133,18 @@ function RegularList({
       <Heading>Regular</Heading>
       {month.regular.length === 0 && <Note>No regular payments yet.</Note>}
       {month.regular.map(({ repeat, status }) => {
-        const display = statusDisplay[status.kind];
-        const amountMinor = status.kind === 'paid' ? status.amountMinor : repeat.usualMinor;
-        let amountColor: string = c.text;
-        if (status.kind === 'late') amountColor = c.warning;
-        else if (status.kind === 'paid' && amountMinor !== repeat.usualMinor)
-          amountColor = c.warning;
+        const amountMinor = status.kind === 'paid' ? status.paidMinor : repeat.usualMinor;
+        const warn =
+          isOverdue(status) || (status.kind === 'paid' && amountMinor !== repeat.usualMinor);
         return (
           <RepeatRow
             key={repeatId(repeat)}
             name={repeat.name}
-            detail={withCategory(repeat, display.text(shortDay(status.day)))}
+            detail={withCategory(repeat, statusText(status, repeat, currency))}
             status={{
               amount: formatBalance(amountMinor, currency),
-              color: amountColor,
-              dot: display.dot,
+              color: warn ? c.warning : c.text,
+              dot: dotColor(status),
             }}
           >
             <ChoiceButton
