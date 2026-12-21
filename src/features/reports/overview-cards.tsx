@@ -23,9 +23,25 @@ import {
 } from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { ChangeBars, LineChart, ProgressMarks } from './charts.tsx';
-import { investmentQuery, rangeReportQuery, trendQuery, worthQuery } from './queries.ts';
+import {
+  investmentQuery,
+  rangeReportQuery,
+  regularQuery,
+  trendQuery,
+  worthQuery,
+} from './queries.ts';
 import type { WorthAtDay } from './read-reports.ts';
-import { aboveText, byDayText, pastPaceText, returnText, signed } from './report-text.ts';
+import { regularMonth, type RegularMonth } from './regular.ts';
+import {
+  aboveText,
+  byDayText,
+  pastPaceText,
+  noRepeatsText,
+  paidText,
+  returnText,
+  signed,
+  suggestionsStartText,
+} from './report-text.ts';
 import { c, categoryName, Note, RefreshAlert } from './view.tsx';
 
 const pictureSize = { width: 96, height: 44 };
@@ -56,6 +72,8 @@ function worthDays({ anchor, monthStart }: MonthScope) {
 }
 
 export const cardWorthQuery = (scope: MonthScope) => worthQuery(worthDays(scope));
+export const cardRegularQuery = ({ monthStart, anchor }: MonthScope) =>
+  regularQuery(null, monthStart, anchor);
 export const cardInvestmentQuery = ({ anchor, monthStart }: MonthScope) =>
   investmentQuery(anchor, monthStart);
 
@@ -452,6 +470,73 @@ export function SummaryCard({ scope }: { scope: MonthScope }) {
         }
         onPress={() => router.push(summaryHref(scope.period.start))}
       />
+    </WithRefresh>
+  );
+}
+
+/** The texts of the Regular payments card with confirmed repeats. */
+function regularTexts(month: RegularMonth, scope: MonthScope) {
+  const money = (minor: number) => formatBalance(minor, scope.mainCurrency);
+  if (!scope.current)
+    return { head: `${money(month.paidMinor)} paid`, note: paidText(month, { late: 'none' }) };
+  return { head: `${money(month.usualMinor)} a month`, note: paidText(month, { late: 'name' }) };
+}
+
+export function RegularCard({ scope }: { scope: MonthScope }) {
+  const focused = useScreenFocused();
+  const read = useSuspenseQuery({ ...cardRegularQuery(scope), subscribed: focused });
+  const month = regularMonth(read.data, scope.mainCurrency, scope.anchor);
+  const open = () =>
+    router.push(trendHref('regular', undefined, scope.mainCurrency, { start: scope.period.start }));
+  const title = 'Regular payments';
+  let card: ReactNode;
+  if (month.regular.length > 0) {
+    const { head, note } = regularTexts(month, scope);
+    card = (
+      <OverviewCard
+        title={title}
+        head={head}
+        note={note}
+        picture={<ProgressMarks done={month.paidCount} total={month.regular.length} />}
+        onPress={open}
+      />
+    );
+  } else if (month.suggested.length > 0) {
+    const count = month.suggested.length;
+    card = (
+      <OverviewCard
+        title={title}
+        head={`${count} ${count === 1 ? 'repeat' : 'repeats'} to check`}
+        note={month.suggested.map((repeat) => repeat.name).join(', ')}
+        picture={<ProgressMarks done={0} total={count} />}
+        quiet
+        onPress={open}
+      />
+    );
+  } else if (month.needed > 0)
+    card = (
+      <NotEnoughCard
+        title={title}
+        head="Nothing yet"
+        note={suggestionsStartText(month.needed)}
+        needed={month.needed}
+        onPress={open}
+      />
+    );
+  else
+    card = (
+      <OverviewCard
+        title={title}
+        head="Nothing to check"
+        note={noRepeatsText}
+        picture={null}
+        quiet
+        onPress={open}
+      />
+    );
+  return (
+    <WithRefresh title={title} reads={[read]}>
+      {card}
     </WithRefresh>
   );
 }

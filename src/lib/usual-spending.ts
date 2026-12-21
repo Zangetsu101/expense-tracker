@@ -1,4 +1,4 @@
-import { monthCycle, weekStart, type DayRange } from './periods.ts';
+import { inRange, monthCycle, weekStart, type DayRange } from './periods.ts';
 import type { SpendRow } from './reports';
 
 export type PeriodKind = 'week' | 'month';
@@ -70,9 +70,7 @@ function baseline(rows: SpendRow[], past: DayRange[]) {
   let count = 0;
   used.forEach((period, index) => {
     // A refund can bring a month's net spending to zero. The month still had an Expense.
-    const spent = rows.some(
-      (row) => row.date >= period.start && row.date < period.end && row.amountMinor >= 0,
-    );
+    const spent = rows.some((row) => inRange(row.date, period) && row.amountMinor >= 0);
     if (spent) count = index + 1;
   });
   return { periods: used.slice(0, count), needed: Math.max(0, minimumPeriods - count) };

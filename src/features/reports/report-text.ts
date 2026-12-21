@@ -1,7 +1,9 @@
 import { formatBalance } from '@/lib/transaction-format';
 import type { DayRange } from '@/lib/periods';
+import { minRepeatMonths, repeatWindow } from '@/lib/repeats';
 import type { PeriodKind, ReadyPace } from '@/lib/usual-spending';
 import { rangeTitle } from './range.ts';
+import type { RegularMonth } from './regular.ts';
 
 /** The return as a percent of the money put in, such as "+17.9%". With nothing put in, null. */
 function returnPercent(returnMinor: number, putInMinor: number) {
@@ -51,4 +53,31 @@ export function pastPaceText(pace: ReadyPace, kind: PeriodKind, currency: string
     head: aboveText(pace.spentMinor, pace.usualFullMinor, currency),
     note: `Spent ${money(pace.spentMinor)} · usual ${kind} ${money(pace.usualFullMinor)}`,
   };
+}
+
+/** The rule of the repeats, such as "3 of the last 4 months". */
+export const repeatRuleText = `${minRepeatMonths} of the last ${repeatWindow} months`;
+
+/** "Suggestions start after 2 more full months", for Regular payments with little history. */
+export const suggestionsStartText = (needed: number) =>
+  `Suggestions start after ${needed} more full ${needed === 1 ? 'month' : 'months'}`;
+
+/** The note when no repeat waits for a choice. Dismissed repeats are not new. */
+export const noRepeatsText = `No new repeats in ${repeatRuleText}`;
+
+/**
+ * "1 of 3 paid in March · 1 not seen yet". Without `monthName`, the text has no month. With
+ * `late: 'name'`, one late repeat shows its name. With `late: 'none'`, the late repeats do not
+ * show.
+ */
+export function paidText(
+  month: RegularMonth,
+  { monthName, late = 'count' }: { monthName?: string; late?: 'count' | 'name' | 'none' } = {},
+) {
+  const paid = `${month.paidCount} of ${month.regular.length} paid`;
+  const text = monthName ? `${paid} in ${monthName}` : paid;
+  if (late === 'none' || month.lateCount === 0) return text;
+  const lateRepeat = month.regular.find(({ status }) => status.kind === 'late')!;
+  const what = late === 'name' && month.lateCount === 1 ? lateRepeat.repeat.name : month.lateCount;
+  return `${text} · ${what} not seen yet`;
 }

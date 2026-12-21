@@ -23,9 +23,13 @@ import {
 import { failQueries, holdQueries, holdQueriesAfterNextCommit } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { localNoon } from '@/test/days';
+import { createQueryClient } from '@/lib/query-client';
 import { cachedReads, fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
 import { savePeriodSetting } from '../home/read-home.ts';
+import { regularQuery } from './queries.ts';
+import { chooseRepeat } from './read-reports.ts';
+import { regularMonth } from './regular.ts';
 import { ReportsScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -83,7 +87,8 @@ const card = (name: string | RegExp) => screen.findByRole('button', { name });
 const month = (name: string) => screen.findByRole('header', { name: new RegExp(`^${name},`) });
 
 test.each([
-  ['spending', 'spending', ['range', 'trend']],
+  ['spending', 'spending', ['range', 'regular', 'trend']],
+  ['Regular payments', 'repeats', ['regular']],
   ['Net worth', 'worth', ['worth']],
   ['Investments', 'investments', ['investments']],
 ] as const)(
@@ -106,7 +111,7 @@ test('first load shows a skeleton for each card and then the cards', async () =>
   const read = holdQueries();
   await renderScreen();
 
-  for (const name of ['Pace', 'Movers', 'Month summary', 'Net worth'])
+  for (const name of ['Pace', 'Movers', 'Month summary', 'Regular payments', 'Net worth'])
     expect(screen.getByLabelText(`Loading ${name}`)).toBeOnTheScreen();
   await act(async () => read.release());
 
@@ -509,8 +514,8 @@ test('Net worth keeps the old saved amount when a refresh of the month totals fa
 
   const stop = failQueries(offline, reportsReadTables.spending);
   await act(() => addIncome(cash, 1000, localNoon(2026, 3, 14)));
-  // Pace, Movers, Month summary and Net worth all read the spending table.
-  await waitFor(() => expect(screen.getAllByText('Could not refresh this card.')).toHaveLength(4));
+  // Pace, Movers, Month summary, Regular payments and Net worth all read the spending table.
+  await waitFor(() => expect(screen.getAllByText('Could not refresh this card.')).toHaveLength(5));
   expect(
     screen.getByRole('button', {
       name: 'Net worth, ≈ $109.00, +$109.00 this month · saved $99.00, $95.00 + €7.00 at $2.00',
@@ -768,4 +773,111 @@ test('the first load starts the read of report settings while the read of Accoun
   );
   await act(async () => accountsHold.release());
   expect(await card(/^Net worth, /)).toBeOnTheScreen();
+});
+
+describe('Regular payments card', () => {
+  const bill = (note: string) => ({ categoryId: groceries, note });
+  /** These days of December, January and February. */
+  const billDays = (date: number) => [
+    localNoon(2025, 12, date),
+    localNoon(2026, 1, date),
+    localNoon(2026, 2, date),
+  ];
+
+  /** Confirms the repeats that the rule suggests in March, as the Regular payments page does. */
+  async function confirmSuggested() {
+    const today = epochDay(now);
+    const report = await createQueryClient().fetchQuery(regularQuery(null, 1, today));
+    for (const repeat of regularMonth(report, 'USD', today).suggested)
+      await chooseRepeat(repeat, 'CONFIRMED');
+  }
+
+  test('with little history, the card says when suggestions start', async () => {
+    await addMarch();
+    await renderScreen();
+
+    expect(
+      await card('Regular payments, Nothing yet, Suggestions start after 3 more full months'),
+    ).toBeOnTheScreen();
+  });
+
+  test('with enough history and no repeats, the card says so', async () => {
+    const [december, january, february] = billDays(5);
+    await addExpense(cash, 1000, december, bill('Repair'));
+    await addExpense(cash, 4000, january, bill('Repair'));
+    await addExpense(cash, 9000, february, bill('Repair'));
+    await renderScreen();
+
+    expect(
+      await card('Regular payments, Nothing to check, No new repeats in 3 of the last 4 months'),
+    ).toBeOnTheScreen();
+  });
+
+  test('with no confirmed repeat, the card names the repeats to check', async () => {
+    await addExpenses(cash, 2000, bill('Link3'), ...billDays(5));
+    await renderScreen();
+
+    expect(await card('Regular payments, 1 repeat to check, Link3')).toBeOnTheScreen();
+  });
+
+  test('with two repeats to check, the card counts them', async () => {
+    await addExpenses(cash, 1500, bill('Gym'), ...billDays(3));
+    await addExpenses(cash, 2000, bill('Link3'), ...billDays(5));
+    await renderScreen();
+
+    expect(await card('Regular payments, 2 repeats to check, Gym, Link3')).toBeOnTheScreen();
+  });
+
+  test('a confirmed repeat shows the usual month and what is paid, and the card opens its page', async () => {
+    const user = userEvent.setup();
+    await addExpenses(cash, 2000, bill('Link3'), ...billDays(5));
+    await confirmSuggested();
+    await renderScreen();
+
+    await user.press(
+      await card('Regular payments, $20.00 a month, 0 of 1 paid · Link3 not seen yet'),
+    );
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: '/reports/regular',
+      params: { currency: 'USD', start: '20513' },
+    });
+
+    await user.press(screen.getByRole('button', { name: 'Previous month' }));
+    expect(await card('Regular payments, $20.00 paid, 1 of 1 paid')).toBeOnTheScreen();
+  });
+
+  test('with no late repeat, the card shows only what is paid', async () => {
+    await addExpenses(cash, 25000, bill('Rent'), ...billDays(20));
+    await confirmSuggested();
+    await renderScreen();
+
+    expect(await card('Regular payments, $250.00 a month, 0 of 1 paid')).toBeOnTheScreen();
+  });
+
+  test('in a past month, the card shows the paid amount and no late repeats', async () => {
+    const user = userEvent.setup();
+    const [december, january] = billDays(5);
+    await addExpenses(cash, 2000, bill('Link3'), december, january);
+    await addExpense(cash, 2200, localNoon(2026, 2, 5), bill('Link3'));
+    const rentDays = [localNoon(2025, 11, 20), localNoon(2025, 12, 20), localNoon(2026, 1, 20)];
+    await addExpenses(cash, 25000, bill('Rent'), ...rentDays);
+    await confirmSuggested();
+    await renderScreen();
+    await card('Regular payments, $270.00 a month, 0 of 2 paid · Link3 not seen yet');
+
+    await user.press(screen.getByRole('button', { name: 'Previous month' }));
+
+    expect(await card('Regular payments, $22.00 paid, 1 of 2 paid')).toBeOnTheScreen();
+  });
+
+  test('with two late repeats, the card counts them', async () => {
+    await addExpenses(cash, 1500, bill('Gym'), ...billDays(3));
+    await addExpenses(cash, 2000, bill('Link3'), ...billDays(5));
+    await confirmSuggested();
+    await renderScreen();
+
+    expect(
+      await card('Regular payments, $35.00 a month, 0 of 2 paid · 2 not seen yet'),
+    ).toBeOnTheScreen();
+  });
 });

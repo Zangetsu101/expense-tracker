@@ -7,7 +7,8 @@
 export const reportsReadTables = {
   /**
    * All reads of Income and spending: the range report, the spending history of Pace and Movers,
-   * and the Expenses and the bars of the Savings rate on the Month summary page.
+   * the Expenses and the bars of the Savings rate on the Month summary page, and the Expenses of
+   * Regular payments.
    */
   spending: { table: 'report_transactions' },
   /** The Expenses with their Tags, for the Tag and Size splits of the Month summary page. */
@@ -18,4 +19,6 @@ export const reportsReadTables = {
   worth: { table: 'worth_days' },
   /** The Investments and their months, for the Investments card and page. */
   investments: { table: 'investment_months' },
+  /** The repeats that the user confirmed or dismissed, for Regular payments. */
+  repeats: { table: 'repeat_choices' },
 };

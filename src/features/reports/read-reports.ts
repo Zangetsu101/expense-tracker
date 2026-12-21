@@ -5,6 +5,15 @@ import { database, isFavoriteSql } from '@/lib/database';
 import { lendingEntryRows } from '@/lib/ledger-store';
 import { investmentBalances } from '@/lib/investments';
 import { getDisplayRate } from '@/lib/display-rate-store';
+import type { DayRange } from '@/lib/periods';
+import {
+  readRepeatChoices,
+  removeRepeatChoice,
+  saveRepeatChoice,
+  type RepeatChoice,
+  type RepeatDecision,
+} from '@/lib/repeat-store';
+import type { Repeat, RepeatExpense } from '@/lib/repeats';
 import { parsePeriodSetting } from '../home/period.ts';
 import type { NetWorthAccount, NetWorthInput } from './net-worth.ts';
 import { parseFiscalStart, type RangeSettings, type ReportRange } from './range.ts';
@@ -138,4 +147,45 @@ export async function savingsByRange(
     GROUP BY r.start, a.currencyCode`,
     accountId === undefined ? [JSON.stringify(ranges)] : [JSON.stringify(ranges), accountId],
   );
+}
+
+/**
+ * The Expenses of the repeat rule in the month of the page and the months `before` it, and the
+ * repeats that the user chose. With an Account, only the Expenses of that Account.
+ */
+export type RegularReport = {
+  month: DayRange;
+  before: DayRange[];
+  expenses: RepeatExpense[];
+  choices: RepeatChoice[];
+  accountId: number | null;
+};
+
+export async function regularReport(
+  month: DayRange,
+  before: DayRange[],
+  accountId: number | null,
+): Promise<RegularReport> {
+  const db = await database();
+  const [expenses, choices] = await Promise.all([
+    db.getAllAsync<RepeatExpense>(
+      `SELECT t.date, tx.categoryId, c.name AS categoryName, tx.note, a.currencyCode,
+        t.spendingMinor AS amountMinor
+      FROM report_transactions t JOIN transactions tx ON tx.id = t.id AND tx.kind = 'EXPENSE'
+      JOIN accounts a ON a.id = t.accountId
+      LEFT JOIN categories c ON c.id = tx.categoryId
+      WHERE t.date >= ? AND t.date < ? ${accountId === null ? '' : 'AND t.accountId = ?'}
+      ORDER BY t.date, t.id`,
+      [before.at(-1)!.start, month.end, ...(accountId === null ? [] : [accountId])],
+    ),
+    readRepeatChoices(db),
+  ]);
+  return { month, before, expenses, choices, accountId };
+}
+
+/** Confirms or dismisses a repeat. With `null`, it removes the choice. */
+export async function chooseRepeat(repeat: Repeat, choice: RepeatDecision) {
+  const db = await database();
+  if (choice) await saveRepeatChoice(db, repeat, choice);
+  else await removeRepeatChoice(db, repeat);
 }
