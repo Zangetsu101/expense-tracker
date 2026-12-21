@@ -607,25 +607,26 @@ test('Archived sheet offers Delete account only for empty archived Accounts', as
   expect(screen.queryByRole('button', { name: 'Bank, archived' })).not.toBeOnTheScreen();
 });
 
+function AccountsFocusHost() {
+  const [, setTick] = useState(0);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Sync focus"
+        onPress={() => setTick((n) => n + 1)}
+      />
+      <TabFocusProvider>
+        <AccountsScreen />
+      </TabFocusProvider>
+    </>
+  );
+}
+
 test('unfocused Accounts tab skips refetches on data change and refetches when focus returns', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Bank'));
-  function FocusHost() {
-    const [, setTick] = useState(0);
-    return (
-      <>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sync focus"
-          onPress={() => setTick((n) => n + 1)}
-        />
-        <TabFocusProvider>
-          <AccountsScreen />
-        </TabFocusProvider>
-      </>
-    );
-  }
-  const view = await renderWithQueries(<FocusHost />);
+  const view = await renderWithQueries(<AccountsFocusHost />);
   await screen.findByRole('button', { name: 'Bank' });
   expect(screen.getByText('0 people')).toBeOnTheScreen();
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
@@ -648,8 +649,40 @@ test('unfocused Accounts tab skips refetches on data change and refetches when f
   expect(screen.getByText('0 people')).toBeOnTheScreen();
   await act(async () => personRefresh.release());
 
-  mockFocused = true;
-  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  const refresh = holdQueries();
+  try {
+    mockFocused = true;
+    await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+    await waitFor(() => expect(view.client.isFetching()).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: 'Bank' })).toBeEnabled();
+  } finally {
+    await act(async () => refresh.release());
+  }
   expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
   expect(await screen.findByText('1 person')).toBeOnTheScreen();
+});
+
+test('returning focus to Accounts without a data change does not refetch or disable rows', async () => {
+  const user = userEvent.setup();
+  await replaceAccounts(liquid('Bank'));
+  const view = await renderWithQueries(<AccountsFocusHost />);
+  await screen.findByRole('button', { name: 'Bank' });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  mockFocused = false;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  // Past useSuspenseQuery's 1 s minimum stale window.
+  const dateNow = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2_000);
+  const read = holdQueries();
+  try {
+    mockFocused = true;
+    await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(view.client.isFetching()).toBe(0);
+    expect(screen.getByRole('button', { name: 'Bank' })).toBeEnabled();
+  } finally {
+    dateNow.mockRestore();
+    await act(async () => read.release());
+  }
 });

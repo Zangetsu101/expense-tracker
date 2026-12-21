@@ -74,7 +74,7 @@ export default function CategoriesScreen() {
         pending={<CategoriesSkeleton />}
         error={(retry) => <CategoriesError retry={retry} />}
       >
-        <CategoriesContent dismissals={dismissals.isFetching ? undefined : dismissals.data} />
+        <CategoriesContent dismissals={dismissals.data} />
       </QueryBoundary>
     </CategoriesLayout>
   );

@@ -153,39 +153,73 @@ test('choosing an editor suggestion fills the Emoji field and waits for Save', a
   });
 });
 
+function CategoriesFocusHost() {
+  const [, setTick] = useState(0);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Sync focus"
+        onPress={() => setTick((n) => n + 1)}
+      />
+      <TabFocusProvider>
+        <CategoriesScreen />
+      </TabFocusProvider>
+    </>
+  );
+}
+
 test('unfocused Categories tab skips refetches on data change and refetches when focus returns', async () => {
   const user = userEvent.setup();
-  await addCategory('Lunch', 'EXPENSE');
-  function FocusHost() {
-    const [, setTick] = useState(0);
-    return (
-      <>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sync focus"
-          onPress={() => setTick((n) => n + 1)}
-        />
-        <TabFocusProvider>
-          <CategoriesScreen />
-        </TabFocusProvider>
-      </>
-    );
-  }
-  const view = await renderWithQueries(<FocusHost />);
-  await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
+  await addCategory('Salary', 'INCOME');
+  const view = await renderWithQueries(<CategoriesFocusHost />);
+  await screen.findByRole('button', { name: 'Review suggested icons' });
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
 
   mockFocused = false;
   await user.press(screen.getByRole('button', { name: 'Sync focus' }));
-  const refresh = holdQueriesAfterNextCommit();
+  const commitRefresh = holdQueriesAfterNextCommit();
   await act(async () => {
     await createCategory({ name: 'Dinner', type: 'EXPENSE' });
   });
   expect(view.client.isFetching()).toBe(0);
   expect(screen.queryByRole('button', { name: /^Dinner, EXPENSE/ })).not.toBeOnTheScreen();
-  await act(async () => refresh.release());
+  await act(async () => commitRefresh.release());
 
-  mockFocused = true;
-  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  const focusRefresh = holdQueries();
+  try {
+    mockFocused = true;
+    await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+    await waitFor(() => expect(view.client.isFetching()).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: 'Review suggested icons' })).toBeOnTheScreen();
+  } finally {
+    await act(async () => focusRefresh.release());
+  }
   expect(await screen.findByRole('button', { name: /^Dinner, EXPENSE/ })).toBeOnTheScreen();
+});
+
+test('returning focus to Categories without a data change does not refetch or disable controls', async () => {
+  const user = userEvent.setup();
+  await addCategory('Salary', 'INCOME');
+  const view = await renderWithQueries(<CategoriesFocusHost />);
+  await screen.findByRole('button', { name: 'Review suggested icons' });
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  mockFocused = false;
+  await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+  // Past useSuspenseQuery's 1 s minimum stale window.
+  const dateNow = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2_000);
+  const read = holdQueries();
+  try {
+    mockFocused = true;
+    await user.press(screen.getByRole('button', { name: 'Sync focus' }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(view.client.isFetching()).toBe(0);
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Review suggested icons' })).toBeOnTheScreen();
+  } finally {
+    dateNow.mockRestore();
+    await act(async () => read.release());
+  }
 });

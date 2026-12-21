@@ -6,6 +6,8 @@ export function createQueryClient() {
       queries: {
         networkMode: 'always',
         retry: false,
+        // Local SQLite reads stay fresh until notifyDataChanged() invalidates them or the day key changes.
+        staleTime: Infinity,
         refetchOnWindowFocus: true,
         refetchOnReconnect: false,
       },

@@ -71,14 +71,13 @@ function AccountsActiveContent({
   const liquid = data.active.filter(isLiquidAccount);
   const cards = data.active.filter(isCreditCardAccount);
   const investments = data.active.filter(isInvestmentAccount);
-  const disabled = pending || isFetching;
   return (
     <>
       {!!error && !isFetching && <RefreshAlert retry={() => void refetch()} />}
       {data.active.length === 0 ? (
         <EmptyActiveAccounts
           hasArchived={data.archived.length > 0}
-          disabled={disabled}
+          disabled={pending}
           onAdd={onAdd}
         />
       ) : (
@@ -91,11 +90,11 @@ function AccountsActiveContent({
             rate={data.rate}
             onOpenDisplayRate={onOpenDisplayRate}
           />
-          <CashAndBanksSection accounts={liquid} disabled={disabled} onSelect={onSelect} />
+          <CashAndBanksSection accounts={liquid} disabled={pending} onSelect={onSelect} />
           <CreditCardsSection
             cards={cards}
             rate={data.rate}
-            disabled={disabled}
+            disabled={pending}
             onSelect={onSelect}
           />
           <InvestmentGroup investments={investments} rate={data.rate} />
@@ -314,7 +313,7 @@ export default function AccountsScreen() {
         {overview.data && (
           <ArchivedAccountsSection
             archived={overview.data.archived}
-            disabled={pending || overview.isFetching}
+            disabled={pending}
             onSelect={(account) => changeSheet({ kind: 'archived', account })}
           />
         )}
