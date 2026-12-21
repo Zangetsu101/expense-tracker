@@ -4,7 +4,6 @@ import { listAccounts } from '@/lib/database';
 export function accountsQuery() {
   return queryOptions({
     queryKey: ['accounts', 'list'],
-    staleTime: Infinity,
     queryFn: () => listAccounts(),
   });
 }

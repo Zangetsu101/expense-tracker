@@ -6,6 +6,7 @@ export function createQueryClient() {
       queries: {
         networkMode: 'always',
         retry: false,
+        staleTime: Infinity,
         refetchOnWindowFocus: true,
         refetchOnReconnect: false,
       },

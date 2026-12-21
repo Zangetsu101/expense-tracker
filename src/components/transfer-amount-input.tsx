@@ -91,7 +91,6 @@ export function TransferAmountInput({
     queryKey: ['transfer-rate', rateSession, source?.currencyCode, destination?.currencyCode],
     queryFn: () => loadFirstTransferRate(source!.currencyCode, destination!.currencyCode),
     enabled: cross && !savedRate,
-    staleTime: Infinity,
   });
   const [directions, setDirections] = useState<Record<string, { base: string; quote: string }>>({});
   const [state, setState] = useState<TransferAmounts>(() => ({

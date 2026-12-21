@@ -112,4 +112,10 @@ test('an unfocused tab skips refetches on data change and refetches when it rega
   mockFocused = true;
   await view.rerender(tree());
   expect(await screen.findByText('reads:2')).toBeOnTheScreen();
+
+  mockFocused = false;
+  await view.rerender(tree());
+  mockFocused = true;
+  await view.rerender(tree());
+  expect(reads).toBe(2);
 });

@@ -43,7 +43,6 @@ function CategoriesContent({ dismissals }: { dismissals?: string[] }) {
       <CategoryBrowser
         items={data}
         onSave={save}
-        disabled={isFetching}
         onReviewIcons={suggestions.length ? () => setReview(suggestions) : undefined}
         iconNotice={notice}
       />
@@ -74,7 +73,7 @@ export default function CategoriesScreen() {
         pending={<CategoriesSkeleton />}
         error={(retry) => <CategoriesError retry={retry} />}
       >
-        <CategoriesContent dismissals={dismissals.isFetching ? undefined : dismissals.data} />
+        <CategoriesContent dismissals={dismissals.data} />
       </QueryBoundary>
     </CategoriesLayout>
   );
