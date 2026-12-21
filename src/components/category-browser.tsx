@@ -39,14 +39,11 @@ const connector = { length: 14, radius: t.radius.elbow };
 export function CategoryBrowser({
   items,
   onSave,
-  disabled = false,
   onReviewIcons,
   iconNotice,
 }: {
   items: ManagedCategory[];
   onSave: (input: CreateCategoryInput, editing?: ManagedCategory) => Promise<void>;
-  /** Disables Add and Edit, for example while the items refresh. */
-  disabled?: boolean;
   onReviewIcons?: () => void;
   iconNotice?: string;
 }) {
@@ -429,8 +426,8 @@ export function CategoryBrowser({
           Browse categories
         </Text>
         <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: 8 }}>
-          {button('Add', () => add(selectedItem?.id ?? null), true, disabled)}
-          {button('Edit', edit, false, disabled || !selectedItem)}
+          {button('Add', () => add(selectedItem?.id ?? null), true)}
+          {button('Edit', edit, false, !selectedItem)}
         </View>
       </View>
       <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
@@ -465,7 +462,7 @@ export function CategoryBrowser({
         </Text>
         {onReviewIcons && (
           <View style={{ alignItems: 'flex-start' }}>
-            {button('Review suggested icons', onReviewIcons, false, disabled)}
+            {button('Review suggested icons', onReviewIcons)}
           </View>
         )}
         {!!iconNotice && (
