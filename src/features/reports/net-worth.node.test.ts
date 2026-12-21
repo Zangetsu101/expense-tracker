@@ -16,7 +16,7 @@ const hooks = registerHooks({
         }
       : next(specifier, context),
 });
-const { compositionBar, netWorth, worthGroups } = await import('./net-worth.ts');
+const { compositionBar, netWorth, worthGroups, worthWaterfall } = await import('./net-worth.ts');
 hooks.deregister();
 
 // Friday 13 November 2026.
@@ -296,3 +296,59 @@ test('the composition bar shows the amount owed on Credit Cards as a part of the
     INVESTMENT: 0,
   });
 });
+
+test('the waterfall of a month goes from the start through saving and the market to the end', () => {
+  assert.deepEqual(
+    worthWaterfall({
+      startMinor: 100_000,
+      endMinor: 171_000,
+      savedMinor: 57_600,
+      marketMinor: 13_400,
+    }),
+    [
+      { kind: 'start', fromMinor: 0, toMinor: 100_000 },
+      { kind: 'saved', fromMinor: 100_000, toMinor: 157_600 },
+      { kind: 'market', fromMinor: 157_600, toMinor: 171_000 },
+      { kind: 'end', fromMinor: 0, toMinor: 171_000 },
+    ],
+  );
+});
+
+test('the waterfall puts the rest of the change in Other', () => {
+  // Lending and Transactions that reports leave out moved the total by −4,800.
+  assert.deepEqual(
+    worthWaterfall({ startMinor: 100_000, endMinor: 136_000, savedMinor: 40_800, marketMinor: 0 }),
+    [
+      { kind: 'start', fromMinor: 0, toMinor: 100_000 },
+      { kind: 'saved', fromMinor: 100_000, toMinor: 140_800 },
+      { kind: 'market', fromMinor: 140_800, toMinor: 140_800 },
+      { kind: 'other', fromMinor: 140_800, toMinor: 136_000 },
+      { kind: 'end', fromMinor: 0, toMinor: 136_000 },
+    ],
+  );
+});
+
+for (const [roundingMinor, endMinor, other] of [
+  [1, 140_800, undefined],
+  [1, 140_801, undefined],
+  [1, 140_802, { kind: 'other', fromMinor: 140_800, toMinor: 140_802 }],
+  [1, 140_798, { kind: 'other', fromMinor: 140_800, toMinor: 140_798 }],
+  [2, 140_801, undefined],
+  [2, 140_802, undefined],
+  [2, 140_803, { kind: 'other', fromMinor: 140_800, toMinor: 140_803 }],
+  [2, 140_797, { kind: 'other', fromMinor: 140_800, toMinor: 140_797 }],
+] as const) {
+  test(`with a rounding limit of ${roundingMinor}, an end of ${endMinor} after 140800 ${other ? 'shows' : 'has no'} Other`, () => {
+    const steps = worthWaterfall({
+      startMinor: 100_000,
+      endMinor,
+      savedMinor: 40_800,
+      marketMinor: 0,
+      roundingMinor,
+    });
+    assert.deepEqual(
+      steps.find((step) => step.kind === 'other'),
+      other,
+    );
+  });
+}

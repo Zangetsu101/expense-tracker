@@ -525,7 +525,11 @@ export function NetWorthCard({ scope }: { scope: MonthScope }) {
             ))}
           </View>
         }
-        onPress={() => router.push(trendHref('net-worth', undefined, scope.mainCurrency))}
+        onPress={() =>
+          router.push(
+            trendHref('net-worth', undefined, scope.mainCurrency, { start: scope.period.start }),
+          )
+        }
       />
     </WithRefresh>
   );
