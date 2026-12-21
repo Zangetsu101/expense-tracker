@@ -374,6 +374,11 @@ test('a card opens its page on the month of the overview', async () => {
     pathname: '/reports/movers',
     params: { currency: 'USD', start: '20485' },
   });
+  await user.press(await card(/^Net worth, /));
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: '/reports/net-worth',
+    params: { currency: 'USD', start: '20485' },
+  });
 });
 
 test('a step to a new month shows all new cards when the slowest read is ready', async () => {

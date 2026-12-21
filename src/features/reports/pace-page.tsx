@@ -1,9 +1,9 @@
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { shortDay } from '@/lib/periods';
 import { paceResult, usualPeriods, type PeriodKind, type ReadyPace } from '@/lib/usual-spending';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
-import { LineChart } from './charts.tsx';
+import { LineChart, useCardChartWidth } from './charts.tsx';
 import { Headline, Line, NotEnough, thousands } from './page-parts.tsx';
 import { AccountTitle } from '@/components/account-sheet';
 import { PeriodPage, usePeriodHistory, type PeriodContent } from './period-page.tsx';
@@ -44,7 +44,7 @@ function endNote(pace: ReadyPace, kind: PeriodKind) {
 function PaceView(props: PeriodContent) {
   const { kind, request } = props;
   const { range: period, currency } = request;
-  const { width } = useWindowDimensions();
+  const chartWidth = useCardChartWidth();
   const { current, anchor, read, texts, scopeLine, refreshAlert } = usePeriodHistory(props);
   const pace = paceResult(read.data.rows, read.data.periods, anchor, currency);
   const money = (minor: number) => formatBalance(minor, currency);
@@ -76,7 +76,7 @@ function PaceView(props: PeriodContent) {
       <Headline label={scopeLine} head={head} color={color} note={note} />
       <Card>
         <LineChart
-          width={width - 2 * theme.spacing.xl - 2 * theme.spacing.lg}
+          width={chartWidth}
           height={180}
           slots={pace.length}
           zeroBased

@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import {
   QueryErrorResetBoundary,
   useSuspenseQueries,
@@ -159,49 +159,109 @@ function PeriodBody({
         )
       }
     >
-      <Stepper
+      <PeriodStepper
         unit={kind}
-        previousDisabled={first === null || period.start <= first}
-        nextDisabled={period.end > today}
-        onPrevious={() => change(() => setPeriod(periodOf(kind, period.start - 1, monthStart)))}
-        onNext={() => change(() => setPeriod(periodOf(kind, period.end, monthStart)))}
-      >
-        <PeriodTitle name={texts.name} dates={texts.dates}>
-          {muted && <PeriodSpinner />}
-        </PeriodTitle>
-      </Stepper>
+        period={period}
+        first={first}
+        today={today}
+        name={texts.name}
+        dates={texts.dates}
+        muted={muted}
+        onStep={(day) => change(() => setPeriod(periodOf(kind, day, monthStart)))}
+      />
       <ScopeCurrencySwitch
         currencies={currencies}
         currency={currency}
         onSelect={(code) => change(() => scope.chooseCurrency(code))}
       />
-      <QueryBoundary
-        reset={reset}
-        resetKey={key}
-        pending={<PageSkeleton />}
-        error={(retry) => <LoadError message={`Could not load ${title}.`} retry={retry} />}
-      >
-        <View
-          accessibilityElementsHidden={muted}
-          importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
-          style={{ gap: theme.spacing.lg, opacity: muted ? 0.4 : 1 }}
-        >
-          <Content
-            key={key}
-            title={title}
-            request={deferred}
-            account={deferredAccount}
-            kind={kind}
-            monthStart={monthStart}
-            today={today}
-          />
-        </View>
-      </QueryBoundary>
+      <PeriodBoundary title={title} reset={reset} resetKey={key} muted={muted}>
+        <Content
+          key={key}
+          title={title}
+          request={deferred}
+          account={deferredAccount}
+          kind={kind}
+          monthStart={monthStart}
+          today={today}
+        />
+      </PeriodBoundary>
     </ReportPage>
   );
 }
 
-function PeriodSkeleton({ title }: { title: string }) {
+/** The stepper of a period page, with the name of the period and a spinner while it loads. */
+export function PeriodStepper({
+  unit,
+  period,
+  first,
+  today,
+  name,
+  dates,
+  muted,
+  onStep,
+}: {
+  unit: PeriodKind;
+  period: DayRange;
+  /** The day of the first Transaction. The stepper does not go before its period. */
+  first: number | null;
+  today: number;
+  name: string;
+  dates: string;
+  muted: boolean;
+  /** Opens the period that has `day`. */
+  onStep: (day: number) => void;
+}) {
+  return (
+    <Stepper
+      unit={unit}
+      previousDisabled={first === null || period.start <= first}
+      nextDisabled={period.end > today}
+      onPrevious={() => onStep(period.start - 1)}
+      onNext={() => onStep(period.end)}
+    >
+      <PeriodTitle name={name} dates={dates}>
+        {muted && <PeriodSpinner />}
+      </PeriodTitle>
+    </Stepper>
+  );
+}
+
+/**
+ * The content of a period under its own boundary. While the next period loads, the content is
+ * `muted`: it dims, and screen readers skip it.
+ */
+export function PeriodBoundary({
+  title,
+  reset,
+  resetKey,
+  muted,
+  children,
+}: {
+  title: string;
+  reset: () => void;
+  resetKey: string;
+  muted: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <QueryBoundary
+      reset={reset}
+      resetKey={resetKey}
+      pending={<PageSkeleton />}
+      error={(retry) => <LoadError message={`Could not load ${title}.`} retry={retry} />}
+    >
+      <View
+        accessibilityElementsHidden={muted}
+        importantForAccessibility={muted ? 'no-hide-descendants' : 'auto'}
+        style={{ gap: theme.spacing.lg, opacity: muted ? 0.4 : 1 }}
+      >
+        {children}
+      </View>
+    </QueryBoundary>
+  );
+}
+
+export function PeriodSkeleton({ title }: { title: string }) {
   return (
     <ReportPage title={title}>
       <RangeHeaderSkeleton />
@@ -211,31 +271,51 @@ function PeriodSkeleton({ title }: { title: string }) {
 }
 
 /**
- * A Reports page for one month or one week, such as Pace. It has the title, the stepper, the
- * Currency switch, and `Content` for the period under one boundary.
- * The page opens on the period, the Account and the Currency of its link.
+ * The boundaries of a Reports screen. A link to the open screen can bring new params, with a new
+ * `linkKey`. Then the screen starts again from them.
  */
-export function PeriodPage(props: PeriodPageProps) {
-  const { title } = props;
-  const today = useToday();
-  const { accountId, currency, kind, start } = useLocalSearchParams<TrendParams>();
-  // A link to the open page can bring new params. Then the page starts again from them.
-  const linkKey = [accountId, currency, kind, start].join('/');
+export function PeriodScreen({
+  title,
+  linkKey,
+  pending = <PeriodSkeleton title={title} />,
+  children,
+}: {
+  title: string;
+  linkKey: string;
+  pending?: ReactNode;
+  children: (reset: () => void) => ReactNode;
+}) {
   return (
     <QueryErrorResetBoundary>
       {({ reset }) => (
         <QueryBoundary
+          key={linkKey}
           reset={reset}
-          pending={<PeriodSkeleton title={title} />}
+          pending={pending}
           error={(retry) => (
             <ReportPage title={title}>
               <LoadError message={`Could not load ${title}.`} retry={retry} />
             </ReportPage>
           )}
         >
-          <PeriodBody key={linkKey} {...props} reset={reset} today={today} />
+          {children(reset)}
         </QueryBoundary>
       )}
     </QueryErrorResetBoundary>
+  );
+}
+
+/**
+ * A Reports page for one month or one week, such as Pace. It has the title, the stepper, the
+ * Currency switch, and `Content` for the period under one boundary.
+ * The page opens on the period, the Account and the Currency of its link.
+ */
+export function PeriodPage(props: PeriodPageProps) {
+  const today = useToday();
+  const { accountId, currency, kind, start } = useLocalSearchParams<TrendParams>();
+  return (
+    <PeriodScreen title={props.title} linkKey={[accountId, currency, kind, start].join('/')}>
+      {(reset) => <PeriodBody {...props} reset={reset} today={today} />}
+    </PeriodScreen>
   );
 }

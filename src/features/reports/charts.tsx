@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { theme } from '@/theme';
 
@@ -21,12 +21,18 @@ export function LineChart({
   zeroBased = false,
   axis,
   labels,
+  mark,
   accessibilityLabel,
 }: {
   width: number;
   height: number;
   slots: number;
   lines: ChartLine[];
+  /**
+   * The slot to mark with a line and a dot on the last line. With `before`, the marked point is
+   * before the first slot: a dashed line marks the left edge.
+   */
+  mark?: number | 'before';
   band?: { low: number[]; high: number[] };
   zeroBased?: boolean;
   /** Text for the lowest, middle and highest grid lines. */
@@ -77,6 +83,28 @@ export function LineChart({
             strokeLinejoin="round"
           />
         ))}
+        {mark === 'before' && (
+          <Line
+            x1={x(0)}
+            x2={x(0)}
+            y1={0}
+            y2={height - bottom}
+            stroke={c.warning}
+            strokeWidth={2}
+            strokeDasharray="3 3"
+          />
+        )}
+        {typeof mark === 'number' && lines.length > 0 && (
+          <G>
+            <Line x1={x(mark)} x2={x(mark)} y1={0} y2={height - bottom} stroke={c.line} />
+            <Circle
+              cx={x(mark)}
+              cy={y(lines.at(-1)!.values[mark])}
+              r={4}
+              fill={lines.at(-1)!.color}
+            />
+          </G>
+        )}
         {labels && (
           <>
             <SvgText x={left} y={height - 2} fill={c.muted} fontSize={11}>
@@ -230,6 +258,78 @@ export function MonthBars({
                 textAnchor="middle"
               >
                 {labels[index]}
+              </SvgText>
+            </G>
+          );
+        })}
+      </Svg>
+    </View>
+  );
+}
+
+/** The color of a change: green when it goes up, amber when it goes down, grey when it is zero. */
+export function changeColor(minor: number) {
+  if (minor === 0) return c.muted;
+  return minor > 0 ? c.accent : c.warning;
+}
+
+/** The width of a chart in a card on a page. */
+export function useCardChartWidth() {
+  const { width } = useWindowDimensions();
+  return width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;
+}
+
+/**
+ * A bar of a waterfall, from one amount to the next. The `from` bar shows the amount before the
+ * changes, and the `to` bar shows the amount after them.
+ */
+export type WaterfallBar = {
+  label: string;
+  fromMinor: number;
+  toMinor: number;
+  role: 'from' | 'change' | 'to';
+};
+
+const roleFill = { from: c.raised, to: c.accent };
+
+export function WaterfallBars({
+  bars,
+  width,
+  accessibilityLabel,
+}: {
+  bars: WaterfallBar[];
+  width: number;
+  accessibilityLabel: string;
+}) {
+  const height = 120;
+  const bottom = 18;
+  const all = [0, ...bars.flatMap((bar) => [bar.fromMinor, bar.toMinor])];
+  const low = Math.min(...all);
+  const high = Math.max(...all, low + 1);
+  const y = (value: number) => 4 + (1 - (value - low) / (high - low)) * (height - bottom - 8);
+  const slot = width / Math.max(1, bars.length);
+  const barWidth = slot * 0.6;
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
+      <Svg width={width} height={height}>
+        <Line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke={c.line} />
+        {bars.map((bar, index) => {
+          const x = index * slot + (slot - barWidth) / 2;
+          const top = y(Math.max(bar.fromMinor, bar.toMinor));
+          const size = Math.max(2, y(Math.min(bar.fromMinor, bar.toMinor)) - top);
+          const fill =
+            bar.role === 'change' ? changeColor(bar.toMinor - bar.fromMinor) : roleFill[bar.role];
+          return (
+            <G key={index}>
+              <Rect x={x} y={top} width={barWidth} height={size} rx={3} fill={fill} />
+              <SvgText
+                x={x + barWidth / 2}
+                y={height - 4}
+                fontSize={10}
+                fill={c.muted}
+                textAnchor="middle"
+              >
+                {bar.label}
               </SvgText>
             </G>
           );
