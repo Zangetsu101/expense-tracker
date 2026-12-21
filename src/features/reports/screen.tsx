@@ -17,7 +17,9 @@ import {
   MoversCard,
   NetWorthCard,
   PaceCard,
+  cardRegularQuery,
   cardSpendingQuery,
+  RegularCard,
   SummaryCard,
   cardInvestmentQuery,
   cardSummaryQuery,
@@ -38,6 +40,7 @@ const cards = {
   Pace: PaceCard,
   Movers: MoversCard,
   'Month summary': SummaryCard,
+  'Regular payments': RegularCard,
   Investments: InvestmentsCard,
   'Net worth': NetWorthCard,
 } satisfies Record<string, (props: { scope: MonthScope }) => ReactNode>;
@@ -60,6 +63,7 @@ function usePrefetchCards(scope: MonthScope) {
   usePrefetchQuery(cardSpendingQuery(scope));
   usePrefetchQuery(cardSummaryQuery(scope));
   usePrefetchQuery(cardWorthQuery(scope));
+  usePrefetchQuery(cardRegularQuery(scope));
 }
 
 /** Starts the read of the Investments card with the other card reads. */
@@ -153,7 +157,7 @@ function Overview({ today }: { today: number }) {
   const currencies = scopeCurrencies(accounts.data, undefined, mainCurrency);
   const groups: [string, CardName[]][] = [
     [cardMonthsBack === 0 ? 'This month' : 'Against usual', ['Pace', 'Movers']],
-    ['Spending', ['Month summary']],
+    ['Spending', ['Month summary', 'Regular payments']],
     ...(scope.hasInvestments ? [['Investments', ['Investments']] as [string, CardName[]]] : []),
     ['Wealth', ['Net worth']],
   ];

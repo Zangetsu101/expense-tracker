@@ -7,11 +7,13 @@ import type { DayRange } from '@/lib/periods';
 import {
   firstTransactionDay,
   netWorthData,
+  regularReport,
   reportSettings,
   savingsByRange,
   worthAtDays,
 } from './read-reports.ts';
 import type { ReportRange } from './range.ts';
+import { repeatWindow } from '@/lib/repeats';
 import { historyPeriods, periodsBack, type PeriodKind } from '@/lib/usual-spending';
 
 const reportsKey = ['reports'] as const;
@@ -82,6 +84,20 @@ export function investmentQuery(upTo: number, monthStart: number) {
   return queryOptions({
     queryKey: [...reportsKey, 'investments', monthStart, upTo],
     queryFn: () => investmentReport(investmentMonths(upTo, monthStart), upTo),
+  });
+}
+
+/** The key of all Regular payments reads, which change when the user chooses a repeat. */
+export const regularReportsKey = [...reportsKey, 'regular'];
+
+/** The Expenses and the repeats of the Regular payments in the month that has `upTo`. */
+export function regularQuery(accountId: number | null, monthStart: number, upTo: number) {
+  return queryOptions({
+    queryKey: [...regularReportsKey, accountId, monthStart, upTo],
+    queryFn: () => {
+      const [month, ...before] = periodsBack('month', upTo, monthStart, repeatWindow);
+      return regularReport(month, before, accountId);
+    },
   });
 }
 

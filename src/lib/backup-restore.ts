@@ -61,11 +61,12 @@ export async function checkLedger(db: Connection) {
 
 /**
  * Deletes all data except device-local settings. This order passes the guards of the
- * triggers. Deleting a Transaction deletes its Legs, split shares, Line Items and tags.
+ * triggers. Deleting a Transaction deletes its Legs, split shares, Line Items and tags. It
+ * also deletes the repeat choices, because their keys do not match the restored data.
  */
 export const clearLedger = `DELETE FROM reimbursements; DELETE FROM transactions;
   DELETE FROM investments; DELETE FROM credit_cards; DELETE FROM accounts; DELETE FROM people; DELETE FROM tags;
-  DELETE FROM categories;`;
+  DELETE FROM categories; DELETE FROM repeat_choices;`;
 
 type SQLiteValue = string | number | null;
 const value = (item: unknown): SQLiteValue =>

@@ -1,7 +1,7 @@
 import { isoDay, type DayRange } from './periods.ts';
 import type { PeriodKind } from './usual-spending.ts';
 
-export type TrendPage = 'pace' | 'movers' | 'investments' | 'net-worth';
+export type TrendPage = 'pace' | 'movers' | 'investments' | 'net-worth' | 'regular';
 /** The route params of a Trend page. */
 export type TrendParams = { accountId?: string; currency?: string; kind?: string; start?: string };
 

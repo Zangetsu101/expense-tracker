@@ -2,6 +2,8 @@
 
 /** Local dates as epoch days. `end` is exclusive. */
 export type DayRange = { start: number; end: number };
+
+export const inRange = (day: number, { start, end }: DayRange) => day >= start && day < end;
 /** A calendar month as `year * 12 + zero-based month`, so that months count like numbers. */
 export type MonthIndex = number;
 

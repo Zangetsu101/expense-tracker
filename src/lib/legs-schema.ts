@@ -136,6 +136,21 @@ CREATE INDEX IF NOT EXISTS dividends_investment ON investment_dividends(investme
 -- Portable: favoriteAccountId, displayRate. Device-local: every other key.
 CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
+-- The repeats that the user confirmed or dismissed on the Regular payments page. They stay on
+-- this phone only. The backup does not include them, so the backup format does not change. A
+-- restore deletes them, because their keys do not match the restored data.
+CREATE TABLE IF NOT EXISTS repeat_choices (
+  categoryId INTEGER,
+  noteKey TEXT NOT NULL,
+  currencyCode TEXT NOT NULL,
+  choice TEXT NOT NULL CHECK (choice IN ('CONFIRMED', 'DISMISSED')),
+  name TEXT NOT NULL,
+  usualMinor INTEGER NOT NULL,
+  usualOffset INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS repeat_choice_key
+  ON repeat_choices(IFNULL(categoryId, 0), noteKey, currencyCode);
+
 -- Expo opens a separate connection for exclusive writes, where foreign_keys may be off.
 -- These triggers do the work of the foreign key actions on every connection, and they
 -- check the rules that span tables.
@@ -163,6 +178,9 @@ CREATE TRIGGER IF NOT EXISTS keep_split_expense_legs BEFORE DELETE ON legs
 CREATE TRIGGER IF NOT EXISTS clear_deleted_category AFTER DELETE ON categories BEGIN
   UPDATE categories SET parentId = NULL WHERE parentId = OLD.id;
   UPDATE transactions SET categoryId = NULL WHERE categoryId = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS delete_category_repeats AFTER DELETE ON categories BEGIN
+  DELETE FROM repeat_choices WHERE categoryId = OLD.id;
 END;
 CREATE TRIGGER IF NOT EXISTS delete_tag_links AFTER DELETE ON tags BEGIN
   DELETE FROM transaction_tags WHERE tagId = OLD.id;
