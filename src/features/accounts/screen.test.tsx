@@ -625,9 +625,12 @@ function AccountsFocusHost() {
 
 test('unfocused Accounts tab skips refetches on data change and refetches when focus returns', async () => {
   const user = userEvent.setup();
-  await replaceAccounts(liquid('Bank'));
+  const [, oldCard] = await replaceAccounts(liquid('Bank'), liquid('Old'));
+  await archiveAccount(oldCard);
   const view = await renderWithQueries(<AccountsFocusHost />);
   await screen.findByRole('button', { name: 'Bank' });
+  await user.press(screen.getByRole('button', { name: 'Archived (1)' }));
+  expect(screen.getByRole('button', { name: 'Old, archived' })).toBeOnTheScreen();
   expect(screen.getByText('0 people')).toBeOnTheScreen();
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
 
@@ -653,8 +656,9 @@ test('unfocused Accounts tab skips refetches on data change and refetches when f
   try {
     mockFocused = true;
     await user.press(screen.getByRole('button', { name: 'Sync focus' }));
-    await waitFor(() => expect(view.client.isFetching()).toBeGreaterThan(0));
+    await waitFor(() => expect(view.client.isFetching()).toBe(2));
     expect(screen.getByRole('button', { name: 'Bank' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Old, archived' })).toBeEnabled();
   } finally {
     await act(async () => refresh.release());
   }

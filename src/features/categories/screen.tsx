@@ -43,7 +43,6 @@ function CategoriesContent({ dismissals }: { dismissals?: string[] }) {
       <CategoryBrowser
         items={data}
         onSave={save}
-        disabled={isFetching}
         onReviewIcons={suggestions.length ? () => setReview(suggestions) : undefined}
         iconNotice={notice}
       />

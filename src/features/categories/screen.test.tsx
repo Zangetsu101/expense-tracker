@@ -60,18 +60,21 @@ test('a data change shows the new categories and keeps the search text', async (
   const user = userEvent.setup();
   await addCategory('Lunch', 'EXPENSE');
   await addCategory('Salary', 'INCOME');
-  await renderWithQueries(<CategoriesScreen />);
+  const view = await renderWithQueries(<CategoriesScreen />);
   await user.type(await screen.findByLabelText('Search categories'), 'Lun');
 
   const refresh = holdQueriesAfterNextCommit();
-  await act(() => createCategory({ name: 'Lunch out', type: 'EXPENSE' }));
+  try {
+    await act(() => createCategory({ name: 'Lunch out', type: 'EXPENSE' }));
 
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled());
-  expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
-  expect(screen.queryByRole('button', { name: /^Lunch out, EXPENSE/ })).not.toBeOnTheScreen();
-  expect(screen.queryByLabelText('Loading categories')).not.toBeOnTheScreen();
-
-  await act(async () => refresh.release());
+    await waitFor(() => expect(view.client.isFetching()).toBe(2));
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Lunch out, EXPENSE/ })).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText('Loading categories')).not.toBeOnTheScreen();
+  } finally {
+    await act(async () => refresh.release());
+  }
 
   expect(await screen.findByRole('button', { name: /^Lunch out, EXPENSE/ })).toBeOnTheScreen();
   expect(screen.getByLabelText('Search categories')).toHaveDisplayValue('Lun');
@@ -190,7 +193,8 @@ test('unfocused Categories tab skips refetches on data change and refetches when
   try {
     mockFocused = true;
     await user.press(screen.getByRole('button', { name: 'Sync focus' }));
-    await waitFor(() => expect(view.client.isFetching()).toBeGreaterThan(0));
+    await waitFor(() => expect(view.client.isFetching()).toBe(2));
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Review suggested icons' })).toBeOnTheScreen();
   } finally {
     await act(async () => focusRefresh.release());
