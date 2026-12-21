@@ -6,7 +6,6 @@ import { readTagCounts } from '@/lib/tag-store';
 export function tagCountsQuery() {
   return queryOptions({
     queryKey: ['tags', 'counts'],
-    staleTime: Infinity,
     queryFn: async () => readTagCounts(await database()),
   });
 }

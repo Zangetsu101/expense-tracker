@@ -22,7 +22,6 @@ export function categoryEvidenceQuery({ type, account }: Pick<CategoryScope, 'ty
   const currency = account.currencyCode;
   return queryOptions({
     queryKey: [...quickAddKey, 'category-evidence', type, currency],
-    staleTime: Infinity,
     queryFn: () => listCategoryEvidence(type, currency),
   });
 }
@@ -40,7 +39,6 @@ export function usePrefetchCategoryEvidence(scope: CategoryScope | undefined) {
 export function categoriesQuery(type: CategoryType) {
   return queryOptions({
     queryKey: [...quickAddKey, 'categories', type],
-    staleTime: Infinity,
     queryFn: () => listCategoriesByRecentUse(type),
   });
 }

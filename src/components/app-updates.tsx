@@ -92,7 +92,6 @@ export function AppUpdatesProvider({ children }: { children: ReactNode }) {
     queryKey: DISMISSED_UPDATES_QUERY_KEY,
     queryFn: loadDismissedUpdates,
     enabled: supported,
-    staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
   });
