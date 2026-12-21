@@ -870,6 +870,20 @@ describe('Regular payments card', () => {
     expect(await card('Regular payments, $22.00 paid, 1 of 2 paid')).toBeOnTheScreen();
   });
 
+  test('in a past month, a repeat with only some of its parts adds the paid part', async () => {
+    const user = userEvent.setup();
+    await addExpenses(cash, 15000, bill('Rent'), localNoon(2025, 11, 1), ...billDays(1));
+    const restDays = [localNoon(2025, 11, 9), localNoon(2025, 12, 9), localNoon(2026, 1, 9)];
+    await addExpenses(cash, 10000, bill('Rent'), ...restDays);
+    await confirmSuggested();
+    await renderScreen();
+    await card('Regular payments, $250.00 a month, 0 of 1 paid · Rent not seen yet');
+
+    await user.press(screen.getByRole('button', { name: 'Previous month' }));
+
+    expect(await card('Regular payments, $150.00 paid, 0 of 1 paid')).toBeOnTheScreen();
+  });
+
   test('with two late repeats, the card counts them', async () => {
     await addExpenses(cash, 1500, bill('Gym'), ...billDays(3));
     await addExpenses(cash, 2000, bill('Link3'), ...billDays(5));
