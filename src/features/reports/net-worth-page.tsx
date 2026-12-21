@@ -1,4 +1,4 @@
-import { useDeferredValue, useState, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, useDeferredValue, useState, type ComponentProps, type ReactNode } from 'react';
 import { usePrefetchQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -51,7 +51,7 @@ import {
   type WaterfallStep,
   type WorthGroup,
 } from './net-worth.ts';
-import { Headline, Line, PageSkeleton, thousands } from './page-parts.tsx';
+import { Headline, Line, thousands } from './page-parts.tsx';
 import { periodAnchor, PeriodBoundary, PeriodScreen, PeriodStepper } from './period-page.tsx';
 import {
   firstTransactionQuery,
@@ -244,8 +244,16 @@ function AccountRow({
   );
 }
 
-/** A row that opens the balance history of its Account. */
-function AccountLink({ account, display }: { account: BalanceRow; display: Display }) {
+/** A row that opens the Balance page of its Account on the same month. */
+function AccountLink({
+  account,
+  display,
+  periodStart,
+}: {
+  account: BalanceRow;
+  display: Display;
+  periodStart: number;
+}) {
   const figures = accountFigures(account, display);
   const { native, converted, invested, returns } = figures;
   return (
@@ -262,7 +270,11 @@ function AccountLink({ account, display }: { account: BalanceRow; display: Displ
         .filter(Boolean)
         .join(', ')}
       accessibilityHint="Shows its balance history"
-      onPress={() => router.push(trendHref('net-worth', account.id, account.currencyCode))}
+      onPress={() =>
+        router.push(
+          trendHref('net-worth', account.id, account.currencyCode, { start: periodStart }),
+        )
+      }
       style={({ pressed }) => ({
         ...rowStyle,
         paddingVertical: theme.spacing.md,
@@ -284,10 +296,12 @@ function AccountLink({ account, display }: { account: BalanceRow; display: Displ
 function GroupSection({
   group,
   display,
+  periodStart,
   note,
 }: {
   group: WorthGroup;
   display: Display;
+  periodStart: number;
   /** A line under the details, such as the runway of the Liquid Accounts. */
   note: string | null;
 }) {
@@ -334,7 +348,7 @@ function GroupSection({
         <View style={{ backgroundColor: c.root }}>
           {group.accounts.map((account) => (
             <View key={account.id} style={hairline}>
-              <AccountLink account={account} display={display} />
+              <AccountLink account={account} display={display} periodStart={periodStart} />
             </View>
           ))}
         </View>
@@ -346,7 +360,7 @@ function GroupSection({
 /** The month of the stepper on a chart: the chart marks it. */
 type ChartMonth = { anchor: number; name: string; today: number };
 
-/** The chart of the total, with the span chips, and the mark of the month when there is one. */
+/** The chart of the total, with the span chips and the mark of the month. */
 function WorthChart({
   series,
   chart,
@@ -360,7 +374,7 @@ function WorthChart({
   chart: NetWorth;
   span: NetWorthSpan;
   onSpan: (span: NetWorthSpan) => void;
-  month?: ChartMonth;
+  month: ChartMonth;
   /** The lines that the chart draws under the line of the total. */
   under?: ChartLine[];
   legend?: ReactNode;
@@ -368,8 +382,8 @@ function WorthChart({
   const chartWidth = useCardChartWidth();
   const first = chart.points[0].day;
   const firstName = `${monthNames[dayParts(first).month].slice(0, 3)} ${dayParts(first).year}`;
-  const markIndex = month && monthIndex(month.anchor) - monthIndex(first);
-  const before = markIndex !== undefined && markIndex < 0;
+  const markIndex = monthIndex(month.anchor) - monthIndex(first);
+  const before = markIndex < 0;
   const total = formatBalance(series.totalMinor, series.currencyCode);
   return (
     <Card>
@@ -392,10 +406,10 @@ function WorthChart({
           labels={[firstName, 'Today']}
           mark={before ? 'before' : markIndex}
           lines={[...under, { values: series.accounts, color: c.accent }]}
-          accessibilityLabel={`Total at each month end, ${total} today${month && !before ? `, ${month.name} marked` : ''}`}
+          accessibilityLabel={`Total at each month end, ${total} today${before ? '' : `, ${month.name} marked`}`}
         />
       </View>
-      {month && before && <BeforeChartNote month={month} />}
+      {before && <BeforeChartNote month={month} />}
       {legend}
       <Note>
         {`${signed(series.totalMinor - series.accounts[0], series.currencyCode)} since ${firstName}. One point for each month end, at the Display Rate of today.`}
@@ -522,10 +536,12 @@ function AccountSummary({ result, display }: { result: NetWorth; display: Displa
 function WorthBreakdown({
   result,
   display,
+  periodStart,
   liquidNote,
 }: {
   result: NetWorth;
   display: Display;
+  periodStart: number;
   /** A line under the group of Liquid Accounts, such as the runway. */
   liquidNote: string | null;
 }) {
@@ -549,6 +565,7 @@ function WorthBreakdown({
           <GroupSection
             group={group}
             display={display}
+            periodStart={periodStart}
             note={group.kind === 'LIQUID' ? liquidNote : null}
           />
         </View>
@@ -566,6 +583,43 @@ function chartSeries(chart: NetWorth, currencyCode: string) {
 const convertedTotalRoundingMinor = 0.5;
 /** The converted totals of the waterfall: the start, You saved, Market and the end. */
 const convertedWaterfallTotals = 4;
+
+/** The total at the end of the month, and its change in the month. */
+function MonthHeadline({
+  label,
+  series,
+  startMinor,
+  month,
+}: {
+  label: string;
+  series: NetWorthSeries;
+  startMinor: number;
+  month: ChartMonth;
+}) {
+  const currency = series.currencyCode;
+  return (
+    <Headline
+      label={label}
+      head={formatBalance(series.totalMinor, currency)}
+      color={c.accent}
+      note={`${signed(series.totalMinor - startMinor, currency)} in ${month.name}`}
+    />
+  );
+}
+
+/**
+ * The reads of a month for all Accounts or one Account: the totals at the end of the month,
+ * and at each month end for the chart. In the current month, one read gives both.
+ */
+function monthReads(accountId: number | null, period: DayRange, today: number) {
+  const { current, anchor } = periodAnchor(period, today);
+  const chartRead = netWorthQuery(accountId, today);
+  return {
+    month: { anchor, name: shortMonthName(period), today },
+    chartRead,
+    monthEndRead: current ? chartRead : netWorthQuery(accountId, anchor),
+  };
+}
 
 /** The total of one Currency at the end of the month, why it moved, and its chart. */
 function NetWorthSeriesSection({
@@ -600,12 +654,7 @@ function NetWorthSeriesSection({
   });
   return (
     <View style={{ gap: theme.spacing.lg }}>
-      <Headline
-        label={label}
-        head={formatBalance(series.totalMinor, currency)}
-        color={c.accent}
-        note={`${signed(series.totalMinor - startMinor, currency)} in ${month.name}`}
-      />
+      <MonthHeadline label={label} series={series} startMinor={startMinor} month={month} />
       <WhyItMoved steps={steps} currency={currency} monthName={month.name} />
       <NetWorthChart
         series={chartSeries(chart, currency)}
@@ -625,17 +674,10 @@ function NetWorthMonth({
   monthStart,
   span,
   onSpan,
-}: {
-  period: DayRange;
-  today: number;
-  monthStart: number;
-  span: NetWorthSpan;
-  onSpan: (span: NetWorthSpan) => void;
-}) {
+}: WorthMonthView & { today: number; monthStart: number }) {
   const [rateSheet, setRateSheet] = useState(false);
-  const { current, anchor } = periodAnchor(period, today);
-  const chartRead = netWorthQuery(null, today);
-  const monthEndRead = current ? chartRead : netWorthQuery(null, anchor);
+  const { month, chartRead, monthEndRead } = monthReads(null, period, today);
+  const { anchor } = month;
   usePrefetchQuery(chartRead);
   const [monthEnd, dayBefore, savings, investments, spending] = useSuspenseQueries({
     queries: [
@@ -680,7 +722,7 @@ function NetWorthMonth({
           chart={netWorth(chart.data, span)}
           span={span}
           onSpan={onSpan}
-          month={{ anchor, name: shortMonthName(period), today }}
+          month={month}
         />
       ))}
       {display.combinedIn === null && (
@@ -703,6 +745,7 @@ function NetWorthMonth({
       <WorthBreakdown
         result={result}
         display={display}
+        periodStart={period.start}
         liquidNote={runwayText(result, parts.usual, rateForOneTotal)}
       />
       {result.series.map((series) => (
@@ -722,14 +765,22 @@ function runwayText(result: NetWorth, usual: CurrencyTotal[], rate: DisplayRate 
   return `Lasts ${months} ${months === 1 ? 'month' : 'months'} of usual spending`;
 }
 
-/** The Net worth page: the month stepper, and the month under one boundary. */
-function NetWorthStepperPage({
+/** The month that a page shows, and the span of its chart. */
+type WorthMonthView = {
+  period: DayRange;
+  span: NetWorthSpan;
+  onSpan: (span: NetWorthSpan) => void;
+};
+
+/** The Net worth or Balance page: the month stepper, and the month under one boundary. */
+function MonthStepperPage({
   title,
   first,
   monthStart,
   start,
   reset,
   today,
+  children,
 }: {
   title: string;
   first: number | null;
@@ -738,6 +789,7 @@ function NetWorthStepperPage({
   start: number | undefined;
   reset: () => void;
   today: number;
+  children: (month: WorthMonthView) => ReactNode;
 }) {
   const [period, setPeriod] = useState(() =>
     monthCycle(Math.min(start ?? today, today), monthStart),
@@ -762,38 +814,60 @@ function NetWorthStepperPage({
         }}
       />
       <PeriodBoundary title={title} reset={reset} resetKey={String(deferred.start)} muted={muted}>
-        <NetWorthMonth
-          key={deferred.start}
-          period={deferred}
-          today={today}
-          monthStart={monthStart}
-          span={span}
-          onSpan={setSpan}
-        />
+        <Fragment key={deferred.start}>
+          {children({ period: deferred, span, onSpan: setSpan })}
+        </Fragment>
       </PeriodBoundary>
     </ReportPage>
   );
 }
 
-/** The balance of one Account today, its history on the chart, and its row. */
-function Balance({ account, today }: { account: ManagedAccount; today: number }) {
-  const [span, setSpan] = useState<NetWorthSpan>(12);
-  const read = useSuspenseQuery(netWorthQuery(account.id, today));
-  const result = netWorth(read.data, span);
-  const display = { combinedIn: combinedCurrency(result), rate: read.data.rate };
+/**
+ * A month of the Balance page of one Account: its balance at the end of the month and the
+ * change in the month, its history on the chart, and its row.
+ */
+function BalanceMonth({
+  account,
+  period,
+  today,
+  span,
+  onSpan,
+}: WorthMonthView & { account: ManagedAccount; today: number }) {
+  const { month, chartRead, monthEndRead } = monthReads(account.id, period, today);
+  usePrefetchQuery(chartRead);
+  const [monthEnd, dayBefore] = useSuspenseQueries({
+    queries: [monthEndRead, netWorthQuery(account.id, period.start - 1)],
+  });
+  const chart = useSuspenseQuery(chartRead);
+  const result = netWorth(monthEnd.data, 1);
+  const chartResult = netWorth(chart.data, span);
+  const display = { combinedIn: combinedCurrency(result), rate: monthEnd.data.rate };
+  const startMinor = (currency: string) =>
+    netWorth(dayBefore.data, 1).series.find((series) => series.currencyCode === currency)
+      ?.totalMinor ?? 0;
   return (
     <>
-      <ReadsRefreshAlert title="Balance" reads={[read]} />
-      {result.series.map((series) => (
-        <View key={series.currencyCode} style={{ gap: theme.spacing.lg }}>
-          <Headline
-            label={scopeLabel(account)}
-            head={formatBalance(series.totalMinor, series.currencyCode)}
-            color={c.accent}
-          />
-          <WorthChart series={series} chart={result} span={span} onSpan={setSpan} />
-        </View>
-      ))}
+      <ReadsRefreshAlert title="Balance" reads={[chart, monthEnd, dayBefore]} />
+      {result.series.map((series) => {
+        const currency = series.currencyCode;
+        return (
+          <View key={currency} style={{ gap: theme.spacing.lg }}>
+            <MonthHeadline
+              label={scopeLabel(account)}
+              series={series}
+              startMinor={startMinor(currency)}
+              month={month}
+            />
+            <WorthChart
+              series={chartSeries(chartResult, currency)}
+              chart={chartResult}
+              span={span}
+              onSpan={onSpan}
+              month={month}
+            />
+          </View>
+        );
+      })}
       <AccountSummary result={result} display={display} />
       <Note>Lending does not show for one Account. A lending entry has no link to an Account.</Note>
     </>
@@ -817,44 +891,37 @@ function NetWorthBody({
     queries: [managedAccountsQuery(), reportSettingsQuery(), firstTransactionQuery()],
   });
   const account = accountsRead.data.find((item) => item.id === accountId);
-  if (account)
-    return (
-      <ReportPage title={title}>
-        <Balance account={account} today={today} />
-      </ReportPage>
-    );
+  const { monthStart } = settingsRead.data;
   return (
-    <NetWorthStepperPage
+    <MonthStepperPage
       title={title}
       first={firstRead.data}
-      monthStart={settingsRead.data.monthStart}
+      monthStart={monthStart}
       start={start}
       reset={reset}
       today={today}
-    />
+    >
+      {(view) =>
+        account ? (
+          <BalanceMonth account={account} today={today} {...view} />
+        ) : (
+          <NetWorthMonth today={today} monthStart={monthStart} {...view} />
+        )
+      }
+    </MonthStepperPage>
   );
 }
 
 /**
- * The Net worth page for a month, or the Balance page of one Account. The Net worth page opens
- * on the month of its link.
+ * The Net worth page for a month, or the Balance page of one Account for a month. Each page
+ * opens on the month of its link.
  */
 export function NetWorthScreen() {
   const today = useToday();
   const params = useLocalSearchParams<TrendParams>();
   const title = params.accountId ? 'Balance' : 'Net worth';
   return (
-    <PeriodScreen
-      title={title}
-      linkKey={`${params.accountId}/${params.start}`}
-      pending={
-        params.accountId ? (
-          <ReportPage title={title}>
-            <PageSkeleton />
-          </ReportPage>
-        ) : undefined
-      }
-    >
+    <PeriodScreen title={title} linkKey={`${params.accountId}/${params.start}`}>
       {(reset) => (
         <NetWorthBody
           title={title}

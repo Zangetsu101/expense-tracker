@@ -67,6 +67,10 @@ async function addNetWorthHistory() {
   });
 }
 
+const march = 'March 2026, 1 Mar – 31 Mar 2026 · in progress';
+const february = 'February 2026, 1 Feb – 28 Feb 2026';
+const header = (name: string) => screen.findByRole('header', { name });
+
 test('Net worth shows the Accounts, the lending block and the history span', async () => {
   const user = userEvent.setup();
   await addNetWorthHistory();
@@ -95,23 +99,29 @@ test('Net worth shows the Accounts, the lending block and the history span', asy
   ).toBeOnTheScreen();
 });
 
-test('the balance of one Account has no month, no waterfall and no lending block', async () => {
+test('the balance of one Account opens on this month, shows the change in the month, and has no waterfall or lending block', async () => {
+  const user = userEvent.setup();
   await addNetWorthHistory();
   mockParams.accountId = String(card);
   await renderWithQueries(<NetWorthScreen />);
 
-  expect(await screen.findByText('Card · USD')).toBeOnTheScreen();
-  expect(
-    screen.getByText(
-      '−$3.00 since Mar 2025. One point for each month end, at the Display Rate of today.',
-    ),
-  ).toBeOnTheScreen();
-  expect(screen.queryByRole('button', { name: 'Previous month' })).not.toBeOnTheScreen();
+  expect(await header(march)).toBeOnTheScreen();
+  expect(screen.getByText('Card · USD')).toBeOnTheScreen();
+  expect(screen.getByText('−$3.00 in March')).toBeOnTheScreen();
   expect(screen.queryByText('Why it moved')).not.toBeOnTheScreen();
-  expect(screen.getByLabelText('Total at each month end, −$3.00 today')).toBeOnTheScreen();
+  expect(
+    screen.getByLabelText('Total at each month end, −$3.00 today, March marked'),
+  ).toBeOnTheScreen();
 
-  await userEvent.setup().press(screen.getByRole('button', { name: '6M' }));
-  expect(screen.getByRole('button', { name: '6M' })).toBeSelected();
+  await user.press(screen.getByRole('button', { name: 'Previous month' }));
+
+  expect(await header(february)).toBeOnTheScreen();
+  expect(await screen.findByText('$0.00 in February')).toBeOnTheScreen();
+  expect(
+    screen.getByLabelText('Total at each month end, −$3.00 today, February marked'),
+  ).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: '6M' }));
   expect(
     screen.getByText(
       '−$3.00 since Sep 2025. One point for each month end, at the Display Rate of today.',
@@ -123,6 +133,17 @@ test('the balance of one Account has no month, no waterfall and no lending block
       'Lending does not show for one Account. A lending entry has no link to an Account.',
     ),
   ).toBeOnTheScreen();
+});
+
+test('the balance of one Account opens on the month from its link, with the balance of that month in the headline and the row', async () => {
+  await addNetWorthHistory();
+  mockParams.accountId = String(cash);
+  mockParams.start = String(epochDay(localNoon(2026, 2, 1)));
+  await renderWithQueries(<NetWorthScreen />);
+
+  expect(await header(february)).toBeOnTheScreen();
+  expect(screen.getByText('+$5.00 in February')).toBeOnTheScreen();
+  expect(screen.getAllByText('$15.00')).toHaveLength(2);
 });
 
 const offline = new Error('Database unavailable');
@@ -154,13 +175,12 @@ test('a failed refresh of a balance keeps the page and shows a line with Retry',
   stop();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
 
-  expect(await screen.findByLabelText('Total at each month end, $11.00 today')).toBeOnTheScreen();
+  expect(
+    await screen.findByLabelText('Total at each month end, $11.00 today, March marked'),
+  ).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh Balance.')).not.toBeOnTheScreen();
 });
 
-const march = 'March 2026, 1 Mar – 31 Mar 2026 · in progress';
-const february = 'February 2026, 1 Feb – 28 Feb 2026';
-const header = (name: string) => screen.findByRole('header', { name });
 /** The name of a Reports read, such as `worth` in `['reports', 'worth', ...]`. */
 const readName = ([, name]: QueryKey) => name;
 
@@ -499,7 +519,7 @@ test('Net worth shows closed groups under one bar, and an open group lists its A
   await user.press(screen.getByRole('link', { name: 'Wise, $1.20, ৳120.00' }));
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: '/reports/net-worth',
-    params: { currency: 'BDT', accountId: String(wise) },
+    params: { currency: 'BDT', accountId: String(wise), start: '20513' },
   });
 
   await user.press(liquidGroup);
