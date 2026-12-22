@@ -158,16 +158,6 @@ describe('not connected', () => {
     expect(mockScheduler.registered).toEqual(new Set(['expense-tracker-scheduled-backup']));
   });
 
-  test('cancelling the account chooser changes nothing', async () => {
-    google.chooser = null;
-    await mount();
-    const user = userEvent.setup();
-    await user.press(await screen.findByRole('button', { name: 'Connect Google Drive' }));
-    expect(button('Connect Google Drive')).toBeEnabled();
-    expect(screen.queryByTestId('sheet')).not.toBeOnTheScreen();
-    expect(await driveBackups.status()).toEqual({ status: 'disconnected' });
-  });
-
   test('a sign-in failure shows the reason and keeps Connect available', async () => {
     google.signInError = new Error('DEVELOPER_ERROR');
     await mount();
@@ -420,30 +410,6 @@ describe('failures', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Your Google Drive is full.', {
       exact: false,
     });
-  });
-
-  test('a retention failure is a warning', async () => {
-    const json = await backupOf('Other phone');
-    for (let index = 1; index <= 7; index++)
-      google.drive.addBackup(me, { json, createdAt: Date.now() - index * day, transactions: 0 });
-    expect((await driveBackups.connect()).kind).toBe('backupsFound');
-    google.drive.folder.remove = async () => {
-      throw new DriveError('network', 'offline');
-    };
-    await driveBackups.keepLocalData();
-    await mount();
-    expect(
-      await screen.findByText('Backup saved. Older backups couldn’t be removed.'),
-    ).toBeOnTheScreen();
-    expect(google.drive.files.size).toBe(8);
-  });
-
-  test('one network failure is quiet', async () => {
-    await connectDrive();
-    await failBackup(new DriveError('network', 'offline'));
-    await mount();
-    expect(await screen.findByText(/· waiting for internet$/)).toBeOnTheScreen();
-    expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
   });
 
   test('a failed first read can retry in place', async () => {

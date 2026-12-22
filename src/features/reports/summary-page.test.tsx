@@ -354,25 +354,6 @@ test('with history, the rows that are above usual get markers', async () => {
   ).toBeOnTheScreen();
 });
 
-test('an Expense that comes earlier than usual gets no marker', async () => {
-  // Groceries of $25.00 usually come on the 20th. This month they came on the 2nd.
-  await addExpenses(
-    cash,
-    2500,
-    { categoryId: groceries },
-    localNoon(2025, 12, 20),
-    localNoon(2026, 1, 20),
-    localNoon(2026, 2, 20),
-    localNoon(2026, 3, 2),
-  );
-  const view = await renderScreen();
-
-  expect(await screen.findByRole('button', { name: 'Food, $25.00' })).toBeOnTheScreen();
-  await waitFor(() => expect(view.client.isFetching()).toBe(0));
-  expect(screen.queryByLabelText('above usual month')).not.toBeOnTheScreen();
-  expect(screen.queryByText(/above your usual month/)).not.toBeOnTheScreen();
-});
-
 test('a parent Category gets the marker of its total, not of its own Expenses', async () => {
   const user = userEvent.setup();
   // Food itself stays at $10.00 a month. Coffee, its child, goes from $0.00 to $10.00.

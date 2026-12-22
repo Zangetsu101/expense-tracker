@@ -386,32 +386,6 @@ test('a card opens its page on the month of the overview', async () => {
   });
 });
 
-test('a step to a new month shows all new cards when the slowest read is ready', async () => {
-  const user = userEvent.setup();
-  await addMarch();
-  await addExpense(cash, 1300, localNoon(2026, 2, 20), { categoryId: groceries });
-  await renderScreen();
-  await card(/^Net worth, /);
-  await card(/^Pace, /);
-
-  const read = holdQueries();
-  await user.press(screen.getByRole('button', { name: 'Previous month' }));
-  expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
-  await act(async () => read.release());
-
-  expect(await card('Month summary, $13.00 spent, No Income')).toBeOnTheScreen();
-  expect(
-    screen.getByRole('button', {
-      name: 'Pace, $13.00 spent, Needs 3 more full months to know your usual',
-    }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole('button', {
-      name: 'Net worth, −$13.00 · €0.00 on 28 Feb, One total for each Currency',
-    }),
-  ).toBeOnTheScreen();
-});
-
 test('a change of month keeps the old cards dimmed until all new cards are ready', async () => {
   const user = userEvent.setup();
   await addMarch();

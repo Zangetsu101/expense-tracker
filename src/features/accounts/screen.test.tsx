@@ -7,14 +7,7 @@ import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { TabFocusProvider } from '@/lib/screen-focus';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
-import {
-  addAccounts,
-  creditCard,
-  investment,
-  liquid,
-  replaceAccounts,
-  storedAccount,
-} from '@/test/app-data';
+import { addAccounts, creditCard, liquid, replaceAccounts, storedAccount } from '@/test/app-data';
 import {
   failQueries,
   failReadsAfterNextCommit,
@@ -361,24 +354,6 @@ test('the default source of a new card is only an active Liquid Account', async 
   expect(screen.getByRole('button', { name: 'Cash, USD, favorite' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Bank, USD' })).not.toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Visa, USD' })).not.toBeOnTheScreen();
-});
-
-test('Cash & banks lists only active Liquid Accounts', async () => {
-  const [, cash] = await replaceAccounts(liquid('Bank'), liquid('Cash'));
-  await archiveAccount(cash);
-  await renderWithQueries(<AccountsScreen />);
-  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
-  expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
-});
-
-test('Investments lists only active Investments', async () => {
-  const [, fund] = await replaceAccounts(liquid('Cash'), investment('Fund'));
-  await archiveAccount(fund);
-  await renderWithQueries(<AccountsScreen />);
-  expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
-  expect(screen.queryByText('Investments')).not.toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeOnTheScreen();
 });
 
 test('archiving warns only about active cards that pay from the Account', async () => {

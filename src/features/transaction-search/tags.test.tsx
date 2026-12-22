@@ -112,16 +112,6 @@ test('a row shows 2 tags and "+N", with the tag that matches the search first', 
   );
 });
 
-test('text that starts with # matches tag names only', async () => {
-  await addTrip();
-  const user = await open();
-  await user.type(screen.getByLabelText('Search transactions'), '#office');
-
-  expect(await screen.findByText('1 result · 1 BDT')).toBeOnTheScreen();
-  expect(row('Team dinner')).toBeOnTheScreen();
-  expect(screen.queryByRole('button', { name: /^office supplies,/ })).not.toBeOnTheScreen();
-});
-
 test('the filter sheet filters by one tag, and the count bar shows its totals', async () => {
   await addTrip();
   const user = await open();

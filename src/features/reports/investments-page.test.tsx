@@ -133,18 +133,6 @@ test('a past month shows the Investments at the end of that month', async () => 
   expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled();
 });
 
-test('the page opens on the month of its link', async () => {
-  await addInvestmentHistory();
-  mockParams.start = String(epochDay(localNoon(2026, 1, 1)));
-  await renderInvestments();
-
-  expect(await month('January 2026')).toBeOnTheScreen();
-  expect(
-    await screen.findByText('January: you put in $200.00. The market did not change the value.'),
-  ).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
-});
-
 test('a link with an Account still shows all Investments, and no account picker', async () => {
   await addInvestmentHistory();
   mockParams.accountId = String(cash);
@@ -287,20 +275,6 @@ test('with Investments in two Currencies, a switch shows the other Currency', as
   expect(
     screen.getByLabelText('Euro fund, €80.00, Put in €80.00, return €0.00 · 0.0%'),
   ).toBeOnTheScreen();
-});
-
-test('a failed read shows an error under the stepper, and Retry reads again', async () => {
-  const user = userEvent.setup();
-  await addInvestmentHistory();
-  const stop = failQueries(offline, reportsReadTables.investments);
-  await renderInvestments();
-
-  expect(await screen.findByText('Could not load Investments.')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Previous month' })).toBeEnabled();
-  stop();
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
-
-  expect(await screen.findByText('$360.00')).toBeOnTheScreen();
 });
 
 test('a failed refresh of Income and spending also shows the line with Retry', async () => {

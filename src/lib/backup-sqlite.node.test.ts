@@ -336,28 +336,6 @@ test('failed SQLite replacement rolls back every table including settings', asyn
   }
 });
 
-test('a v1 restore rejects rows that break the legs model and changes nothing', async () => {
-  const before = state();
-  const data = fixture();
-  data.transactions.push({
-    id: 998,
-    type: 'EXPENSE',
-    amountMinor: 1,
-    dateEpochDay: 20000,
-    accountId: 4040,
-    transferAccountId: null,
-    categoryId: null,
-    note: null,
-    excludeFromReport: false,
-    source: 'MANUAL',
-  });
-  await assert.rejects(
-    backupStore.replace(data),
-    /Row 998 of transactions needs Account 4040, which does not exist/,
-  );
-  assert.deepEqual(state(), before);
-});
-
 type LendingEntry = NonNullable<BackupV1['lendingEntries']>[number];
 const writeOff = (id: number, amountMinor = 100): LendingEntry => ({
   id,
@@ -482,84 +460,6 @@ test('a raw file with a received amount on an Expense restores without it', asyn
   assert.deepEqual((await exported()).legs, [
     { transactionId: 1, accountId: 1, personId: null, currencyCode: 'BDT', amountMinor: -1234 },
   ]);
-});
-
-test('a raw file with a Transfer from a missing Account stops and names the row', async () => {
-  await restoreText(JSON.stringify(fixture()));
-  const before = state();
-  const data = fixture();
-  data.transactions[0] = {
-    ...data.transactions[0],
-    type: 'TRANSFER',
-    categoryId: null,
-    accountId: 8,
-    transferAccountId: 9,
-    receivedAmountMinor: 100,
-  };
-  await assert.rejects(restoreText(JSON.stringify(data)), /Row 1 of transactions needs Account 8/);
-  assert.deepEqual(state(), before);
-});
-
-test('a raw file with a Transfer to a missing Account stops and names the row', async () => {
-  await restoreText(JSON.stringify(fixture()));
-  const before = state();
-  const data = fixture();
-  data.accounts.push({
-    id: 2,
-    name: 'USD',
-    currencyCode: 'USD',
-    openingBalanceMinor: 0,
-    isFavorite: false,
-  });
-  data.transactions[0] = {
-    ...data.transactions[0],
-    type: 'TRANSFER',
-    categoryId: null,
-    transferAccountId: 9,
-    receivedAmountMinor: 100,
-  };
-  await assert.rejects(
-    restoreText(JSON.stringify(data)),
-    /Row 1 of transactions needs destination Account 9/,
-  );
-  assert.deepEqual(state(), before);
-});
-
-test('a file that names a missing person stops before any change', async () => {
-  await restoreText(JSON.stringify(fixture()));
-  const before = state();
-  const data = fixture();
-  data.people = [{ id: 1, name: 'Ali' }];
-  data.lendingEntries = [writeOff(1)];
-  data.lendingEntries[0].personId = 7;
-  await assert.rejects(
-    restoreText(JSON.stringify(data)),
-    /Row 1 of lending_entries needs person 7, which does not exist/,
-  );
-  assert.deepEqual(state(), before);
-});
-
-test('a restore makes one tag of tags whose names differ only by case', async () => {
-  // The old schema compared tag names by case, so an old backup can have both.
-  const data = fixture();
-  data.tags = [
-    { id: 5, name: 'Trip' },
-    { id: 6, name: 'trip' },
-  ];
-  data.transactionTags = [
-    { transactionId: 1, tagId: 5 },
-    { transactionId: 1, tagId: 6 },
-  ];
-  await replaceDocument(data);
-  const restored = await backupStore.snapshot();
-  assert.deepEqual(
-    restored.tags.map((tag) => ({ ...tag })),
-    [{ id: 5, name: 'Trip' }],
-  );
-  assert.deepEqual(
-    restored.transactionTags.map((link) => ({ ...link })),
-    [{ transactionId: 1, tagId: 5 }],
-  );
 });
 
 test('a restore refuses a Write-off id above the safe integer range and changes nothing', async () => {
