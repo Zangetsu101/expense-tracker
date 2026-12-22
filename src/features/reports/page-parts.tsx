@@ -5,9 +5,6 @@ import { needsText, type PeriodKind } from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { c, Card, Heading, Note } from './view.tsx';
 
-/** An axis label in thousands, such as "14k". */
-export const thousands = (minor: number) => `${Math.round(minor / 100000)}k`;
-
 export function Headline({
   label,
   head,

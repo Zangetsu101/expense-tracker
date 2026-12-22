@@ -280,12 +280,16 @@ export function combinedCurrency(result: NetWorth) {
   return result.series.length === 1 ? result.series[0].currencyCode : null;
 }
 
-/** One step of the waterfall of a month, from one total to the next. */
-export type WaterfallStep = {
-  kind: 'start' | 'saved' | 'market' | 'other' | 'end';
+type WaterfallTotal = { kind: 'start' | 'end'; atMinor: number };
+type WaterfallChange = {
+  kind: 'saved' | 'market' | 'other';
   fromMinor: number;
   toMinor: number;
 };
+export type WaterfallStep = WaterfallTotal | WaterfallChange;
+
+export const isTotal = (step: WaterfallStep): step is WaterfallTotal => 'atMinor' in step;
+export const stepChangeMinor = (step: WaterfallChange) => step.toMinor - step.fromMinor;
 
 /**
  * How the total moved in a month: the start, the money saved (Income less spending), the market
@@ -308,13 +312,13 @@ export function worthWaterfall({
   const afterSaving = startMinor + savedMinor;
   const afterMarket = afterSaving + marketMinor;
   return [
-    { kind: 'start', fromMinor: 0, toMinor: startMinor },
+    { kind: 'start', atMinor: startMinor },
     { kind: 'saved', fromMinor: startMinor, toMinor: afterSaving },
     { kind: 'market', fromMinor: afterSaving, toMinor: afterMarket },
     ...(Math.abs(endMinor - afterMarket) <= roundingMinor
       ? []
       : [{ kind: 'other' as const, fromMinor: afterMarket, toMinor: endMinor }]),
-    { kind: 'end', fromMinor: 0, toMinor: endMinor },
+    { kind: 'end', atMinor: endMinor },
   ];
 }
 

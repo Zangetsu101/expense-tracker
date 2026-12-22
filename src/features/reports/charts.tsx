@@ -1,6 +1,7 @@
 import { useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { theme } from '@/theme';
+import { isTotal, stepChangeMinor, type WaterfallStep } from './net-worth.ts';
 
 const c = theme.colors;
 export type ChartLine = { values: number[]; color: string; dashed?: boolean; thin?: boolean };
@@ -279,18 +280,9 @@ export function useCardChartWidth() {
   return width - 2 * theme.spacing.xl - 2 * theme.spacing.lg;
 }
 
-/**
- * A bar of a waterfall, from one amount to the next. The `from` bar shows the amount before the
- * changes, and the `to` bar shows the amount after them.
- */
-export type WaterfallBar = {
-  label: string;
-  fromMinor: number;
-  toMinor: number;
-  role: 'from' | 'change' | 'to';
-};
+type WaterfallBar = WaterfallStep & { label: string; amountText: string };
 
-const roleFill = { from: c.raised, to: c.accent };
+const totalColor = { start: c.muted, end: c.text };
 
 export function WaterfallBars({
   bars,
@@ -302,33 +294,66 @@ export function WaterfallBars({
   accessibilityLabel: string;
 }) {
   const height = 120;
-  const bottom = 18;
-  const all = [0, ...bars.flatMap((bar) => [bar.fromMinor, bar.toMinor])];
-  const low = Math.min(...all);
-  const high = Math.max(...all, low + 1);
-  const y = (value: number) => 4 + (1 - (value - low) / (high - low)) * (height - bottom - 8);
-  const slot = width / Math.max(1, bars.length);
-  const barWidth = slot * 0.6;
+  const top = 20;
+  const bottom = height - 26;
+  const totalsAfter = bars.map((bar) => (isTotal(bar) ? bar.atMinor : bar.toMinor));
+  const low = Math.min(...totalsAfter);
+  const high = Math.max(...totalsAfter);
+  const y = (value: number) =>
+    high === low ? (top + bottom) / 2 : bottom - ((value - low) / (high - low)) * (bottom - top);
+  const slot = width / bars.length;
+  const center = (index: number) => (index + 0.5) * slot;
+  const textProps = { fontSize: 10, textAnchor: 'middle' } as const;
+  const barStyle = (bar: WaterfallBar) => {
+    if (isTotal(bar))
+      return {
+        top: y(bar.atMinor) - 1.5,
+        height: 3,
+        width: slot * 0.76,
+        color: totalColor[bar.kind],
+        textColor: c.text,
+      };
+    const color = changeColor(stepChangeMinor(bar));
+    const barTop = y(Math.max(bar.fromMinor, bar.toMinor));
+    return {
+      top: barTop,
+      height: Math.max(2, y(Math.min(bar.fromMinor, bar.toMinor)) - barTop),
+      width: slot * 0.6,
+      color,
+      textColor: color,
+    };
+  };
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
       <Svg width={width} height={height}>
-        <Line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke={c.line} />
+        {bars.slice(1).map((_, index) => (
+          <Line
+            key={index}
+            x1={center(index)}
+            x2={center(index + 1)}
+            y1={y(totalsAfter[index])}
+            y2={y(totalsAfter[index])}
+            stroke={c.muted}
+            strokeDasharray="2 3"
+            opacity={0.6}
+          />
+        ))}
         {bars.map((bar, index) => {
-          const x = index * slot + (slot - barWidth) / 2;
-          const top = y(Math.max(bar.fromMinor, bar.toMinor));
-          const size = Math.max(2, y(Math.min(bar.fromMinor, bar.toMinor)) - top);
-          const fill =
-            bar.role === 'change' ? changeColor(bar.toMinor - bar.fromMinor) : roleFill[bar.role];
+          const { textColor, color, ...rect } = barStyle(bar);
           return (
             <G key={index}>
-              <Rect x={x} y={top} width={barWidth} height={size} rx={3} fill={fill} />
-              <SvgText
-                x={x + barWidth / 2}
-                y={height - 4}
-                fontSize={10}
-                fill={c.muted}
-                textAnchor="middle"
-              >
+              <Rect
+                x={center(index) - rect.width / 2}
+                y={rect.top}
+                width={rect.width}
+                height={rect.height}
+                rx={Math.min(3, rect.height / 2)}
+                fill={color}
+              />
+              <SvgText {...textProps} x={center(index)} y={rect.top - 6} fill={textColor}>
+                {bar.amountText}
+              </SvgText>
+              <SvgText {...textProps} x={center(index)} y={height - 4} fill={c.muted}>
                 {bar.label}
               </SvgText>
             </G>

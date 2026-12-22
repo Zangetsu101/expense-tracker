@@ -30,15 +30,16 @@ import {
   useCardChartWidth,
   WaterfallBars,
   type ChartLine,
-  type WaterfallBar,
 } from './charts.tsx';
 import {
   breakdownOrder,
   combinedCurrency,
   compositionBar,
+  isTotal,
   monthParts,
   netWorth,
   runwayMonths,
+  stepChangeMinor,
   totalInCurrency,
   worthGroups,
   worthWaterfall,
@@ -51,7 +52,7 @@ import {
   type WaterfallStep,
   type WorthGroup,
 } from './net-worth.ts';
-import { Headline, Line, thousands } from './page-parts.tsx';
+import { Headline, Line } from './page-parts.tsx';
 import { periodAnchor, PeriodBoundary, PeriodScreen, PeriodStepper } from './period-page.tsx';
 import {
   firstTransactionQuery,
@@ -63,7 +64,7 @@ import {
   trendQuery,
   worthQuery,
 } from './queries.ts';
-import { monthTitle, signed } from './report-text.ts';
+import { monthTitle, signed, thousandsLabel, waterfallAmount } from './report-text.ts';
 import { useToday } from './today.ts';
 import {
   c,
@@ -402,7 +403,7 @@ function WorthChart({
           width={chartWidth}
           height={170}
           slots={chart.points.length}
-          axis={thousands}
+          axis={thousandsLabel}
           labels={[firstName, 'Today']}
           mark={before ? 'before' : markIndex}
           lines={[...under, { values: series.accounts, color: c.accent }]}
@@ -460,11 +461,6 @@ function NetWorthChart(props: Omit<ComponentProps<typeof WorthChart>, 'under' | 
   );
 }
 
-const barRoles: Partial<Record<WaterfallStep['kind'], WaterfallBar['role']>> = {
-  start: 'from',
-  end: 'to',
-};
-
 const stepLabels: Record<WaterfallStep['kind'], string> = {
   start: 'Start',
   saved: 'You saved',
@@ -475,32 +471,29 @@ const stepLabels: Record<WaterfallStep['kind'], string> = {
 
 /** How the total moved in the month, as a waterfall and as lines. */
 function WhyItMoved({
-  steps,
   currency,
   monthName,
-}: {
-  steps: WaterfallStep[];
-  currency: string;
-  monthName: string;
-}) {
+  ...amounts
+}: Parameters<typeof worthWaterfall>[0] & { currency: string; monthName: string }) {
   const chartWidth = useCardChartWidth();
-  const moves = steps.slice(1, -1);
-  const change = steps.at(-1)!.toMinor - steps[0].toMinor;
+  const { startMinor, endMinor } = amounts;
+  const steps = worthWaterfall(amounts);
+  const moves = steps.filter((step) => !isTotal(step));
+  const change = endMinor - startMinor;
   return (
     <Card>
       <Heading>Why it moved</Heading>
       <WaterfallBars
         bars={steps.map((step) => ({
+          ...step,
           label: stepLabels[step.kind],
-          fromMinor: step.fromMinor,
-          toMinor: step.toMinor,
-          role: barRoles[step.kind] ?? 'change',
+          amountText: waterfallAmount(step, change),
         }))}
         width={chartWidth}
-        accessibilityLabel={`From ${formatBalance(steps[0].toMinor, currency)} to ${formatBalance(steps.at(-1)!.toMinor, currency)}`}
+        accessibilityLabel={`From ${formatBalance(startMinor, currency)} to ${formatBalance(endMinor, currency)}`}
       />
       {moves.map((step) => {
-        const minor = step.toMinor - step.fromMinor;
+        const minor = stepChangeMinor(step);
         return (
           <Line
             key={step.kind}
@@ -645,17 +638,18 @@ function NetWorthSeriesSection({
   const currency = series.currencyCode;
   const total = (rows: CurrencyTotal[]) => totalInCurrency(rows, currency, rate);
   const startMinor = total(parts.start);
-  const steps = worthWaterfall({
-    startMinor,
-    endMinor: series.totalMinor,
-    savedMinor: total(parts.saved),
-    marketMinor: total(parts.market),
-    roundingMinor: rate ? convertedWaterfallTotals * convertedTotalRoundingMinor : 0,
-  });
   return (
     <View style={{ gap: theme.spacing.lg }}>
       <MonthHeadline label={label} series={series} startMinor={startMinor} month={month} />
-      <WhyItMoved steps={steps} currency={currency} monthName={month.name} />
+      <WhyItMoved
+        startMinor={startMinor}
+        endMinor={series.totalMinor}
+        savedMinor={total(parts.saved)}
+        marketMinor={total(parts.market)}
+        roundingMinor={rate ? convertedWaterfallTotals * convertedTotalRoundingMinor : 0}
+        currency={currency}
+        monthName={month.name}
+      />
       <NetWorthChart
         series={chartSeries(chart, currency)}
         chart={chart}

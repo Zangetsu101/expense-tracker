@@ -2,6 +2,7 @@ import { formatBalance } from '@/lib/transaction-format';
 import type { DayRange } from '@/lib/periods';
 import { minRepeatMonths, repeatWindow } from '@/lib/repeats';
 import type { PeriodKind, ReadyPace } from '@/lib/usual-spending';
+import { isTotal, stepChangeMinor, type WaterfallStep } from './net-worth.ts';
 import { rangeTitle } from './range.ts';
 import type { RegularMonth } from './regular.ts';
 
@@ -27,6 +28,26 @@ export function signed(minor: number, currency: string) {
   else if (minor < 0) sign = '−';
   return `${sign}${formatBalance(Math.abs(minor), currency)}`;
 }
+
+export const thousandsLabel = (minor: number) => `${Math.round(minor / 100000)}k`;
+
+const tenthsLimitMinor = 1_000_000;
+
+function shortAmount(minor: number, plus: '+' | '', tenths = false) {
+  const units = Math.round(Math.abs(minor) / 100);
+  if (units === 0) return '0';
+  const sign = minor > 0 ? plus : '−';
+  if (units < 1000) return `${sign}${units}`;
+  const decimals = tenths || Math.abs(minor) < tenthsLimitMinor ? 1 : 0;
+  return `${sign}${Number((units / 1000).toFixed(decimals))}k`;
+}
+
+export function waterfallAmount(step: WaterfallStep, totalChangeMinor: number) {
+  return isTotal(step)
+    ? shortAmount(step.atMinor, '', Math.abs(totalChangeMinor) < tenthsLimitMinor)
+    : shortAmount(stepChangeMinor(step), '+');
+}
+
 /** The name of a month period, for example "March 2026", and a line with its dates. */
 export function monthTitle(period: DayRange, today: number, monthStart: number) {
   return rangeTitle(period, today, { monthStart, fiscalStart: 0 });

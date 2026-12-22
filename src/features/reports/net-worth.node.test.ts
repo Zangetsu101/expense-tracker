@@ -17,6 +17,7 @@ const hooks = registerHooks({
       : next(specifier, context),
 });
 const { compositionBar, netWorth, worthGroups, worthWaterfall } = await import('./net-worth.ts');
+const { waterfallAmount } = await import('./report-text.ts');
 hooks.deregister();
 
 // Friday 13 November 2026.
@@ -306,10 +307,10 @@ test('the waterfall of a month goes from the start through saving and the market
       marketMinor: 13_400,
     }),
     [
-      { kind: 'start', fromMinor: 0, toMinor: 100_000 },
+      { kind: 'start', atMinor: 100_000 },
       { kind: 'saved', fromMinor: 100_000, toMinor: 157_600 },
       { kind: 'market', fromMinor: 157_600, toMinor: 171_000 },
-      { kind: 'end', fromMinor: 0, toMinor: 171_000 },
+      { kind: 'end', atMinor: 171_000 },
     ],
   );
 });
@@ -319,11 +320,11 @@ test('the waterfall puts the rest of the change in Other', () => {
   assert.deepEqual(
     worthWaterfall({ startMinor: 100_000, endMinor: 136_000, savedMinor: 40_800, marketMinor: 0 }),
     [
-      { kind: 'start', fromMinor: 0, toMinor: 100_000 },
+      { kind: 'start', atMinor: 100_000 },
       { kind: 'saved', fromMinor: 100_000, toMinor: 140_800 },
       { kind: 'market', fromMinor: 140_800, toMinor: 140_800 },
       { kind: 'other', fromMinor: 140_800, toMinor: 136_000 },
-      { kind: 'end', fromMinor: 0, toMinor: 136_000 },
+      { kind: 'end', atMinor: 136_000 },
     ],
   );
 });
@@ -349,6 +350,46 @@ for (const [roundingMinor, endMinor, other] of [
     assert.deepEqual(
       steps.find((step) => step.kind === 'other'),
       other,
+    );
+  });
+}
+
+for (const [name, amounts, expected] of [
+  ['whole thousands', [1_391_000, 57_600, 13_400], ['1391k', '+58k', '+13k', '1462k']],
+  [
+    'one decimal for a part under 10k',
+    [1_343_000, 40_800, 12_000, -4_800],
+    ['1343k', '+41k', '+12k', '−4.8k', '1391k'],
+  ],
+  [
+    'one decimal at the start and the end when the change is under 10k, and whole amounts under 1k',
+    [1_302_332, 640, -210],
+    ['1302.3k', '+640', '−210', '1302.8k'],
+  ],
+  ['no decimal of zero', [1_347_500, 26_900, -31_400], ['1347.5k', '+27k', '−31k', '1343k']],
+  ['whole thousands for a change of 10k', [100_400, 10_000, 0], ['100k', '+10k', '0', '110k']],
+  ['whole thousands for a fall of 10k', [110_400, -10_000, 0], ['110k', '−10k', '0', '100k']],
+  [
+    'one decimal just under 10k only',
+    [100_400, 9_600, 10_400, -10_400],
+    ['100.4k', '+9.6k', '+10k', '−10k', '110k'],
+  ],
+  ['a minus sign below zero', [-226_287, -4_134, 0], ['−226.3k', '−4.1k', '0', '−230.4k']],
+  ['no sign for an amount that rounds to zero', [0, 0.33, -0.01], ['0', '0', '0', '0']],
+  ['1k for an amount that rounds up to it', [0, 999.6, 0], ['0', '+1k', '0', '1k']],
+] as const) {
+  test(`the short amounts of a waterfall have ${name}`, () => {
+    const [start, saved, market, other = 0] = amounts.map((amount) => Math.round(amount * 100));
+    const steps = worthWaterfall({
+      startMinor: start,
+      endMinor: start + saved + market + other,
+      savedMinor: saved,
+      marketMinor: market,
+    });
+    const change = saved + market + other;
+    assert.deepEqual(
+      steps.map((step) => waterfallAmount(step, change)),
+      expected,
     );
   });
 }
