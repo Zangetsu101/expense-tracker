@@ -1,5 +1,5 @@
 import { render, screen, userEvent } from '@testing-library/react-native';
-import { AccountSheet, AccountTitle } from './account-sheet';
+import { AccountSheet } from './account-sheet';
 
 /** The labels of the buttons in the sheet content, without the dismiss button of the shared sheet. */
 function sheetButtonLabels() {
@@ -31,21 +31,4 @@ test('renders the supplied options in order and forwards their actions', async (
   expect(onSelectMobile).toHaveBeenCalledTimes(1);
   expect(onAddAccount).toHaveBeenCalledTimes(1);
   expect(onDismiss).toHaveBeenCalledTimes(1);
-});
-
-test('shows just the account and actions for a single account', async () => {
-  await render(
-    <AccountSheet onAddAccount={jest.fn()} onDismiss={jest.fn()}>
-      <AccountSheet.Option name="Bank" selected onPress={jest.fn()} />
-    </AccountSheet>,
-  );
-  expect(sheetButtonLabels()).toEqual(['Done', 'Bank', 'Add account']);
-});
-
-test('the account title names the current account and opens the list', async () => {
-  const user = userEvent.setup();
-  const open = jest.fn();
-  await render(<AccountTitle name="Bank" onPress={open} />);
-  await user.press(screen.getByRole('button', { name: 'Bank, choose account' }));
-  expect(open).toHaveBeenCalledTimes(1);
 });

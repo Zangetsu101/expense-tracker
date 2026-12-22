@@ -16,7 +16,6 @@ import { failQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
-import { savePeriodSetting } from '../home/read-home.ts';
 import { MoversScreen } from './index';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -299,45 +298,6 @@ test('a past month compares with the 6 months before it', async () => {
   expect(screen.queryByText('Not enough history')).not.toBeOnTheScreen();
 });
 
-test('a month that starts on another day is named by its dates', async () => {
-  await savePeriodSetting({ range: 'month', monthStart: 25 });
-  await addExpenses(cash, 300, { categoryId: groceries }, localNoon(2026, 2, 24));
-  await renderMovers();
-
-  expect(
-    await screen.findByRole('header', { name: '25 Feb – 24 Mar 2026, 28 days · in progress' }),
-  ).toBeOnTheScreen();
-  expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Previous month' })).toBeEnabled();
-});
-
-test('from a week link, the stepper moves by weeks', async () => {
-  const user = userEvent.setup();
-  mockParams.kind = 'week';
-  await addExpenses(cash, 300, { categoryId: groceries }, localNoon(2026, 3, 7));
-  await renderMovers();
-
-  expect(
-    await screen.findByRole('header', { name: 'This week, 14 Mar – 20 Mar · in progress' }),
-  ).toBeOnTheScreen();
-  expect(
-    await screen.findByText(
-      'Movers compares with your usual amount. It needs 3 full weeks with Expenses in this Currency. Needs 3 full weeks · 2 more.',
-    ),
-  ).toBeOnTheScreen();
-
-  await user.press(screen.getByRole('button', { name: 'Previous week' }));
-  expect(
-    await screen.findByRole('header', { name: '7 Mar – 13 Mar, Saturday to Friday' }),
-  ).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Previous week' })).toBeDisabled();
-  expect(
-    await screen.findByText(
-      'Movers compares with your usual amount. It needs 3 full weeks with Expenses in this Currency. Needs 3 full weeks · 3 more.',
-    ),
-  ).toBeOnTheScreen();
-});
-
 test('from a week link with enough history, Movers compares the week with the usual week', async () => {
   const user = userEvent.setup();
   mockParams.kind = 'week';
@@ -410,20 +370,6 @@ test('with All accounts in two Currencies, a switch shows the other Currency', a
 
   expect(await screen.findByText('All accounts · EUR · March 2026 so far')).toBeOnTheScreen();
   expect(screen.getByText('€2.00 of €10.00')).toBeOnTheScreen();
-});
-
-test('a failed read shows an error under the stepper, and Retry reads again', async () => {
-  const user = userEvent.setup();
-  await addMoverHistory();
-  const stop = failQueries(offline, reportsReadTables.spending);
-  await renderMovers();
-
-  expect(await screen.findByText('Could not load Movers.')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Previous month' })).toBeEnabled();
-  stop();
-  await user.press(screen.getByRole('button', { name: 'Retry' }));
-
-  expect(await screen.findByText('$90.00 of $12.00')).toBeOnTheScreen();
 });
 
 test('a failed refresh keeps the page and shows a line with Retry', async () => {

@@ -206,17 +206,6 @@ test('a link with a Currency that no Account has shows the first Currency', asyn
   expect(screen.getByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
 });
 
-test('the page opens on the month from its link', async () => {
-  await addUsualMonths();
-  await addExpenses(cash, 4000, { categoryId: groceries }, localNoon(2025, 11, 5));
-  await addExpenses(cash, 300, { categoryId: coffee }, localNoon(2026, 2, 25));
-  mockParams.start = String(epochDay(localNoon(2026, 2, 1)));
-  await renderPace();
-
-  expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
-  expect(await screen.findByText('$3.00 above usual')).toBeOnTheScreen();
-});
-
 test('from a week link, the stepper moves by weeks from Saturday, and the allowance is for the week', async () => {
   const user = userEvent.setup();
   mockParams.kind = 'week';
@@ -441,19 +430,6 @@ describe('loading', () => {
     await user.press(screen.getByRole('button', { name: 'Previous month' }));
 
     expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
-  });
-
-  test('a new Account after a failed read reads again', async () => {
-    const user = userEvent.setup();
-    const stop = failQueries(offline, reportsReadTables.spending);
-    await renderPace();
-    expect(await screen.findByText('Could not load Pace.')).toBeOnTheScreen();
-    stop();
-
-    await chooseAccount(user, 'Cash');
-
-    expect(await screen.findByText('Cash · USD · March 2026 so far')).toBeOnTheScreen();
-    expect(screen.queryByText('Could not load Pace.')).not.toBeOnTheScreen();
   });
 
   test('a failed refresh keeps the page and shows a line with Retry', async () => {

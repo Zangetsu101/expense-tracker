@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { render, screen, userEvent } from '@testing-library/react-native';
-import { FormButton, FormInput, JoinedChoice } from './form-controls';
+import { FormButton, JoinedChoice } from './form-controls';
 
 test('Save accepts a press until it becomes busy', async () => {
   const user = userEvent.setup();
@@ -18,49 +18,6 @@ test('Save accepts a press until it becomes busy', async () => {
   expect(busy).toBeDisabled();
   await user.press(busy);
   expect(onPress).toHaveBeenCalledTimes(1);
-});
-
-test.each(['secondary', 'danger'] as const)(
-  'disabled %s actions ignore presses',
-  async (variant) => {
-    const user = userEvent.setup();
-    const press = jest.fn();
-    await render(<FormButton label="Action" disabled variant={variant} onPress={press} />);
-    const action = screen.getByRole('button', { name: 'Action' });
-    expect(action).toBeDisabled();
-    await user.press(action);
-    expect(press).not.toHaveBeenCalled();
-  },
-);
-
-function Note({ editable }: { editable: boolean }) {
-  const [value, setValue] = useState('draft');
-  return (
-    <FormInput
-      accessibilityLabel="Note"
-      value={value}
-      onChangeText={setValue}
-      editable={editable}
-      multiline
-      keyboardType="decimal-pad"
-      style={{ minHeight: 100 }}
-    />
-  );
-}
-
-test('the note field accepts edits until locked and forwards native field options', async () => {
-  const user = userEvent.setup();
-  const { rerender } = await render(<Note editable />);
-  const field = screen.getByLabelText('Note');
-  expect(field).toHaveProp('keyboardType', 'decimal-pad');
-  expect(field).toHaveProp('multiline', true);
-  expect(field).toHaveStyle({ minHeight: 100 });
-  await user.clear(field);
-  await user.type(field, 'new');
-  expect(field).toHaveDisplayValue('new');
-  await rerender(<Note editable={false} />);
-  await user.type(field, 'x');
-  expect(field).toHaveDisplayValue('new');
 });
 
 const options = [

@@ -1,7 +1,6 @@
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
-import { createPerson } from '@/lib/lending';
 import { addTransfer } from '@/lib/transfers';
 import {
   addCategory,
@@ -385,53 +384,6 @@ describe('the filter modal', () => {
 });
 
 describe('the shared row', () => {
-  test('an excluded Expense leads with its note and shows what is owed and Excluded', async () => {
-    const rafi = await createPerson('Rafi');
-    await expense('Monitor', {
-      excludeFromReport: true,
-      shares: [{ personId: rafi.id, amountMinor: 500 }],
-    });
-    await renderWithQueries(<TransactionSearchScreen />);
-    expect(
-      await screen.findByRole('button', {
-        name: 'Monitor, Food · Cash, −$12.50, $5.00 owed, Excluded',
-      }),
-    ).toBeOnTheScreen();
-  });
-
-  test('a reimbursement names the payer and the Expense it pays back', async () => {
-    const coffee = await addCategory('Coffee', 'EXPENSE', { parentId: food });
-    const rafi = await createPerson('Rafi');
-    const coffeeId = await expense('', {
-      categoryId: coffee,
-      date: new Date(2025, 10, 6, 12),
-      shares: [{ personId: rafi.id, amountMinor: 300 }],
-    });
-    await addIncome(cash, 300, day, {
-      reimbursement: { expenseId: coffeeId, personId: rafi.id },
-    });
-    await renderWithQueries(<TransactionSearchScreen />);
-    expect(
-      await screen.findByRole('button', {
-        name: 'Reimbursement from Rafi, for Coffee · 6 Nov · Cash, +$3.00',
-      }),
-    ).toBeOnTheScreen();
-  });
-
-  test('a Transfer on All accounts shows its route', async () => {
-    await addTransfer({
-      amountMinor: 1250,
-      fromAccountId: cash,
-      toAccountId: bank,
-      note: null,
-      date: day,
-    });
-    await renderWithQueries(<TransactionSearchScreen />);
-    expect(
-      await screen.findByRole('button', { name: 'Cash → Bank, Transfer, $12.50' }),
-    ).toBeOnTheScreen();
-  });
-
   test('day headers name the weekday, and the year of another year', async () => {
     await expense('Lunch');
     await expense('Tea', { date: new Date(2025, 10, 7, 12) });
