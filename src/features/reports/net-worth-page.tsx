@@ -35,9 +35,11 @@ import {
   breakdownOrder,
   combinedCurrency,
   compositionBar,
+  isTotal,
   monthParts,
   netWorth,
   runwayMonths,
+  stepChangeMinor,
   totalInCurrency,
   worthGroups,
   worthWaterfall,
@@ -469,20 +471,14 @@ const stepLabels: Record<WaterfallStep['kind'], string> = {
 
 /** How the total moved in the month, as a waterfall and as lines. */
 function WhyItMoved({
-  steps,
-  startMinor,
-  endMinor,
   currency,
   monthName,
-}: {
-  steps: WaterfallStep[];
-  startMinor: number;
-  endMinor: number;
-  currency: string;
-  monthName: string;
-}) {
+  ...amounts
+}: Parameters<typeof worthWaterfall>[0] & { currency: string; monthName: string }) {
   const chartWidth = useCardChartWidth();
-  const moves = steps.filter((step) => 'fromMinor' in step);
+  const { startMinor, endMinor } = amounts;
+  const steps = worthWaterfall(amounts);
+  const moves = steps.filter((step) => !isTotal(step));
   const change = endMinor - startMinor;
   return (
     <Card>
@@ -497,7 +493,7 @@ function WhyItMoved({
         accessibilityLabel={`From ${formatBalance(startMinor, currency)} to ${formatBalance(endMinor, currency)}`}
       />
       {moves.map((step) => {
-        const minor = step.toMinor - step.fromMinor;
+        const minor = stepChangeMinor(step);
         return (
           <Line
             key={step.kind}
@@ -642,20 +638,15 @@ function NetWorthSeriesSection({
   const currency = series.currencyCode;
   const total = (rows: CurrencyTotal[]) => totalInCurrency(rows, currency, rate);
   const startMinor = total(parts.start);
-  const steps = worthWaterfall({
-    startMinor,
-    endMinor: series.totalMinor,
-    savedMinor: total(parts.saved),
-    marketMinor: total(parts.market),
-    roundingMinor: rate ? convertedWaterfallTotals * convertedTotalRoundingMinor : 0,
-  });
   return (
     <View style={{ gap: theme.spacing.lg }}>
       <MonthHeadline label={label} series={series} startMinor={startMinor} month={month} />
       <WhyItMoved
-        steps={steps}
         startMinor={startMinor}
         endMinor={series.totalMinor}
+        savedMinor={total(parts.saved)}
+        marketMinor={total(parts.market)}
+        roundingMinor={rate ? convertedWaterfallTotals * convertedTotalRoundingMinor : 0}
         currency={currency}
         monthName={month.name}
       />

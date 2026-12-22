@@ -1,7 +1,7 @@
 import { useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { theme } from '@/theme';
-import type { WaterfallStep } from './net-worth.ts';
+import { isTotal, stepChangeMinor, type WaterfallStep } from './net-worth.ts';
 
 const c = theme.colors;
 export type ChartLine = { values: number[]; color: string; dashed?: boolean; thin?: boolean };
@@ -296,16 +296,16 @@ export function WaterfallBars({
   const height = 120;
   const top = 20;
   const bottom = height - 26;
-  const amounts = bars.map((bar) => ('atMinor' in bar ? bar.atMinor : bar.toMinor));
-  const low = Math.min(...amounts);
-  const high = Math.max(...amounts);
+  const totalsAfter = bars.map((bar) => (isTotal(bar) ? bar.atMinor : bar.toMinor));
+  const low = Math.min(...totalsAfter);
+  const high = Math.max(...totalsAfter);
   const y = (value: number) =>
     high === low ? (top + bottom) / 2 : bottom - ((value - low) / (high - low)) * (bottom - top);
   const slot = width / bars.length;
   const center = (index: number) => (index + 0.5) * slot;
-  const text = { fontSize: 10, textAnchor: 'middle' } as const;
+  const textProps = { fontSize: 10, textAnchor: 'middle' } as const;
   const barStyle = (bar: WaterfallBar) => {
-    if ('atMinor' in bar)
+    if (isTotal(bar))
       return {
         top: y(bar.atMinor) - 1.5,
         height: 3,
@@ -313,7 +313,7 @@ export function WaterfallBars({
         color: totalColor[bar.kind],
         textColor: c.text,
       };
-    const color = changeColor(bar.toMinor - bar.fromMinor);
+    const color = changeColor(stepChangeMinor(bar));
     const barTop = y(Math.max(bar.fromMinor, bar.toMinor));
     return {
       top: barTop,
@@ -331,8 +331,8 @@ export function WaterfallBars({
             key={index}
             x1={center(index)}
             x2={center(index + 1)}
-            y1={y(amounts[index])}
-            y2={y(amounts[index])}
+            y1={y(totalsAfter[index])}
+            y2={y(totalsAfter[index])}
             stroke={c.muted}
             strokeDasharray="2 3"
             opacity={0.6}
@@ -350,10 +350,10 @@ export function WaterfallBars({
                 rx={Math.min(3, rect.height / 2)}
                 fill={color}
               />
-              <SvgText {...text} x={center(index)} y={rect.top - 6} fill={textColor}>
+              <SvgText {...textProps} x={center(index)} y={rect.top - 6} fill={textColor}>
                 {bar.amountText}
               </SvgText>
-              <SvgText {...text} x={center(index)} y={height - 4} fill={c.muted}>
+              <SvgText {...textProps} x={center(index)} y={height - 4} fill={c.muted}>
                 {bar.label}
               </SvgText>
             </G>
