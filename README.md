@@ -43,9 +43,6 @@ pnpm typecheck
 # Tests, including SQLite integration and component checks
 pnpm test
 
-# Backup format fixtures
-pnpm test:backup
-
 # ESLint, with warnings treated as failures
 pnpm lint
 
