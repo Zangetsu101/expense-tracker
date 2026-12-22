@@ -30,7 +30,6 @@ import {
   useCardChartWidth,
   WaterfallBars,
   type ChartLine,
-  type WaterfallBar,
 } from './charts.tsx';
 import {
   breakdownOrder,
@@ -63,7 +62,7 @@ import {
   trendQuery,
   worthQuery,
 } from './queries.ts';
-import { monthTitle, signed } from './report-text.ts';
+import { monthTitle, signed, waterfallAmounts } from './report-text.ts';
 import { useToday } from './today.ts';
 import {
   c,
@@ -460,11 +459,6 @@ function NetWorthChart(props: Omit<ComponentProps<typeof WorthChart>, 'under' | 
   );
 }
 
-const barRoles: Partial<Record<WaterfallStep['kind'], WaterfallBar['role']>> = {
-  start: 'from',
-  end: 'to',
-};
-
 const stepLabels: Record<WaterfallStep['kind'], string> = {
   start: 'Start',
   saved: 'You saved',
@@ -486,15 +480,17 @@ function WhyItMoved({
   const chartWidth = useCardChartWidth();
   const moves = steps.slice(1, -1);
   const change = steps.at(-1)!.toMinor - steps[0].toMinor;
+  const amounts = waterfallAmounts(steps);
   return (
     <Card>
       <Heading>Why it moved</Heading>
       <WaterfallBars
-        bars={steps.map((step) => ({
+        bars={steps.map((step, index) => ({
           label: stepLabels[step.kind],
+          amount: amounts[index],
           fromMinor: step.fromMinor,
           toMinor: step.toMinor,
-          role: barRoles[step.kind] ?? 'change',
+          role: step.kind === 'start' || step.kind === 'end' ? step.kind : 'change',
         }))}
         width={chartWidth}
         accessibilityLabel={`From ${formatBalance(steps[0].toMinor, currency)} to ${formatBalance(steps.at(-1)!.toMinor, currency)}`}

@@ -17,6 +17,7 @@ const hooks = registerHooks({
       : next(specifier, context),
 });
 const { compositionBar, netWorth, worthGroups, worthWaterfall } = await import('./net-worth.ts');
+const { waterfallAmounts } = await import('./report-text.ts');
 hooks.deregister();
 
 // Friday 13 November 2026.
@@ -350,5 +351,35 @@ for (const [roundingMinor, endMinor, other] of [
       steps.find((step) => step.kind === 'other'),
       other,
     );
+  });
+}
+
+for (const [name, amounts, expected] of [
+  ['whole thousands', [1_391_000, 57_600, 13_400], ['1391k', '+58k', '+13k', '1462k']],
+  [
+    'one decimal for a part under 10k',
+    [1_343_000, 40_800, 12_000, -4_800],
+    ['1343k', '+41k', '+12k', '−4.8k', '1391k'],
+  ],
+  [
+    'one decimal at the start and the end when the change is under 10k, and whole amounts under 1k',
+    [1_302_332, 640, -210],
+    ['1302.3k', '+640', '−210', '1302.8k'],
+  ],
+  ['no decimal of zero', [1_347_500, 26_900, -31_400], ['1347.5k', '+27k', '−31k', '1343k']],
+  ['whole thousands for a change of 10k', [100_400, 10_000, 0], ['100k', '+10k', '0', '110k']],
+  ['a minus sign below zero', [-226_287, -4_134, 0], ['−226.3k', '−4.1k', '0', '−230.4k']],
+  ['no sign for an amount that rounds to zero', [0, 0.33, -0.01], ['0', '0', '0', '0']],
+  ['1k for an amount that rounds up to it', [0, 999.6, 0], ['0', '+1k', '0', '1k']],
+] as const) {
+  test(`the short amounts of a waterfall have ${name}`, () => {
+    const [start, saved, market, other = 0] = amounts.map((amount) => Math.round(amount * 100));
+    const steps = worthWaterfall({
+      startMinor: start,
+      endMinor: start + saved + market + other,
+      savedMinor: saved,
+      marketMinor: market,
+    });
+    assert.deepEqual(waterfallAmounts(steps), expected);
   });
 }

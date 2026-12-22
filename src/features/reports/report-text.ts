@@ -2,6 +2,7 @@ import { formatBalance } from '@/lib/transaction-format';
 import type { DayRange } from '@/lib/periods';
 import { minRepeatMonths, repeatWindow } from '@/lib/repeats';
 import type { PeriodKind, ReadyPace } from '@/lib/usual-spending';
+import type { WaterfallStep } from './net-worth.ts';
 import { rangeTitle } from './range.ts';
 import type { RegularMonth } from './regular.ts';
 
@@ -27,6 +28,35 @@ export function signed(minor: number, currency: string) {
   else if (minor < 0) sign = '−';
   return `${sign}${formatBalance(Math.abs(minor), currency)}`;
 }
+
+/**
+ * A short amount without a Currency, such as "640", "4.8k" or "58k". An amount under 10k has one
+ * decimal. With `tenths`, a larger amount has one too.
+ */
+function shortAmount(minor: number, plus: '+' | '', tenths = false) {
+  const units = Math.round(Math.abs(minor) / 100);
+  if (units === 0) return '0';
+  const sign = minor > 0 ? plus : '−';
+  if (units < 1000) return `${sign}${units}`;
+  const decimals = tenths || units < 10_000 ? 1 : 0;
+  // Number() removes a decimal of zero.
+  return `${sign}${Number((units / 1000).toFixed(decimals))}k`;
+}
+
+/**
+ * The short amount of each step of a waterfall. When the total moved by less than 10k, the start
+ * and the end have one decimal, so that they do not look the same.
+ */
+export function waterfallAmounts(steps: WaterfallStep[]) {
+  const change = steps.at(-1)!.toMinor - steps[0].toMinor;
+  const smallChange = Math.abs(change) < 1_000_000;
+  return steps.map(({ kind, fromMinor, toMinor }) =>
+    kind === 'start' || kind === 'end'
+      ? shortAmount(toMinor, '', smallChange)
+      : shortAmount(toMinor - fromMinor, '+'),
+  );
+}
+
 /** The name of a month period, for example "March 2026", and a line with its dates. */
 export function monthTitle(period: DayRange, today: number, monthStart: number) {
   return rangeTitle(period, today, { monthStart, fiscalStart: 0 });

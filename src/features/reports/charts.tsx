@@ -280,18 +280,24 @@ export function useCardChartWidth() {
 }
 
 /**
- * A bar of a waterfall, from one amount to the next. The `from` bar shows the amount before the
- * changes, and the `to` bar shows the amount after them.
+ * A step of a waterfall. The `start` and the `end` are levels at `toMinor`. A `change` is a bar
+ * from one amount to the next.
  */
-export type WaterfallBar = {
+type WaterfallBar = {
   label: string;
+  /** The short amount over the step. */
+  amount: string;
   fromMinor: number;
   toMinor: number;
-  role: 'from' | 'change' | 'to';
+  role: 'start' | 'change' | 'end';
 };
 
-const roleFill = { from: c.raised, to: c.accent };
+const levelColor = { start: c.muted, end: c.text };
 
+/**
+ * The changes from the start to the end, on a scale that fits the changes. Zero is not on the
+ * scale, because a large total would make the changes too small to see.
+ */
 export function WaterfallBars({
   bars,
   width,
@@ -302,34 +308,52 @@ export function WaterfallBars({
   accessibilityLabel: string;
 }) {
   const height = 120;
-  const bottom = 18;
-  const all = [0, ...bars.flatMap((bar) => [bar.fromMinor, bar.toMinor])];
-  const low = Math.min(...all);
-  const high = Math.max(...all, low + 1);
-  const y = (value: number) => 4 + (1 - (value - low) / (high - low)) * (height - bottom - 8);
-  const slot = width / Math.max(1, bars.length);
-  const barWidth = slot * 0.6;
+  const top = 20;
+  const bottom = height - 26;
+  const amounts = bars.map((bar) => bar.toMinor);
+  const low = Math.min(...amounts);
+  const high = Math.max(...amounts);
+  const y = (value: number) =>
+    high === low ? (top + bottom) / 2 : bottom - ((value - low) / (high - low)) * (bottom - top);
+  const slot = width / bars.length;
+  const center = (index: number) => (index + 0.5) * slot;
+  const text = { fontSize: 10, textAnchor: 'middle' } as const;
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
       <Svg width={width} height={height}>
-        <Line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke={c.line} />
-        {bars.map((bar, index) => {
-          const x = index * slot + (slot - barWidth) / 2;
-          const top = y(Math.max(bar.fromMinor, bar.toMinor));
-          const size = Math.max(2, y(Math.min(bar.fromMinor, bar.toMinor)) - top);
-          const fill =
-            bar.role === 'change' ? changeColor(bar.toMinor - bar.fromMinor) : roleFill[bar.role];
+        {bars.slice(1).map((_, index) => (
+          <Line
+            key={index}
+            x1={center(index)}
+            x2={center(index + 1)}
+            y1={y(amounts[index])}
+            y2={y(amounts[index])}
+            stroke={c.muted}
+            strokeDasharray="2 3"
+            opacity={0.6}
+          />
+        ))}
+        {bars.map(({ label, amount, fromMinor, toMinor, role }, index) => {
+          const change = role === 'change';
+          const color = change ? changeColor(toMinor - fromMinor) : levelColor[role];
+          const barWidth = slot * (change ? 0.6 : 0.76);
+          const barTop = change ? y(Math.max(fromMinor, toMinor)) : y(toMinor) - 1.5;
+          const size = change ? Math.max(2, y(Math.min(fromMinor, toMinor)) - barTop) : 3;
           return (
             <G key={index}>
-              <Rect x={x} y={top} width={barWidth} height={size} rx={3} fill={fill} />
-              <SvgText
-                x={x + barWidth / 2}
-                y={height - 4}
-                fontSize={10}
-                fill={c.muted}
-                textAnchor="middle"
-              >
-                {bar.label}
+              <Rect
+                x={center(index) - barWidth / 2}
+                y={barTop}
+                width={barWidth}
+                height={size}
+                rx={Math.min(3, size / 2)}
+                fill={color}
+              />
+              <SvgText {...text} x={center(index)} y={barTop - 6} fill={change ? color : c.text}>
+                {amount}
+              </SvgText>
+              <SvgText {...text} x={center(index)} y={height - 4} fill={c.muted}>
+                {label}
               </SvgText>
             </G>
           );
