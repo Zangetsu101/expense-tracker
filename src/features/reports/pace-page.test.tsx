@@ -1,4 +1,4 @@
-import { act, screen, userEvent, within } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
 import {
@@ -387,7 +387,7 @@ describe('loading', () => {
     expect(await screen.findByText('$32.00 left')).toBeOnTheScreen();
   });
 
-  test('a step keeps the old month dimmed with a spinner until the new month is ready', async () => {
+  test('a step keeps the old month dimmed until the new month is ready', async () => {
     const user = userEvent.setup();
     await renderPace();
     expect(await screen.findByText('$32.00 left')).toBeOnTheScreen();
@@ -395,15 +395,13 @@ describe('loading', () => {
     const read = holdQueries(reportsReadTables.spending);
     await user.press(screen.getByRole('button', { name: 'Previous month' }));
 
-    const header = await screen.findByRole('header', { name: /^February 2026,/ });
-    expect(within(header).getByLabelText('Loading')).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
     expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
     expect(screen.queryByText('$32.00 left')).not.toBeOnTheScreen();
     expect(screen.getByText('$32.00 left', { includeHiddenElements: true })).toBeOnTheScreen();
     await act(async () => read.release());
 
     expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
-    expect(screen.queryByLabelText('Loading')).not.toBeOnTheScreen();
   });
 
   test('a failed read shows an error under the stepper, and Retry reads again', async () => {

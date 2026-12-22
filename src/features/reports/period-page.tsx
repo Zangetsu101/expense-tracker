@@ -23,7 +23,7 @@ import {
 import { monthTitle } from './report-text.ts';
 import { useReportScope, type ScopeRequest } from './report-scope.ts';
 import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
-import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
+import { PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
 import { useToday } from './today.ts';
 import { LoadError, ReadsRefreshAlert, ReportPage, scopeLabel } from './view.tsx';
 
@@ -166,7 +166,6 @@ function PeriodBody({
         today={today}
         name={texts.name}
         dates={texts.dates}
-        muted={muted}
         onStep={(day) => change(() => setPeriod(periodOf(kind, day, monthStart)))}
       />
       <ScopeCurrencySwitch
@@ -189,7 +188,7 @@ function PeriodBody({
   );
 }
 
-/** The stepper of a period page, with the name of the period and a spinner while it loads. */
+/** The stepper of a period page, with the name and the dates of the period. */
 export function PeriodStepper({
   unit,
   period,
@@ -197,7 +196,6 @@ export function PeriodStepper({
   today,
   name,
   dates,
-  muted,
   onStep,
 }: {
   unit: PeriodKind;
@@ -207,7 +205,6 @@ export function PeriodStepper({
   today: number;
   name: string;
   dates: string;
-  muted: boolean;
   /** Opens the period that has `day`. */
   onStep: (day: number) => void;
 }) {
@@ -219,9 +216,7 @@ export function PeriodStepper({
       onPrevious={() => onStep(period.start - 1)}
       onNext={() => onStep(period.end)}
     >
-      <PeriodTitle name={name} dates={dates}>
-        {muted && <PeriodSpinner />}
-      </PeriodTitle>
+      <PeriodTitle name={name} dates={dates} />
     </Stepper>
   );
 }

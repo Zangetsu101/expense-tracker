@@ -807,7 +807,6 @@ function MonthStepperPage({
         today={today}
         name={name}
         dates={dates}
-        muted={muted}
         onStep={(day) => {
           reset();
           setPeriod(monthCycle(day, monthStart));
