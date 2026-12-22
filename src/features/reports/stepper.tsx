@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Skeleton } from '@/components/loading';
 import { pressableOpacity, theme } from '@/theme';
 import { c, Note } from './view.tsx';
@@ -88,21 +88,8 @@ function PeriodName({ name, children }: { name: string; children?: ReactNode }) 
   );
 }
 
-/** The spinner next to a period name while the content of the period loads. */
-export function PeriodSpinner() {
-  return <ActivityIndicator size="small" color={c.accent} accessibilityLabel="Loading" />;
-}
-
-/** The name and the dates of a period in the middle of a Stepper. Children show after the name. */
-export function PeriodTitle({
-  name,
-  dates,
-  children,
-}: {
-  name: string;
-  dates: string;
-  children?: ReactNode;
-}) {
+/** The name and the dates of a period in the middle of a Stepper. */
+export function PeriodTitle({ name, dates }: { name: string; dates: string }) {
   return (
     <View
       accessible
@@ -110,7 +97,7 @@ export function PeriodTitle({
       accessibilityLabel={`${name}, ${dates}`}
       style={stepperMiddle}
     >
-      <PeriodName name={name}>{children}</PeriodName>
+      <PeriodName name={name} />
       <Note>{dates}</Note>
     </View>
   );

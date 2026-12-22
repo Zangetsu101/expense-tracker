@@ -396,7 +396,7 @@ test('a step to a new month shows all new cards when the slowest read is ready',
 
   const read = holdQueries();
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
-  expect(await screen.findByLabelText('Loading')).toBeOnTheScreen();
+  expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
   await act(async () => read.release());
 
   expect(await card('Month summary, $13.00 spent, No Income')).toBeOnTheScreen();
@@ -410,7 +410,6 @@ test('a step to a new month shows all new cards when the slowest read is ready',
       name: 'Net worth, −$13.00 · €0.00 on 28 Feb, One total for each Currency',
     }),
   ).toBeOnTheScreen();
-  expect(screen.queryByLabelText('Loading')).not.toBeOnTheScreen();
 });
 
 test('a change of month keeps the old cards dimmed until all new cards are ready', async () => {
@@ -423,7 +422,7 @@ test('a change of month keeps the old cards dimmed until all new cards are ready
 
   const worth = holdQueries(reportsReadTables.worth);
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
-  expect(await screen.findByLabelText('Loading')).toBeOnTheScreen();
+  expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Month summary, / })).not.toBeOnTheScreen();
   expect(
     screen.getByRole('button', {
@@ -434,7 +433,6 @@ test('a change of month keeps the old cards dimmed until all new cards are ready
   await act(async () => worth.release());
 
   expect(await card('Month summary, $13.00 spent, No Income')).toBeOnTheScreen();
-  expect(screen.queryByLabelText('Loading')).not.toBeOnTheScreen();
 });
 
 test('a failed card shows its own error, and Retry reads again', async () => {

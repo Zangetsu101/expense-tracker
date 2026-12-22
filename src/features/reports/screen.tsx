@@ -34,7 +34,7 @@ import {
 } from './queries.ts';
 import { monthTitle } from './report-text.ts';
 import { ExcludedNote, LoadError, ReportPage, SectionLabel } from './view.tsx';
-import { PeriodSpinner, PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
+import { PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
 
 const cards = {
   Pace: PaceCard,
@@ -170,9 +170,7 @@ function Overview({ today }: { today: number }) {
         onPrevious={() => setMonthsBack(monthsBack + 1)}
         onNext={() => setMonthsBack(monthsBack - 1)}
       >
-        <PeriodTitle name={title.name} dates={title.dates}>
-          {muted && <PeriodSpinner />}
-        </PeriodTitle>
+        <PeriodTitle name={title.name} dates={title.dates} />
       </Stepper>
       <DisplayRateLink
         currencies={currencies}

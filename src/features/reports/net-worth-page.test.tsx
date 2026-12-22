@@ -1,4 +1,4 @@
-import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import type { QueryKey } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { archiveAccount, setFavoriteAccount } from '@/lib/accounts';
@@ -393,7 +393,7 @@ test.each([
 describe('loading and errors', () => {
   beforeEach(addNetWorthHistory);
 
-  test('a step keeps the old month dimmed with a spinner until the new month is ready', async () => {
+  test('a step keeps the old month dimmed until the new month is ready', async () => {
     const user = userEvent.setup();
     await renderWithQueries(<NetWorthScreen />);
     expect(await screen.findByText('−$7.00 in March')).toBeOnTheScreen();
@@ -401,14 +401,13 @@ describe('loading and errors', () => {
     const read = holdQueries(reportsReadTables.savings);
     await user.press(screen.getByRole('button', { name: 'Previous month' }));
 
-    expect(within(await header(february)).getByLabelText('Loading')).toBeOnTheScreen();
+    expect(await header(february)).toBeOnTheScreen();
     expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
     expect(screen.queryByText('−$7.00 in March')).not.toBeOnTheScreen();
     expect(screen.getByText('−$7.00 in March', { includeHiddenElements: true })).toBeOnTheScreen();
     await act(async () => read.release());
 
     expect(await screen.findByText('+$5.00 in February')).toBeOnTheScreen();
-    expect(screen.queryByLabelText('Loading')).not.toBeOnTheScreen();
   });
 
   test('a failed read shows an error under the stepper, and Retry reads again', async () => {
