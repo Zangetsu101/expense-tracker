@@ -50,7 +50,7 @@ import {
   type WaterfallStep,
   type WorthGroup,
 } from './net-worth.ts';
-import { Headline, Line, thousands } from './page-parts.tsx';
+import { Headline, Line } from './page-parts.tsx';
 import { periodAnchor, PeriodBoundary, PeriodScreen, PeriodStepper } from './period-page.tsx';
 import {
   firstTransactionQuery,
@@ -62,7 +62,7 @@ import {
   trendQuery,
   worthQuery,
 } from './queries.ts';
-import { monthTitle, signed, waterfallAmounts } from './report-text.ts';
+import { monthTitle, signed, thousandsLabel, waterfallAmount } from './report-text.ts';
 import { useToday } from './today.ts';
 import {
   c,
@@ -401,7 +401,7 @@ function WorthChart({
           width={chartWidth}
           height={170}
           slots={chart.points.length}
-          axis={thousands}
+          axis={thousandsLabel}
           labels={[firstName, 'Today']}
           mark={before ? 'before' : markIndex}
           lines={[...under, { values: series.accounts, color: c.accent }]}
@@ -470,30 +470,31 @@ const stepLabels: Record<WaterfallStep['kind'], string> = {
 /** How the total moved in the month, as a waterfall and as lines. */
 function WhyItMoved({
   steps,
+  startMinor,
+  endMinor,
   currency,
   monthName,
 }: {
   steps: WaterfallStep[];
+  startMinor: number;
+  endMinor: number;
   currency: string;
   monthName: string;
 }) {
   const chartWidth = useCardChartWidth();
-  const moves = steps.slice(1, -1);
-  const change = steps.at(-1)!.toMinor - steps[0].toMinor;
-  const amounts = waterfallAmounts(steps);
+  const moves = steps.filter((step) => 'fromMinor' in step);
+  const change = endMinor - startMinor;
   return (
     <Card>
       <Heading>Why it moved</Heading>
       <WaterfallBars
-        bars={steps.map((step, index) => ({
+        bars={steps.map((step) => ({
+          ...step,
           label: stepLabels[step.kind],
-          amount: amounts[index],
-          fromMinor: step.fromMinor,
-          toMinor: step.toMinor,
-          role: step.kind === 'start' || step.kind === 'end' ? step.kind : 'change',
+          amountText: waterfallAmount(step, change),
         }))}
         width={chartWidth}
-        accessibilityLabel={`From ${formatBalance(steps[0].toMinor, currency)} to ${formatBalance(steps.at(-1)!.toMinor, currency)}`}
+        accessibilityLabel={`From ${formatBalance(startMinor, currency)} to ${formatBalance(endMinor, currency)}`}
       />
       {moves.map((step) => {
         const minor = step.toMinor - step.fromMinor;
@@ -651,7 +652,13 @@ function NetWorthSeriesSection({
   return (
     <View style={{ gap: theme.spacing.lg }}>
       <MonthHeadline label={label} series={series} startMinor={startMinor} month={month} />
-      <WhyItMoved steps={steps} currency={currency} monthName={month.name} />
+      <WhyItMoved
+        steps={steps}
+        startMinor={startMinor}
+        endMinor={series.totalMinor}
+        currency={currency}
+        monthName={month.name}
+      />
       <NetWorthChart
         series={chartSeries(chart, currency)}
         chart={chart}
