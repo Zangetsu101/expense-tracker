@@ -43,6 +43,8 @@ module.exports = defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     rules: {
       'import/no-restricted-paths': ['error', { zones: importZones }],
+      // This rule is slow, so only CI runs it. It ignores type-only imports.
+      'import/no-cycle': process.env.CI ? 'error' : 'off',
       // import/no-restricted-paths does not check these types.
       'no-restricted-syntax': [
         'error',
