@@ -10,7 +10,7 @@ registerSqliteStandIn();
 const { sqlite } = await import('../../test/expo-sqlite-stand-in.ts');
 const { freshDatabase } = await import('../../test/fresh-database.ts');
 const { database, epochDay } = await import('../../lib/database.ts');
-const { addTransaction } = await import('../../test/ledger-rows.ts');
+const { addTransaction, addWriteOff } = await import('../../test/ledger-rows.ts');
 const { replaceTransactionTags } = await import('../../lib/tag-store.ts');
 const {
   expenseReimbursements,
@@ -136,13 +136,17 @@ test('firstDay skips write-offs, valuations, and investment-only activity, but k
     (${bonds}, 'Bonds', 'USD');
     INSERT INTO investments (accountId) VALUES (${stocks}), (${bonds});
     INSERT INTO people (id, name) VALUES (1, 'Sam');
-    INSERT INTO transactions (id, kind, direction, date) VALUES
-      (10, 'LENDING', 'LENT', ${day(2024, 1, 1)}),
-      (11, 'VALUATION', NULL, ${day(2024, 2, 1)});
-    INSERT INTO legs (transactionId, personId, currencyCode, amountMinor)
-      VALUES (10, 1, 'BDT', 500);
+    INSERT INTO transactions (id, kind, date) VALUES (11, 'VALUATION', ${day(2024, 2, 1)});
     INSERT INTO legs (transactionId, accountId, currencyCode, amountMinor)
       VALUES (11, ${stocks}, 'USD', 500);`);
+  addWriteOff(sqlite, {
+    id: 10,
+    personId: 1,
+    direction: 'LENT',
+    currencyCode: 'BDT',
+    amountMinor: 500,
+    date: day(2024, 1, 1),
+  });
   add(12, 'TRANSFER', 1000, day(2024, 3, 1), stocks, 0, bonds);
   const emptyHome = await homeListPage(null, month, day(2025, 1, 20), 0);
   assert.equal(emptyHome.firstDay, null);
