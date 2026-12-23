@@ -91,7 +91,11 @@ function ExpensePicker({
             </View>
           )}
         >
-          <ExpensePickerResults query={query} selecting={selecting} onSelect={select} />
+          <ExpensePickerResults
+            query={query}
+            selecting={selecting}
+            onSelect={(row) => void select(row)}
+          />
         </QueryBoundary>
         {!!selectionError && (
           <Text accessibilityRole="alert" style={{ color: c.warning, padding: listGutter }}>
