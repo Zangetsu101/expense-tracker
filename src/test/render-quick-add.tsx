@@ -3,9 +3,9 @@
 import { act, cleanup, waitFor } from '@testing-library/react-native';
 import { notifyManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { recordAddedIds } from '@/test/app-data';
-import { renderWithQueries } from '@/test/render-with-queries';
-import QuickAdd from './screen';
+import QuickAdd from '@/features/quick-add/screen';
+import { recordAddedIds } from './app-data';
+import { renderWithQueries } from './render-with-queries';
 
 let added: ReturnType<typeof recordAddedIds> | undefined;
 

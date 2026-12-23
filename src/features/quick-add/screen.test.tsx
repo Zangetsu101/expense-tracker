@@ -20,7 +20,7 @@ import {
 } from '@/test/app-data';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
-import { renderQuickAdd, savedId } from './render-quick-add';
+import { renderQuickAdd, savedId } from '@/test/render-quick-add';
 
 let mockParams: {
   personId?: string;

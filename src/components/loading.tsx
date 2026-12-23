@@ -1,24 +1,14 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, View, type DimensionValue } from 'react-native';
+import { Animated, Easing, View, type DimensionValue } from 'react-native';
 import { theme } from '@/theme';
+import { useReduceMotionSetting } from './use-reduce-motion-setting';
 
 export function Shimmer() {
   const [progress] = useState(() => new Animated.Value(0));
   const [width, setWidth] = useState(0);
-  const [reduceMotion, setReduceMotion] = useState(true);
+  const reducedMotion = useReduceMotionSetting();
   useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (active) setReduceMotion(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-  useEffect(() => {
-    if (reduceMotion || !width) return;
+    if (reducedMotion || !width) return;
     progress.setValue(0);
     const animation = Animated.loop(
       Animated.timing(progress, {
@@ -31,7 +21,7 @@ export function Shimmer() {
     );
     animation.start();
     return () => animation.stop();
-  }, [progress, reduceMotion, width]);
+  }, [progress, reducedMotion, width]);
   return (
     <View
       pointerEvents="none"
@@ -41,7 +31,7 @@ export function Shimmer() {
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}
     >
-      {!reduceMotion && width > 0 && (
+      {!reducedMotion && width > 0 && (
         <Animated.View
           style={{
             position: 'absolute',

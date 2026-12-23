@@ -15,6 +15,7 @@ import { homeReadTables } from '@/test/home-read-tables';
 import { fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { required } from '@/test/required';
 import QuickAddScreen from '@/features/quick-add/screen';
+import type { TrendChart } from './trend-chart';
 import HomeScreen from './screen';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -48,7 +49,7 @@ jest.mock('@/lib/backup-background-task', () => ({ subscribeBackupSchedule: () =
 jest.mock('./trend-chart.tsx', () => {
   const { Pressable } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    TrendChart: ({ onScrub }: React.ComponentProps<typeof import('./trend-chart').TrendChart>) => (
+    TrendChart: ({ onScrub }: React.ComponentProps<typeof TrendChart>) => (
       <>
         <Pressable
           accessibilityRole="button"

@@ -2,7 +2,13 @@ import { creditCardBills } from '@/lib/credit-cards';
 import { accountKindSql, isCreditCardAccount, queryAccounts } from '@/lib/account-kind';
 import { database, isFavoriteSql } from '@/lib/database';
 import { accountTransactions, listRecordSql, textMatchSql } from '@/lib/ledger-store';
-import { listRow, type ListRecord, type ListRow } from '@/lib/transaction-list';
+import {
+  listRow,
+  type ListRecord,
+  type ListRow,
+  type ReimbursementDetails,
+} from '@/lib/transaction-list';
+import type { ShareProgress } from '@/lib/reimbursements';
 import type { DisplayRate } from '@/lib/display-rate';
 import { getDisplayRate } from '@/lib/display-rate-store';
 import type { DeckAccount, DeckAccountFields } from './deck.ts';
@@ -111,14 +117,6 @@ export async function expensesForReimbursement() {
   return rows.map(listRow);
 }
 
-type ShareProgress = {
-  personId: number;
-  name: string;
-  amountMinor: number;
-  paidMinor: number;
-  leftMinor: number;
-};
-
 function readShares(db: Awaited<ReturnType<typeof database>>, expenseId: number) {
   return db.getAllAsync<ShareProgress>(
     `SELECT s.personId, s.amountMinor, s.paidMinor, s.leftMinor, p.name
@@ -137,7 +135,10 @@ export async function expenseReimbursements(expenseId: number) {
   return { shares, payments: payments.map(listRow) };
 }
 
-export async function reimbursementReceipt(id: number, type: 'EXPENSE' | 'INCOME') {
+export async function reimbursementReceipt(
+  id: number,
+  type: 'EXPENSE' | 'INCOME',
+): Promise<ReimbursementDetails> {
   if (type === 'EXPENSE') {
     const { shares, payments } = await expenseReimbursements(id);
     return { shares, payments, expense: null, payer: null };

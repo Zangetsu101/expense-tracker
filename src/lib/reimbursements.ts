@@ -2,6 +2,14 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 export type SplitShare = { personId: number; amountMinor: number };
 
+export type ShareProgress = {
+  personId: number;
+  name: string;
+  amountMinor: number;
+  paidMinor: number;
+  leftMinor: number;
+};
+
 export function evenSplitShares(total: number, people: readonly number[]): SplitShare[] {
   const count = people.length + 1;
   const even = Math.floor(total / count);
