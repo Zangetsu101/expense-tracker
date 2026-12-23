@@ -1,4 +1,4 @@
-import { shortDay } from './periods.ts';
+import { dayMs, shortDay } from './periods.ts';
 import { reimbursementTitle } from './reimbursements.ts';
 import {
   formatMoney,
@@ -205,8 +205,6 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
 export function withDay(view: RowView, day: number): RowView {
   return { ...view, detail: joinDetail([view.detail, shortDay(day)]) };
 }
-
-const dayMs = 86400000;
 
 /** "Today · Tue", "4 Dec · Fri", or "14 Nov 2025 · Fri" for a day in another year. */
 export function dayLabel(day: number, now: Date): string {

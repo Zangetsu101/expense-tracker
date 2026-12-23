@@ -8,7 +8,7 @@ import {
   type AccountKindName,
 } from './account-kind.ts';
 import type { ArchiveRow } from './account-archive.ts';
-import { cardPayerSql, isCardPayer } from './card-payer.ts';
+import { cardPayerSql } from './card-payer.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, isFavoriteSql, setFavoriteAccount } from './database';
 import { favoriteCandidateSql, saveFavoriteIfNone } from './favorite-account.ts';
@@ -22,8 +22,6 @@ export type ManagedAccount = {
   archived: boolean;
   isDeletable?: number;
 } & AccountKind;
-
-export { cardPayerSql, isCardPayer };
 
 export function parseOpeningBalance(value: string): number {
   const text = value.trim();
