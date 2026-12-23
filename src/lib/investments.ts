@@ -49,7 +49,7 @@ export async function investmentBalances(today: number): Promise<InvestmentBalan
 }
 
 /** The money put into Investments and their Valuations in one month, by Investment. */
-export type InvestmentMonth = {
+type InvestmentMonth = {
   start: number;
   accountId: number;
   putInMinor: number;
@@ -57,7 +57,7 @@ export type InvestmentMonth = {
 };
 
 /** The Dividends of one Investment in one month, by the Currency of the Dividend. */
-export type InvestmentMonthDividend = {
+type InvestmentMonthDividend = {
   start: number;
   accountId: number;
   currencyCode: string;

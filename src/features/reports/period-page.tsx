@@ -256,7 +256,7 @@ export function PeriodBoundary({
   );
 }
 
-export function PeriodSkeleton({ title }: { title: string }) {
+function PeriodSkeleton({ title }: { title: string }) {
   return (
     <ReportPage title={title}>
       <RangeHeaderSkeleton />

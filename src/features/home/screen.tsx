@@ -251,7 +251,7 @@ function HomeScreenFallback({ children }: { children?: ReactNode }) {
   );
 }
 
-export function HomeScreenError({ retry }: { retry: () => void }) {
+function HomeScreenError({ retry }: { retry: () => void }) {
   return (
     <HomeScreenFallback>
       <View style={{ alignItems: 'center', gap: 12 }}>

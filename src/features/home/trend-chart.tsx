@@ -5,7 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { theme } from '@/theme';
 
 /** The x and y of each point, with a 5 px margin above and below the line. */
-export function chartPoints(values: number[], width: number, height: number) {
+function chartPoints(values: number[], width: number, height: number) {
   const low = Math.min(...values);
   const high = Math.max(...values);
   return values.map((value, index) => ({
@@ -15,7 +15,7 @@ export function chartPoints(values: number[], width: number, height: number) {
 }
 
 /** The index of the point nearest to a touch at `x`. */
-export function pointAt(x: number, width: number, count: number) {
+function pointAt(x: number, width: number, count: number) {
   return Math.round(Math.min(1, Math.max(0, x / width)) * (count - 1));
 }
 

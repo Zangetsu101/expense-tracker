@@ -4,7 +4,7 @@ import { validateReimbursement, type SplitShare } from './reimbursements.ts';
 import { insertLineItems, validateLineItems, type LineItem } from './line-items.ts';
 import { addTransactionTags, parseQuickAddTags } from './tag-store';
 import { insertTransaction } from './ledger-store.ts';
-export { MAX_QUICK_ADD_TAGS, parseQuickAddTags } from './tag-store';
+export { parseQuickAddTags } from './tag-store';
 
 export type QuickAddInput = {
   type: 'EXPENSE' | 'INCOME';

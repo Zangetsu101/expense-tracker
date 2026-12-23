@@ -73,7 +73,7 @@ export function listRow({
  * such as search results, has no totals.
  */
 export type RowScope = { face: 'pace' | 'trend' | 'plain'; accountId: number | null };
-export type Tone = 'normal' | 'income' | 'muted';
+type Tone = 'normal' | 'income' | 'muted';
 export type TotalPart = { text: string; tone: Tone };
 export type RowIcon = { kind: 'transfer' } | { kind: 'category'; text: string };
 export type RowView = {

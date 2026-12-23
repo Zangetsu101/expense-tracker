@@ -7,7 +7,7 @@ export const homeRanges = [
   { range: 'year', label: 'This year' },
 ] as const;
 
-export type HomeRange = (typeof homeRanges)[number]['range'];
+type HomeRange = (typeof homeRanges)[number]['range'];
 export type PeriodSetting = { range: HomeRange; monthStart: number };
 
 /** Days are local dates as epoch days. `end` and `previousSameEnd` are exclusive. */
@@ -21,7 +21,7 @@ export type HomePeriod = {
   rolling: boolean;
 };
 
-export const defaultPeriodSetting: PeriodSetting = { range: 'month', monthStart: 1 };
+const defaultPeriodSetting: PeriodSetting = { range: 'month', monthStart: 1 };
 export const maxMonthStart = 28;
 
 export function homePeriod(setting: PeriodSetting, today: number): HomePeriod {

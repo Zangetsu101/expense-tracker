@@ -7,7 +7,7 @@ export const inRange = (day: number, { start, end }: DayRange) => day >= start &
 /** A calendar month as `year * 12 + zero-based month`, so that months count like numbers. */
 export type MonthIndex = number;
 
-export const dayMs = 86400000;
+const dayMs = 86400000;
 
 export const monthNames = [
   'January',

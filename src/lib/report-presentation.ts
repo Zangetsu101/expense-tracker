@@ -9,11 +9,11 @@ export type CategoryShare = {
   /** The percent of the Expenses in the Currency. */
   share: number;
 };
-export type CategoryNode = CategoryShare & { children: CategoryShare[] };
+type CategoryNode = CategoryShare & { children: CategoryShare[] };
 export type CurrencyTotals = MonthlySummary & { netMinor: number; categories: CategoryNode[] };
 
 /** Spending above usual by at least this part of usual gets a marker. */
-export const markerChange = 0.2;
+const markerChange = 0.2;
 
 /** The Currencies of the Accounts in scope, the main Currency first. */
 export function scopeCurrencies(

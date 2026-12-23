@@ -15,7 +15,7 @@ export async function findOrCreateTag(
   );
 }
 
-export const MAX_QUICK_ADD_TAGS = 20;
+const MAX_QUICK_ADD_TAGS = 20;
 
 export function parseQuickAddTags(text: string): string[] {
   const parts = text.split(',');

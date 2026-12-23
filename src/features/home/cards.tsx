@@ -39,8 +39,8 @@ import { trendHref } from '@/lib/report-links';
 import { needsText, paceResult } from '@/lib/usual-spending';
 
 const c = theme.colors;
-export const cardHeight = 206;
-export const cardGap = 12;
+const cardHeight = 206;
+const cardGap = 12;
 const cardPadding = 18;
 const chartHeight = 58;
 const hues = [
@@ -61,7 +61,7 @@ function comparisonColor(known: boolean, over: boolean) {
 }
 
 /** A short amount for chart labels: ৳2.4L, $1.2k. */
-export function compactMoney(minor: number, currency: string) {
+function compactMoney(minor: number, currency: string) {
   const value = Math.abs(minor) / 100;
   const symbol = currencySymbol(currency);
   let text = String(Math.round(value));
@@ -94,7 +94,7 @@ export type CardContext = {
 /** The balance on the day that a touch on the chart selects. */
 type Scrub = number | null;
 
-export function HomeCard({
+function HomeCard({
   card,
   index,
   context,
@@ -749,7 +749,7 @@ function PaceBody({ accountId, context }: { accountId: number | null; context: C
   );
 }
 
-export function CardBodySkeleton({ face }: { face: DeckCard['face'] }) {
+function CardBodySkeleton({ face }: { face: DeckCard['face'] }) {
   return (
     <View
       accessibilityRole="progressbar"
@@ -767,7 +767,7 @@ export function CardBodySkeleton({ face }: { face: DeckCard['face'] }) {
   );
 }
 
-export function CardBodyError({ retry }: { retry: () => void }) {
+function CardBodyError({ retry }: { retry: () => void }) {
   return (
     <View
       style={{

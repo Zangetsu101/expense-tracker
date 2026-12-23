@@ -60,7 +60,7 @@ type GitHubReleasePayload = {
 export const UPDATE_COOLDOWN = 30 * 60 * 1000;
 export const APK_CHECK_STALE_TIME = 6 * 60 * 60 * 1000;
 export const APP_UPDATES_QUERY_SCOPE = 'app-updates';
-export const LATEST_RELEASE_URL =
+const LATEST_RELEASE_URL =
   'https://api.github.com/repos/Zangetsu101/expense-tracker/releases/latest';
 
 function parseSemver(raw: string | null | undefined): [number, number, number] | null {

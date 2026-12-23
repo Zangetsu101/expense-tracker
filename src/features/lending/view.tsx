@@ -38,7 +38,7 @@ export function directionColor(direction: LendingTotal['direction']) {
   return direction === 'LENT' ? colors.accent : colors.warning;
 }
 
-export function askOverpayment(
+function askOverpayment(
   warnings: LendingTotal[],
   action: string,
   personName?: (id: number) => string | undefined,

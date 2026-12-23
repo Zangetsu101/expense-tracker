@@ -43,7 +43,7 @@ const maxParts = 3;
  * The note without case, digits and punctuation, so that "Link3" and "link 3" match. An
  * Expense with no note has the empty key.
  */
-export function noteKey(note: string | null) {
+function noteKey(note: string | null) {
   return (note ?? '')
     .toLowerCase()
     .replace(/[^\p{L}\s]/gu, ' ')

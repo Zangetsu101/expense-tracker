@@ -16,7 +16,7 @@ type ExportRow = {
   excludeFromReport: number;
 };
 
-export const CSV_HEADER =
+const CSV_HEADER =
   'Type,Amount,Currency,Account,Transfer Destination,Category,Date,Note,Exclude Report';
 
 function field(value: string, userText = false): string {
