@@ -91,6 +91,27 @@ replaces the Accounts of a new install, and `addedId()` returns the id of the Tr
 a write adds. To read what a screen saved, call `recordAddedIds()` before the screen opens,
 and read each id with a public read.
 
+## Property tests
+
+A property test checks a rule on random data. Write one when a rule must hold for every
+input, a mistake is costly, and the inputs have more combinations than examples can cover.
+Use an example test for all other behavior. The only property test is
+[`backup-round-trip.node.test.ts`](../src/lib/backup-round-trip.node.test.ts), which restores
+random ledgers from [`random-ledger.ts`](../src/test/random-ledger.ts).
+
+- Make data only with the public functions of the app, such as the write functions, so that
+  each failure is one that a user can reach.
+- `await` each `fc.assert()`. It returns a promise, also for a synchronous property. Without
+  `await`, a failed property can look like a pass.
+- Make sure that the property can fail: add a temporary fault to the code, and see the
+  failure. A new table or a new kind of Transaction also needs a place in the generator.
+
+A failure prints a `seed`, a `path`, and the smallest input that fails. To repeat it, copy
+the line with the seed into the options of `fc.assert()`, for example
+`{ numRuns: 200, seed: 42, path: '4:0:1', endOnFailure: true }`. The seed gives the same input
+only while the generator is unchanged. So save each real failure as an example test, and then
+remove the seed.
+
 ## Backups at the external seams
 
 For backup, export and import tests, replace only Google and the phone. The real backup,
