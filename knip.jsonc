@@ -11,9 +11,6 @@
     ".agents/skills/**",
   ],
   "ignoreDependencies": [
-    // Nothing imports it, but its removal changes the native fingerprint, which must stay
-    // the same until the next version bump (ADR 0008). Remove it with that bump.
-    "expo-device",
     // .githooks/pre-commit runs it. Knip does not read that folder.
     "lint-staged",
   ],
