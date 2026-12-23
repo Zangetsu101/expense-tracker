@@ -1,15 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Link, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { rowView, withDay, type ListRow } from '@/lib/transaction-list';
+import { rowView, withDay, type ListRow, type ReimbursementDetails } from '@/lib/transaction-list';
 import { TransactionRow } from '@/components/transaction-row';
 import { shortDay } from '@/lib/periods';
-import type { reimbursementReceipt } from '@/features/home/read-home';
 import { formatMoney } from '@/lib/transaction-format';
 import { reimbursementTitle } from '@/lib/reimbursements';
 import { theme } from '@/theme';
 
-export type ReimbursementDetails = Awaited<ReturnType<typeof reimbursementReceipt>>;
 const c = theme.colors;
 const scope = { face: 'plain', accountId: null } as const;
 const href = (id: number) => ({

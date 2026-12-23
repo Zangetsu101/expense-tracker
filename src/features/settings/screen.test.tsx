@@ -1,12 +1,12 @@
 import { act, screen, userEvent } from '@testing-library/react-native';
 import SettingsScreen from '@/app/settings';
+import { AppUpdatesProvider } from '@/components/app-updates';
 import { setFavoriteAccount } from '@/lib/accounts';
 import { liquid, replaceAccounts } from '@/test/app-data';
 import { deviceFiles } from '@/test/fake-device-files';
 import { google } from '@/test/fake-google';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
-import { AppUpdatesProvider } from './app-updates';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 jest.mock(

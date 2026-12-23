@@ -1,15 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  LayoutAnimation,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { useRef, useState } from 'react';
+import { LayoutAnimation, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryForm } from './category-form';
+import { useReduceMotionSetting } from './use-reduce-motion-setting';
 import { categoryPath, visibleTaxonomy, type VisibleCategory } from '../lib/category-taxonomy';
 import {
   categoryDisplayEmoji,
@@ -53,21 +46,7 @@ export function CategoryBrowser({
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState<number[]>([]);
   const [query, setQuery] = useState('');
-  const [reducedMotion, setReducedMotion] = useState(true);
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReducedMotion(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReducedMotion,
-    );
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
+  const reducedMotion = useReduceMotionSetting();
   const animateDisclosure = () => {
     if (reducedMotion) return;
     LayoutAnimation.configureNext({

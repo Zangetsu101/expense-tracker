@@ -42,6 +42,14 @@ test('first load shows a skeleton and then the categories', async () => {
   expect(screen.queryByLabelText('Loading categories')).not.toBeOnTheScreen();
 });
 
+test('categories load when the read of the reduce motion setting fails', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockRejectedValue(new Error('Unavailable'));
+  await addCategory('Lunch', 'EXPENSE');
+  await renderWithQueries(<CategoriesScreen />);
+
+  expect(await screen.findByRole('button', { name: /^Lunch, EXPENSE/ })).toBeOnTheScreen();
+});
+
 test('a failed first load shows an error, and Retry reads again', async () => {
   const user = userEvent.setup();
   await addCategory('Lunch', 'EXPENSE');

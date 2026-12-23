@@ -62,7 +62,10 @@ export function describe(transaction: Transaction): string {
       return transaction.action;
     case 'WRITE_OFF':
       return transaction.direction;
-    default:
+    case 'EXPENSE':
+    case 'INCOME':
+    case 'REIMBURSEMENT':
+    case 'VALUATION':
       // @ts-expect-error Only Transfers have `from`.
       return String(transaction.from);
   }

@@ -1,6 +1,7 @@
 import { loadValuation } from '@/lib/investments';
 import { reimbursementReceipt } from '@/features/home/read-home';
 import { queryOptions } from '@tanstack/react-query';
+import type { ReimbursementDetails } from '@/lib/transaction-list';
 import { loadEditableTransaction, type EditableTransaction } from '@/lib/transaction-edit';
 import { loadTransfer, type EditableTransfer } from '@/lib/transfers';
 import { loadLendingEntry, type WriteOffEntry } from '@/lib/lending';
@@ -8,9 +9,7 @@ import { loadLendingEntry, type WriteOffEntry } from '@/lib/lending';
 export type ValuationReceipt = NonNullable<Awaited<ReturnType<typeof loadValuation>>>;
 
 export type EditableReceipt =
-  | (EditableTransaction & {
-      reimbursementDetails?: Awaited<ReturnType<typeof reimbursementReceipt>>;
-    })
+  | (EditableTransaction & { reimbursementDetails?: ReimbursementDetails })
   | EditableTransfer
   | WriteOffEntry;
 

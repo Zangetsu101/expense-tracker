@@ -1,5 +1,5 @@
 import { dayMs, shortDay } from './periods.ts';
-import { reimbursementTitle } from './reimbursements.ts';
+import { reimbursementTitle, type ShareProgress } from './reimbursements.ts';
 import {
   formatMoney,
   transactionTitle,
@@ -39,6 +39,10 @@ export type ListRow = LendingLabel & {
   };
   tags?: string[];
 };
+
+export type ReimbursementDetails = { shares: ShareProgress[]; payments: ListRow[] } & (
+  { expense: ListRow; payer: string | null } | { expense: null; payer: null }
+);
 
 /**
  * A ListRow as SQL reads it, with the reimbursement in flat columns and the tag names in a

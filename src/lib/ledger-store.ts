@@ -158,7 +158,11 @@ function accountIdsOf(transaction: NewTransaction): number[] {
       return [transaction.from.accountId, transaction.to.accountId];
     case 'WRITE_OFF':
       return [];
-    default:
+    case 'EXPENSE':
+    case 'INCOME':
+    case 'LENDING':
+    case 'REIMBURSEMENT':
+    case 'VALUATION':
       return [transaction.accountId];
   }
 }
