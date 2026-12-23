@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "treatConfigHintsAsErrors": true,
+  // This plugin makes each file in src/test an entry, so it hides unused test helpers.
+  // Knip still finds the test files and the scripts from the commands in package.json.
+  "node": false,
+  // Only `pnpm typecheck` reads this file, so nothing imports it.
+  "entry": ["src/lib/ledger.type-test.ts"],
+  "ignoreFiles": [
+    // Third-party skills. Their own repositories maintain these files.
+    ".agents/skills/**",
+  ],
+  "ignoreDependencies": [
+    // Nothing imports it, but its removal changes the native fingerprint, which must stay
+    // the same until the next version bump (ADR 0008). Remove it with that bump.
+    "expo-device",
+    // .githooks/pre-commit runs it. Knip does not read that folder.
+    "lint-staged",
+  ],
+}

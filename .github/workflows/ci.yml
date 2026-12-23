@@ -44,7 +44,7 @@ jobs:
           elif [ "$status" -ne 2 ]; then
             exit "$status"
           fi
-      - name: Typecheck, lint, formatting, tests, backup fixtures, and native fingerprint
+      - name: Run all checks
         run: pnpm check
 
   publish:
