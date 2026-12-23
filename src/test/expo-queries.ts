@@ -6,11 +6,33 @@ export type ExpoQueries = Pick<
   'execAsync' | 'getAllAsync' | 'getFirstAsync' | 'runAsync' | 'isInTransactionSync'
 >;
 
+const largestLong = 2n ** 63n - 1n;
+
+/**
+ * On Android, expo-sqlite binds a whole number as a 64-bit INTEGER, and limits it to that range.
+ * node:sqlite binds only a BigInt as an INTEGER, and binds each number as a REAL.
+ */
+function bindValue(value: SQLInputValue): SQLInputValue {
+  if (!Number.isInteger(value)) return value;
+  const whole = BigInt(value as number);
+  if (whole > largestLong) return largestLong;
+  return whole < -largestLong - 1n ? -largestLong - 1n : whole;
+}
+
+const isNamedValues = (value: unknown): value is Record<string, SQLInputValue> =>
+  typeof value === 'object' && value !== null && !ArrayBuffer.isView(value);
+
+const bindNamedValues = (values: Record<string, SQLInputValue>) =>
+  Object.fromEntries(Object.entries(values).map(([name, value]) => [name, bindValue(value)]));
+
 /** Takes the parameters of expo-sqlite: one array, one object of named values, or a list. */
 export function bind(params: unknown[]): SQLInputValue[] {
   const [first] = params;
-  if (params.length === 1 && Array.isArray(first)) return first;
-  return params as SQLInputValue[];
+  const values = params.length === 1 && Array.isArray(first) ? first : params;
+  // The types of node:sqlite have no list that starts with an object of named values.
+  return values.map((value) =>
+    isNamedValues(value) ? bindNamedValues(value) : bindValue(value),
+  ) as SQLInputValue[];
 }
 
 // node:sqlite returns rows without a prototype. Copy them, as expo-sqlite gives plain objects.
