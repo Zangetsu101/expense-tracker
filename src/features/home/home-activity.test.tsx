@@ -548,7 +548,7 @@ test('a failed refresh keeps rows and offers a local retry', async () => {
   expect(await screen.findByText('Couldn’t refresh account activity')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Lunch 1, Cash, −৳5.00' })).toBeOnTheScreen();
   stop();
-  await addLunch(2);
+  await act(() => addLunch(2));
   await userEvent.setup().press(screen.getByRole('button', { name: 'Retry refresh' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
   expect(screen.queryByText('Couldn’t refresh account activity')).not.toBeOnTheScreen();
