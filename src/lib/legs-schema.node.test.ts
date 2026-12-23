@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { expoQueries } from '../test/expo-queries.ts';
 import { LEGS_SCHEMA_VERSION, legsSchema, openLedger } from './legs-schema.ts';
 
 function fixture(foreignKeys: boolean, schema = legsSchema) {
@@ -215,6 +216,25 @@ test('the Investment migration keeps Transactions and their children', async () 
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
   assert.equal(sql.prepare('PRAGMA user_version').get()!.user_version, LEGS_SCHEMA_VERSION);
   sql.exec(valuation);
+});
+
+test('the Investment migration clears a Credit Card payer that is another Credit Card', async () => {
+  const sql = fixture(true, legsSchema.replace(", 'VALUATION'", ''));
+  // An old restore kept the payer from the backup file, so an old database can have this payer.
+  sql.exec(`INSERT INTO accounts (id, name, currencyCode) VALUES (3, 'Visa', 'BDT');
+    INSERT INTO credit_cards (accountId, parentAccountId) VALUES (3, 2);
+    PRAGMA user_version = 1`);
+  await openLedger(expoQueries(sql));
+  assert.deepEqual(
+    sql
+      .prepare('SELECT accountId, parentAccountId FROM credit_cards ORDER BY accountId')
+      .all()
+      .map((row) => ({ ...row })),
+    [
+      { accountId: 2, parentAccountId: 1 },
+      { accountId: 3, parentAccountId: null },
+    ],
+  );
 });
 
 test('the archive migration adds archived = 0 to v2 databases and clears favorite when archived', async () => {
