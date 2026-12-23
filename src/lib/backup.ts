@@ -5,9 +5,10 @@ import { readLegsBackup, type BackupV2, type BackupV3 } from './backup-v2.ts';
 export type LegsBackup = BackupV2 | BackupV3;
 export type Backup = BackupV1 | LegsBackup;
 
-// Scan numeric tokens before JSON.parse rounds large integers. Fractional display rates
-// are permitted; all bare integers must fit in JavaScript's exact integer range.
-function assertRawIntegersSafe(json: string): void {
+// Scan numeric tokens before JSON.parse rounds large integers. A quantity or a Display Rate can
+// be a whole number above JavaScript's exact integer range, and JSON.stringify writes it without
+// an exponent below 1e21. JSON.parse keeps the text of such a number, so the scan permits it.
+function assertIntegersKeepText(json: string): void {
   const numberToken = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
   let inString = false;
   for (let index = 0; index < json.length; index++) {
@@ -25,7 +26,8 @@ function assertRawIntegersSafe(json: string): void {
       const match = numberToken.exec(json);
       if (!match) continue;
       const token = match[0];
-      if (!/[.eE]/.test(token) && !Number.isSafeInteger(Number(token))) {
+      const parsed = Number(token);
+      if (!/[.eE]/.test(token) && !Number.isSafeInteger(parsed) && String(parsed) !== token) {
         throw new Error('Backup contains an integer too large for JavaScript');
       }
       index += token.length - 1;
@@ -33,9 +35,8 @@ function assertRawIntegersSafe(json: string): void {
   }
 }
 
-/** Throws unless the text is a JSON object whose integers JavaScript can hold exactly. */
 function parseJson(json: string): Record<string, unknown> {
-  assertRawIntegersSafe(json);
+  assertIntegersKeepText(json);
   const raw: unknown = JSON.parse(json);
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
     throw new Error('Invalid backup');

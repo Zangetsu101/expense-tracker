@@ -89,6 +89,7 @@ const longFields = [
   'id',
   'openingBalanceMinor',
   'parentId',
+  'parentAccountId',
   'amountMinor',
   'receivedAmountMinor',
   'dateEpochDay',
