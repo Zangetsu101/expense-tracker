@@ -46,6 +46,9 @@ pnpm test
 # ESLint, with warnings treated as failures
 pnpm lint
 
+# Knip, which finds unused files, exports and dependencies
+pnpm knip
+
 # Prettier formatting
 pnpm format:check
 

@@ -9,8 +9,8 @@ import {
 } from './ledger-store.ts';
 import { isTagQuery, type ListRecord } from './transaction-list.ts';
 
-export type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
-export type DatePreset = 'ANY' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CUSTOM';
+type AmountMode = 'ANY' | 'EQUAL' | 'GREATER' | 'LESS' | 'BETWEEN';
+type DatePreset = 'ANY' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CUSTOM';
 export type SearchFilters = {
   query: string;
   type: 'ALL' | 'EXPENSE' | 'INCOME' | 'TRANSFER';

@@ -111,7 +111,7 @@ export async function expensesForReimbursement() {
   return rows.map(listRow);
 }
 
-export type ShareProgress = {
+type ShareProgress = {
   personId: number;
   name: string;
   amountMinor: number;

@@ -2,7 +2,7 @@ import { decodeBackup, serializeBackupOperation, type Backup } from '@/lib/backu
 
 export type BackupInterval = 'off' | 'daily' | 'weekly';
 export type BackupFailureKind = 'network' | 'auth' | 'quota' | 'other';
-export type DriveBackupFile = { id: string; createdAt: number };
+type DriveBackupFile = { id: string; createdAt: number };
 export type DriveBackupListing = DriveBackupFile & { size: number; transactions: number | null };
 export type BackupFailure = { kind: BackupFailureKind; message: string };
 export type GoogleAccount = { email: string; photoUrl: string | null };
@@ -275,5 +275,3 @@ export function createDriveBackups(deps: DriveBackupDependencies) {
       }),
   };
 }
-
-export type DriveBackups = ReturnType<typeof createDriveBackups>;

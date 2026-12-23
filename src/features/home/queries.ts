@@ -16,8 +16,6 @@ export function homeDeckQuery(now: Date) {
   });
 }
 
-export type HomeDeck = Awaited<ReturnType<typeof homeDeckData>>;
-
 /** Writes a new period setting into the cached deck, so that a remount shows it without a refetch. */
 export function cachePeriodSetting(client: QueryClient, now: Date, period: PeriodSetting) {
   client.setQueryData(homeDeckQuery(now).queryKey, (deck) => deck && { ...deck, period });

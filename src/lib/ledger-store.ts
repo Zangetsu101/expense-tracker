@@ -20,7 +20,7 @@ type Writer = Reader & Pick<SQLiteDatabase, 'runAsync'>;
  * SQL for the old lending kind. It comes from the Direction and the signed amount of the
  * Account leg, which is null for a Write-off. It is null for other Transactions.
  */
-export function lendingKindSql(direction: string, accountAmount: string) {
+function lendingKindSql(direction: string, accountAmount: string) {
   return `CASE ${direction}
     WHEN 'LENT' THEN CASE WHEN ${accountAmount} IS NULL THEN 'WRITE_OFF_LENT'
       WHEN ${accountAmount} < 0 THEN 'LEND' ELSE 'RECEIVE_REPAYMENT' END
@@ -61,7 +61,7 @@ export const accountTransactions = `(SELECT t.id, t.kind, t.date, t.categoryId, 
  * SQL for the full path of the Category with the id `id`, such as "Food › Coffee". The walk
  * stops at a Category that it already visited.
  */
-export const categoryPathSql = (id: string) => `(WITH RECURSIVE path(id, parentId, label, seen) AS (
+const categoryPathSql = (id: string) => `(WITH RECURSIVE path(id, parentId, label, seen) AS (
   SELECT node.id, node.parentId, node.name, ',' || node.id || ',' FROM categories node WHERE node.id = ${id}
   UNION ALL SELECT p.id, p.parentId, p.name || ' › ' || path.label, path.seen || p.id || ','
   FROM categories p JOIN path ON path.parentId = p.id
@@ -168,7 +168,7 @@ function accountIdsOf(transaction: NewTransaction): number[] {
  * delete the Legs of a Transaction and insert them again. A trigger on `legs` cannot tell these
  * writes from a new Leg.
  */
-export const canTakeNewLegSql = (account: string) => `(${account}.archived = 0)`;
+const canTakeNewLegSql = (account: string) => `(${account}.archived = 0)`;
 
 /**
  * The Currency of each Account of the Transaction. Throws if an Account is missing, or if a

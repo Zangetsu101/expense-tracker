@@ -1,4 +1,4 @@
-import { shortDay } from './periods.ts';
+import { dayMs, shortDay } from './periods.ts';
 import { reimbursementTitle } from './reimbursements.ts';
 import {
   formatMoney,
@@ -73,7 +73,7 @@ export function listRow({
  * such as search results, has no totals.
  */
 export type RowScope = { face: 'pace' | 'trend' | 'plain'; accountId: number | null };
-export type Tone = 'normal' | 'income' | 'muted';
+type Tone = 'normal' | 'income' | 'muted';
 export type TotalPart = { text: string; tone: Tone };
 export type RowIcon = { kind: 'transfer' } | { kind: 'category'; text: string };
 export type RowView = {
@@ -205,8 +205,6 @@ export function rowView(row: ListRow, scope: RowScope): RowView {
 export function withDay(view: RowView, day: number): RowView {
   return { ...view, detail: joinDetail([view.detail, shortDay(day)]) };
 }
-
-const dayMs = 86400000;
 
 /** "Today · Tue", "4 Dec · Fri", or "14 Nov 2025 · Fri" for a day in another year. */
 export function dayLabel(day: number, now: Date): string {

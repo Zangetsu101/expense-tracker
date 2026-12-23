@@ -175,7 +175,7 @@ function useOptionalUpdateBannerInput(): {
   };
 }
 
-export function useAppUpdates() {
+function useAppUpdates() {
   const ctx = use(UpdateContext);
   if (!ctx) throw new Error('AppUpdatesProvider is required');
   return {

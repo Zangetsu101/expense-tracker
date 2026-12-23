@@ -68,10 +68,10 @@ type Categorized = {
 export type Expense = Common & Categorized & { kind: 'EXPENSE' };
 
 /** Money that came into an Account. */
-export type Income = Common & Categorized & { kind: 'INCOME' };
+type Income = Common & Categorized & { kind: 'INCOME' };
 
 /** Money between two of the user's Accounts. Each side uses its own Account's Currency. */
-export type Transfer = Common & {
+type Transfer = Common & {
   kind: 'TRANSFER';
   from: { accountId: number; amountMinor: number };
   to: { accountId: number; amountMinor: number };
@@ -87,7 +87,7 @@ export type Lending = Common & {
 };
 
 /** An obligation that is cancelled without money. It has no Account. */
-export type WriteOff = Common & {
+type WriteOff = Common & {
   kind: 'WRITE_OFF';
   direction: Direction;
   personId: number;
@@ -96,7 +96,7 @@ export type WriteOff = Common & {
 };
 
 /** Money that pays back an Expense. It lowers the Expense's Category (ADR 0011). */
-export type Reimbursement = Common & {
+type Reimbursement = Common & {
   kind: 'REIMBURSEMENT';
   accountId: number;
   amountMinor: number;
@@ -107,7 +107,7 @@ export type Reimbursement = Common & {
 };
 
 /** A signed change in the value of an Investment. */
-export type Valuation = Common & { kind: 'VALUATION'; accountId: number; amountMinor: number };
+type Valuation = Common & { kind: 'VALUATION'; accountId: number; amountMinor: number };
 
 export type Transaction =
   Expense | Income | Transfer | Lending | WriteOff | Reimbursement | Valuation;
@@ -132,7 +132,7 @@ const lendingActions = {
   REPAY: { direction: 'BORROWED', accountSign: -1 },
 } as const satisfies Record<LendingAction, { direction: Direction; accountSign: 1 | -1 }>;
 
-export function directionOf(action: LendingAction): Direction {
+function directionOf(action: LendingAction): Direction {
   return lendingActions[action].direction;
 }
 

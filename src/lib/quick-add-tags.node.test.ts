@@ -21,7 +21,8 @@ const {
 } = await import('../test/app-data.ts');
 const { archiveAccount } = await import('./accounts.ts');
 const { subscribeDataChanges } = await import('./data-changes.ts');
-const { addQuickTransaction, parseQuickAddTags } = await import('./quick-add-tags.ts');
+const { addQuickTransaction } = await import('./quick-add-tags.ts');
+const { parseQuickAddTags } = await import('./tag-store.ts');
 
 /** The time of each test. */
 const now = new Date(2026, 10, 25, 12);

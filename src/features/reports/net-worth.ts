@@ -26,8 +26,8 @@ export type NetWorthAccount = {
   archived: boolean;
 } & AccountKind;
 /** The change of one Account in one calendar month. */
-export type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
-export type LendingMove = Pick<
+type MonthChange = { accountId: number; month: MonthIndex; changeMinor: number };
+type LendingMove = Pick<
   LendingEntry,
   'personId' | 'kind' | 'currencyCode' | 'amountMinor' | 'date'
 >;

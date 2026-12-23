@@ -7,7 +7,7 @@ export type CategoryEvidence = {
 };
 
 /** The weight of a past amount that equals the typed amount. */
-export const exactAmountWeight = 9;
+const exactAmountWeight = 9;
 /** A past amount nearer than this part of the larger amount is a nearby amount. */
 export const nearbyAmountLimit = 0.1;
 /** The weight of a past amount just next to the typed amount. It falls to 1 at the nearby limit. */

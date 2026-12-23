@@ -20,7 +20,6 @@ const monthRange = (year: number, month: number): [number, number] => {
 };
 const monthlyReport = (year: number, month: number, accountId?: number) =>
   rangeReport(...monthRange(year, month), accountId);
-const { combinedMinor, combinedCategorySpending } = await import('./display-rate.ts');
 const seed = `DELETE FROM categories; DELETE FROM accounts;
   INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES
     (1, 'Cash', 'USD', 1000), (2, 'Bank', 'USD', -200), (3, 'Wallet', 'BDT', 5000), (4, 'Empty', 'EUR', 75);
@@ -348,47 +347,6 @@ test('range report boundaries do not shift with the local timezone', async () =>
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   }
-});
-
-test('display rate combines SQLite report totals without altering per-currency amounts', async () => {
-  const { spending, summaries } = await monthlyReport(2025, 1);
-  const rate = { base: 'USD', quote: 'BDT', rate: 100 };
-  assert.equal(
-    combinedMinor(
-      summaries.map(({ currencyCode, incomeMinor }) => ({
-        currencyCode,
-        amountMinor: incomeMinor,
-      })),
-      rate,
-    ),
-    600,
-  );
-  assert.equal(
-    combinedMinor(
-      summaries.map(({ currencyCode, expenseMinor }) => ({
-        currencyCode,
-        amountMinor: expenseMinor,
-      })),
-      rate,
-    ),
-    300,
-  );
-  assert.deepEqual(combinedCategorySpending(spending, rate), [
-    { categoryId: 1, categoryName: 'Food', amountMinor: 200 },
-    { categoryId: 3, categoryName: 'Rent', amountMinor: 50 },
-    { categoryId: null, categoryName: null, amountMinor: 50 },
-  ]);
-  assert.equal(
-    combinedMinor(
-      summaries.map(({ currencyCode, expenseMinor }) => ({
-        currencyCode,
-        amountMinor: expenseMinor,
-      })),
-      null,
-    ),
-    null,
-  );
-  assert.deepEqual(combinedCategorySpending(spending, null), []);
 });
 
 test('linked money lowers the original category in the month it arrived', async () => {

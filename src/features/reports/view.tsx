@@ -185,7 +185,7 @@ export function Chip({
   );
 }
 
-export function StepButton({
+function StepButton({
   label,
   text,
   disabled = false,

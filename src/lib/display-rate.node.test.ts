@@ -39,8 +39,6 @@ registerHooks({
   },
 });
 const {
-  combinedMinor,
-  combinedCategorySpending,
   displayRateSetting,
   formatDisplayRate,
   invertRate,
@@ -54,46 +52,6 @@ const { saveDisplayRate, getDisplayRate } = await import('./display-rate-store.t
 const { subscribeDataChanges } = await import('./data-changes.ts');
 
 const rate = { base: 'USD', quote: 'BDT', rate: 100 };
-test('combined totals require an exact pair and explicit rate', () => {
-  const rows = [
-    { currencyCode: 'USD', amountMinor: 100 },
-    { currencyCode: 'BDT', amountMinor: 10000 },
-  ];
-  assert.equal(combinedMinor(rows, null), null);
-  assert.equal(combinedMinor(rows, rate), 200);
-  assert.equal(combinedMinor([...rows, { currencyCode: 'EUR', amountMinor: 100 }], rate), null);
-  assert.equal(combinedMinor(rows, { ...rate, quote: 'EUR' }), null);
-  assert.equal(combinedMinor(rows, { ...rate, rate: 0 }), null);
-  assert.equal(combinedMinor([rows[0]], null), 100);
-  assert.equal(combinedMinor(rows, { ...rate, rate: Number.MIN_VALUE }), null);
-});
-
-test('category totals convert quote-only and shared categories into base currency', () => {
-  const spending = [
-    { categoryId: 1, categoryName: 'Food', currencyCode: 'BDT', amountMinor: 10000 },
-    { categoryId: 1, categoryName: 'Food', currencyCode: 'USD', amountMinor: 100 },
-    { categoryId: 2, categoryName: 'Rent', currencyCode: 'BDT', amountMinor: 5000 },
-  ];
-  assert.deepEqual(
-    combinedCategorySpending(spending, rate).map(({ categoryId, amountMinor }) => [
-      categoryId,
-      amountMinor,
-    ]),
-    [
-      [1, 200],
-      [2, 50],
-    ],
-  );
-  assert.deepEqual(combinedCategorySpending(spending, null), []);
-  assert.deepEqual(
-    combinedCategorySpending(
-      [...spending, { categoryId: 3, categoryName: 'Other', currencyCode: 'EUR', amountMinor: 10 }],
-      rate,
-    ),
-    [],
-  );
-});
-
 test('save writes only the displayRate row and can clear the rate', async () => {
   settings.set('favoriteAccountId', '7');
   let changes = 0;

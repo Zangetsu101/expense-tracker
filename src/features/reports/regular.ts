@@ -20,7 +20,7 @@ export type PaymentStatus =
   | { kind: 'due'; day: number }
   | { kind: 'late'; day: number };
 
-export type RegularPayment = { repeat: RepeatChoice; status: PaymentStatus };
+type RegularPayment = { repeat: RepeatChoice; status: PaymentStatus };
 
 export type RegularMonth = {
   regular: RegularPayment[];

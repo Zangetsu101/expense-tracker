@@ -15,16 +15,15 @@ const { recordValuation } = await import('./investments.ts');
 const { addQuickTransaction } = await import('./quick-add-tags.ts');
 const {
   archiveAccount,
-  cardPayerSql,
   createAccount,
   deleteAccount,
-  isCardPayer,
   listManagedAccounts,
   parseOpeningBalance,
   restoreAccount,
   setFavoriteAccount,
   updateAccount,
 } = await import('./accounts.ts');
+const { cardPayerSql, isCardPayer } = await import('./card-payer.ts');
 
 beforeEach(freshDatabase);
 
