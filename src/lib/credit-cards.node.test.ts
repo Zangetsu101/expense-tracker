@@ -81,16 +81,33 @@ test('refunds pay down a bill, and changes to historical purchases recalculate i
   );
 });
 
-test('settling the statement leaves newer purchases unbilled', () => {
+test('the statement closes on the statement day itself', () => {
+  const bill = calculateCardBill(card, 0, [movement('2026-10-20', -2000)], day('2026-10-20'));
+  assert.equal(bill.billMinor, 2000);
+  assert.equal(bill.statementDate, day('2026-10-20'));
+});
+
+test('a due day later than the statement day stays in the statement month', () => {
+  const sameMonth = { ...card, statementDay: 5, dueDay: 25 };
+  const beforeDue = calculateCardBill(sameMonth, -1000, [], day('2026-10-10'));
+  assert.equal(beforeDue.dueDate, day('2026-10-25'));
+  assert.equal(beforeDue.overdue, false);
+  const afterDue = calculateCardBill(sameMonth, -1000, [], day('2026-11-03'));
+  assert.equal(afterDue.dueDate, day('2026-10-25'));
+  assert.equal(afterDue.overdue, true);
+});
+
+test('settling the statement leaves newer purchases unbilled and is not overdue', () => {
   const bill = calculateCardBill(
     card,
     -1000,
     [movement('2026-10-21', -500), movement('2026-10-25', 1000)],
-    day('2026-11-01'),
+    day('2026-11-06'),
   );
   assert.equal(bill.billMinor, 0);
   assert.equal(bill.owedMinor, 500);
   assert.equal(bill.unbilledMinor, 500);
+  assert.equal(bill.overdue, false);
 });
 
 test('a new card with spending only after the last statement has no Bill yet and names its first statement', () => {
@@ -128,6 +145,12 @@ test('the phase of the Bill is open while a Bill is left or without a statement 
     [movement('2026-10-01', 800)],
     day('2026-11-01'),
   );
+  const openedWithCredit = calculateCardBill(
+    card,
+    500,
+    [movement('2026-10-25', -800)],
+    day('2026-11-01'),
+  );
   assert.deepEqual(billPhase(open), { phase: 'open' });
   assert.deepEqual(billPhase(unscheduled), { phase: 'open' });
   assert.deepEqual(billPhase({ ...unscheduled, billMinor: 0, owedMinor: 0 }), { phase: 'open' });
@@ -136,6 +159,10 @@ test('the phase of the Bill is open while a Bill is left or without a statement 
     firstStatementDate: day('2026-11-20'),
   });
   assert.deepEqual(billPhase(nothingOwedOnStatement), {
+    phase: 'settled',
+    statementDate: day('2026-10-20'),
+  });
+  assert.deepEqual(billPhase(openedWithCredit), {
     phase: 'settled',
     statementDate: day('2026-10-20'),
   });
