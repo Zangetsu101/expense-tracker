@@ -36,6 +36,22 @@ test('statements take an array, a list, or named values', async () => {
   assert.equal(await db.getFirstAsync('SELECT name FROM items WHERE id = ?', [9]), null);
 });
 
+test('a whole number binds as a 64-bit INTEGER, and another number as a REAL', async () => {
+  const cases: [number, { type: string; text: string }][] = [
+    [1, { type: 'integer', text: '1' }],
+    [9007199254740992, { type: 'integer', text: '9007199254740992' }],
+    [1e20, { type: 'integer', text: '9223372036854775807' }],
+    [-1e20, { type: 'integer', text: '-9223372036854775808' }],
+    [1.5, { type: 'real', text: '1.5' }],
+  ];
+  for (const [value, expected] of cases) {
+    const named = 'SELECT typeof($value) AS type, json($value) AS text';
+    assert.deepEqual(await db.getFirstAsync(named, { $value: value }), expected);
+    const listed = 'SELECT typeof(?) AS type, json(?) AS text';
+    assert.deepEqual(await db.getFirstAsync(listed, [value, value]), expected);
+  }
+});
+
 test('transactions run one at a time and roll back on an error or a failed commit', async () => {
   await Promise.all([
     db.withExclusiveTransactionAsync(async (tx) => {

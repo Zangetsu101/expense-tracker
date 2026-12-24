@@ -91,6 +91,20 @@ replaces the Accounts of a new install, and `addedId()` returns the id of the Tr
 a write adds. To read what a screen saved, call `recordAddedIds()` before the screen opens,
 and read each id with a public read.
 
+## Property tests
+
+A property test checks a rule on random data. Write one when a rule must hold for every
+input, a mistake is costly, and the inputs have more combinations than examples can cover.
+Use an example test for all other behavior. For an example, see
+[`backup-round-trip.node.test.ts`](../src/lib/backup-round-trip.node.test.ts).
+
+- When you add a table, a column or a kind of Transaction, add it to
+  [`random-ledger.ts`](../src/test/random-ledger.ts). The backup property passes without it,
+  but does not test it.
+- Generate only data that the app can create.
+- Before you finish a property, add a temporary fault to the code and see the property fail.
+- Save each real failure as an example test. Its seed stops working when the generator changes.
+
 ## Backups at the external seams
 
 For backup, export and import tests, replace only Google and the phone. The real backup,

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { decodeV1 } from '../test/decode-v1.ts';
 import { required } from '../test/required.ts';
 import { assertCleanBackup, type BackupV1 } from './backup-v1.ts';
+import type { BackupV2 } from './backup-v2.ts';
 import {
   type Backup,
   type BackupStore,
@@ -59,15 +60,16 @@ test('numeric backup decoding and the clean check keep cumulative string slicing
 });
 
 test('raw integer safety preserves numeric syntax and escaped string contents', () => {
-  for (const token of ['9007199254740991', '-9007199254740991', '0', '-0']) {
+  for (const token of [
+    '9007199254740991',
+    '-9007199254740992',
+    '100000000000000000000',
+    '0',
+    '-0',
+  ]) {
     assert.doesNotThrow(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`));
   }
-  for (const token of [
-    '9007199254740992',
-    '9007199254740993',
-    '-9007199254740992',
-    '-9007199254740993',
-  ]) {
+  for (const token of ['9007199254740993', '-9007199254740993', '100000000000000000001']) {
     assert.throws(() => decodeV1(`{"schemaVersion":1,"extra":${token}}`), /integer too large/);
   }
   for (const token of [
@@ -87,6 +89,10 @@ test('raw integer safety preserves numeric syntax and escaped string contents', 
       /not a safe integer/,
     );
   }
+  assert.throws(
+    () => decodeV1('{"schemaVersion":1,"creditCards":[{"parentAccountId":9007199254740992}]}'),
+    /parentAccountId is not a safe integer/,
+  );
   assert.equal(decodeV1('{"schemaVersion":1,"accounts":[{"id":1e2}]}').accounts[0].id, 100);
   const text = '9007199254740993 "quoted" \\ backslash';
   assert.doesNotThrow(() => decodeV1(JSON.stringify({ schemaVersion: 1, extra: text })));
@@ -422,6 +428,15 @@ test('a v2 file decodes, and encode then decode gives the same data', () => {
   assert.deepEqual(decodeBackup(encodeBackup(data)), data);
 });
 
+test('a backup keeps a quantity and a Display Rate that are whole numbers above the safe integer range', () => {
+  const data: BackupV2 = JSON.parse(v2);
+  data.lineItems[0].quantity = 9007199254740992;
+  data.settings.displayRate = { base: 'USD', quote: 'BDT', rate: 1e20 };
+  const restored = decodeBackup(encodeBackup(data));
+  assert.equal(required(restored.lineItems)[0].quantity, 9007199254740992);
+  assert.deepEqual(restored.settings.displayRate, { base: 'USD', quote: 'BDT', rate: 1e20 });
+});
+
 test('encode refuses a v1 backup', () => {
   // The type of encodeBackup refuses a v1 backup. This checks the refusal at run time too.
   const v1 = decodeBackup(native) as Parameters<typeof encodeBackup>[0];
@@ -441,6 +456,10 @@ test('a v2 file with a wrong structure is refused before any change', async (t) 
     [(data) => (data.legs[0].id = 1), /Invalid backup legs row 1: id/],
     [(data) => delete data.legs[0].personId, /Invalid backup legs row 1: personId/],
     [(data) => (data.legs[0].amountMinor = 1.5), /Invalid backup legs row 1: amountMinor/],
+    [
+      (data) => (data.legs[0].amountMinor = -9007199254740992),
+      /Invalid backup legs row 1: amountMinor/,
+    ],
     [(data) => (data.legs[0].accountId = '1'), /Invalid backup legs row 1: accountId/],
     [(data) => (data.transactions[0].kind = 'LEND'), /Invalid backup transactions row 1: kind/],
     [
