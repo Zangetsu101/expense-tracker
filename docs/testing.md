@@ -95,22 +95,15 @@ and read each id with a public read.
 
 A property test checks a rule on random data. Write one when a rule must hold for every
 input, a mistake is costly, and the inputs have more combinations than examples can cover.
-Use an example test for all other behavior. The only property test is
-[`backup-round-trip.node.test.ts`](../src/lib/backup-round-trip.node.test.ts), which restores
-random ledgers from [`random-ledger.ts`](../src/test/random-ledger.ts).
+Use an example test for all other behavior. For an example, see
+[`backup-round-trip.node.test.ts`](../src/lib/backup-round-trip.node.test.ts).
 
-- Make data only with the public functions of the app, such as the write functions, so that
-  each failure is one that a user can reach.
-- `await` each `fc.assert()`. It returns a promise, also for a synchronous property. Without
-  `await`, a failed property can look like a pass.
-- Make sure that the property can fail: add a temporary fault to the code, and see the
-  failure. A new table or a new kind of Transaction also needs a place in the generator.
-
-A failure prints a `seed`, a `path`, and the smallest input that fails. To repeat it, copy
-the line with the seed into the options of `fc.assert()`, for example
-`{ numRuns: 200, seed: 42, path: '4:0:1', endOnFailure: true }`. The seed gives the same input
-only while the generator is unchanged. So save each real failure as an example test, and then
-remove the seed.
+- When you add a table, a column or a kind of Transaction, add it to
+  [`random-ledger.ts`](../src/test/random-ledger.ts). The backup property passes without it,
+  but does not test it.
+- Generate only data that the app can create.
+- Before you finish a property, add a temporary fault to the code and see the property fail.
+- Save each real failure as an example test. Its seed stops working when the generator changes.
 
 ## Backups at the external seams
 
