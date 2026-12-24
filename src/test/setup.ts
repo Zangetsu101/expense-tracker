@@ -1,3 +1,19 @@
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  SectionList,
+  StatusBar,
+  Text,
+  TextInput,
+} from 'react-native';
 import type * as TestRenderer from 'test-renderer';
 
 // Reanimated 4.7's mock imports native CSS initialization, which requires a UI runtime.
@@ -53,3 +69,23 @@ jest.mock('test-renderer', () => {
       actual.createRoot({ onCaughtError: () => {}, ...options }),
   };
 });
+
+// React Native loads each of these at its first use. Without this line, the first use is in the
+// first test of a file. With an empty Jest cache, as in CI, that test also waits for the transforms
+// of up to 236 modules, and can go over the time limit. No time limit applies to this file.
+void [
+  ActivityIndicator,
+  Alert,
+  Animated,
+  FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  SectionList,
+  StatusBar,
+  Text,
+  TextInput,
+];
