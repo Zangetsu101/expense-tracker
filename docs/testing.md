@@ -55,6 +55,11 @@ Call `freshDatabase()` from [`fresh-database.ts`](../src/test/fresh-database.ts)
 test. It restores the database of a new install. Set up data with the public write
 functions, such as `createAccount`. Assert the result on the screen or with a public read.
 
+When each of these tests ends, `checkLedger()` checks the database against the `ledgerChecks`
+in [`backup-restore.ts`](../src/lib/backup-restore.ts). Rows that a test inserts with SQL must
+also pass. If the check fails, correct the write or the fixture. Call `skipLedgerCheck()` only
+in a test whose purpose is to store bad data.
+
 The stand-in also gives the tests control of the store:
 
 - `holdQueries()` keeps reads and writes pending until `release()` or `fail(error)`. With

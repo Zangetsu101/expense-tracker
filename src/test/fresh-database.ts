@@ -1,10 +1,34 @@
+import assert from 'node:assert/strict';
 import type { SQLInputValue } from 'node:sqlite';
+import { checkLedger } from '@/lib/backup-restore';
 import { database } from '@/lib/database';
-import { resetQueryFaults, sqlite } from './expo-sqlite-stand-in';
+import { expoQueries } from './expo-queries';
+import { finishTransactions, resetQueryFaults, sqlite } from './expo-sqlite-stand-in';
 
 type Row = Record<string, SQLInputValue>;
 
 let newInstall: Map<string, Row[]> | undefined;
+let skipCheck = false;
+
+/**
+ * Turns off the ledger check until the next `freshDatabase()`, for a test that stores bad data on
+ * purpose. The test fails if its data is valid.
+ */
+export function skipLedgerCheck() {
+  skipCheck = true;
+}
+
+// Jest gives a global afterEach(). Node tests get it from `node:test`, which does not work in Jest.
+const jestGlobals = globalThis as { afterEach?: (check: () => Promise<void>) => void };
+const afterEachTest = jestGlobals.afterEach ?? process.getBuiltinModule('node:test').afterEach;
+
+afterEachTest(async () => {
+  await finishTransactions();
+  if (!newInstall) return;
+  const check = checkLedger(expoQueries(sqlite));
+  if (skipCheck) await assert.rejects(check, 'The data is valid. Remove skipLedgerCheck().');
+  else await check;
+});
 
 function triggers() {
   const rows = sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").all();
@@ -59,6 +83,7 @@ function restoreRows(tables: Map<string, Row[]>) {
  */
 export async function freshDatabase() {
   resetQueryFaults();
+  skipCheck = false;
   if (newInstall) restoreRows(newInstall);
   else {
     await database();

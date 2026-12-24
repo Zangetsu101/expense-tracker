@@ -15,6 +15,8 @@ const shape = `SELECT t.id, t.kind, t.direction,
     COUNT(DISTINCT l.accountId) AS accounts, COUNT(DISTINCT l.currencyCode) AS currencies,
     MIN(l.amountMinor) AS low, MAX(l.amountMinor) AS high
   FROM transactions t LEFT JOIN legs l ON l.transactionId = t.id GROUP BY t.id`;
+const invalidCardPayerSql = `parentAccountId IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM accounts a WHERE a.id = credit_cards.parentAccountId AND ${cardPayerSql('a')})`;
 const ledgerChecks = {
   // Read the id as text: a number above this limit has no exact JavaScript value.
   'a Transaction id that is too large': `SELECT CAST(id AS TEXT) AS id FROM transactions
@@ -45,6 +47,7 @@ const ledgerChecks = {
     WHERE pl.currencyCode <> xl.currencyCode`,
   'a split share on a Transaction that is not an Expense': `SELECT s.expenseId FROM split_shares s
     JOIN transactions t ON t.id = s.expenseId WHERE t.kind <> 'EXPENSE'`,
+  'a Credit Card with an invalid payer': `SELECT accountId FROM credit_cards WHERE ${invalidCardPayerSql}`,
 };
 
 /** Throws if the data breaks a rule of the legs model or a foreign key. */
@@ -95,15 +98,8 @@ export async function insertRows(
  */
 export const deferForeignKeys = (tx: Writer) => tx.execAsync('PRAGMA defer_foreign_keys = ON');
 
-async function clearInvalidCardParents(tx: Writer) {
-  await tx.execAsync(
-    `UPDATE credit_cards SET parentAccountId = NULL
-      WHERE parentAccountId IS NOT NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM accounts a WHERE a.id = credit_cards.parentAccountId AND ${cardPayerSql('a')}
-        )`,
-  );
-}
+export const clearInvalidCardPayers = (db: Connection) =>
+  db.execAsync(`UPDATE credit_cards SET parentAccountId = NULL WHERE ${invalidCardPayerSql}`);
 
 async function insertCreditCards(tx: Writer, rows: BackupV2['creditCards']) {
   const insertRaw =
@@ -123,7 +119,7 @@ async function insertCreditCards(tx: Writer, rows: BackupV2['creditCards']) {
       row.dueDay,
     ]);
   }
-  await clearInvalidCardParents(tx);
+  await clearInvalidCardPayers(tx);
 }
 
 /**

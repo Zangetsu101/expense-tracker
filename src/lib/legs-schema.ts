@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { checkLedger, type Connection } from './backup-restore.ts';
+import { checkLedger, clearInvalidCardPayers, type Connection } from './backup-restore.ts';
 
 // The SQLite schema of the legs model (ADR 0013). A new install runs it, and every later
 // start runs it again. Tables and triggers use IF NOT EXISTS.
@@ -368,6 +368,7 @@ async function migrateInvestments(db: MainConnection) {
       await ensureArchivedColumn(db);
       await db.execAsync(`${legsSchema}
         PRAGMA user_version = ${LEGS_SCHEMA_VERSION};`);
+      await clearInvalidCardPayers(db);
       await checkLedger(db);
     });
   } finally {

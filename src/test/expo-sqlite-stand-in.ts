@@ -182,3 +182,8 @@ export function resetQueryFaults() {
   hold?.pending.resolve();
   hold = null;
 }
+
+export async function finishTransactions() {
+  resetQueryFaults();
+  await transactions;
+}
