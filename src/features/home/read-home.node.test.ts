@@ -356,7 +356,7 @@ test('Pace sums reportable Expenses for each Currency in three windows', async (
   ]);
 });
 
-test('the deck derives card bills from both Transfer legs and excludes future card purchases', async () => {
+test('the deck derives card bills from both Transfer legs, includes today, and excludes future purchases', async () => {
   sqlite
     .prepare(
       'INSERT INTO accounts (id, name, currencyCode, openingBalanceMinor) VALUES (999, ?, ?, ?)',
@@ -371,10 +371,12 @@ test('the deck derives card bills from both Transfer legs and excludes future ca
   add(101, 'EXPENSE', 300, day(2025, 1, 21), 999);
   add(102, 'TRANSFER', 500, day(2025, 1, 22), 1, 0, 999);
   add(103, 'EXPENSE', 900, day(2025, 1, 25), 999);
+  add(104, 'EXPENSE', 200, day(2025, 1, 23), 999);
   const visa = await deckCard(999, day(2025, 1, 23));
-  assert.equal(visa.balanceMinor, -1050);
+  assert.equal(visa.balanceMinor, -1250);
+  assert.equal(visa.bill.owedMinor, 1250);
   assert.equal(visa.bill.billMinor, 750);
-  assert.equal(visa.bill.unbilledMinor, 300);
+  assert.equal(visa.bill.unbilledMinor, 500);
   assert.equal(visa.bill.parentAccountId, 1);
   assert.equal(visa.bill.dueDate, day(2025, 2, 5));
   sqlite.prepare('UPDATE legs SET amountMinor = -150 WHERE transactionId = 100').run();
