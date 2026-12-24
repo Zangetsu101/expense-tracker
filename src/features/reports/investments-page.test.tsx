@@ -127,7 +127,7 @@ test('a past month shows the Investments at the end of that month', async () => 
   ).toBeOnTheScreen();
   // February has no Dividend.
   expect(screen.queryByText(/went to your Liquid Accounts/)).not.toBeOnTheScreen();
-  expect(screen.queryByText(/^Dividends in other Currencies/)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Dividends in other Currencies/)).not.toBeOnTheScreen();
   // Bonds had no money in it yet.
   expect(screen.queryByLabelText(/^Bonds, /)).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled();
