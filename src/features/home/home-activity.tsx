@@ -174,6 +174,8 @@ function ActivityResults({
     fetchNextPage,
     refetch,
   } = useSuspenseInfiniteQuery(homeListQuery(scope, setting, now));
+  // The list renders every cell when `sections` is a new array. The React Compiler does not cache
+  // `periods` and `sections` in this component, so `useMemo` does.
   const periods = useMemo(() => pages.flatMap((page) => page.periods), [pages]);
   const firstDay = pages[0].firstDay;
   const shownScope = pages[0].scope;
@@ -187,7 +189,6 @@ function ActivityResults({
   });
   const allDatesRows = searching && allDates ? allDatesSearch.data : undefined;
   const hasAny = firstDay !== null;
-  // `useMemo`, because the list renders every cell when `sections` is a new array.
   const sections = useMemo((): ListSection[] => {
     if (!hasAny) return [];
     if (!searching) return listSections(periods, shownScope);

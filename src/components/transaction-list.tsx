@@ -124,7 +124,7 @@ function SlidingRow({ id, children }: { id: number; children: ReactNode }) {
   );
 }
 
-const SlideFrame = memo(function SlideFrame({
+function SlideFrame({
   phase,
   onReady,
   children,
@@ -138,7 +138,7 @@ const SlideFrame = memo(function SlideFrame({
       {children}
     </Animated.View>
   );
-});
+}
 
 function SlidingDayHeader({
   section,
@@ -219,7 +219,10 @@ export function TransactionList({ slide, header, ...props }: TransactionListProp
   );
 }
 
-/** It has no `slide` or `header`, so `memo` skips it when only those change. */
+/**
+ * It has no `slide` or `header`, so `memo` skips it when only those change. The React Compiler
+ * does not, because the rest object in `TransactionList` is new on each render.
+ */
 const ListBody = memo(function ListBody({
   ref,
   footer,
