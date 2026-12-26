@@ -14,6 +14,8 @@ import Animated, {
   SlideInRight,
   useReducedMotion,
 } from 'react-native-reanimated';
+// React Native does not export this component from its root.
+import ScrollViewStickyHeader from 'react-native/Libraries/Components/ScrollView/ScrollViewStickyHeader';
 import { Skeleton } from '@/components/loading';
 import {
   DayHeader,
@@ -46,6 +48,16 @@ function MovingCell({
       {children}
     </Animated.View>
   );
+}
+
+const AnimatedStickyHeader = Animated.createAnimatedComponent(ScrollViewStickyHeader);
+
+/**
+ * The list puts each day header in a wrapper that sticks. The wrapper changes its place, not
+ * the cell in it, so the wrapper must move in step with the rows.
+ */
+function MovingStickyHeader(props: ComponentProps<typeof ScrollViewStickyHeader>) {
+  return <AnimatedStickyHeader layout={rowMove} {...props} />;
 }
 
 /** Dims a list that is not the requested list, and hides it from touch and accessibility. */
@@ -125,6 +137,7 @@ export function TransactionList({
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ paddingBottom: 100 }}
       CellRendererComponent={MovingCell}
+      StickyHeaderComponent={MovingStickyHeader}
       viewabilityConfig={viewabilityConfig}
       {...props}
       ref={ref}
