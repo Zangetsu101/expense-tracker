@@ -5,6 +5,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -27,8 +28,11 @@ const colors = theme.colors;
 export const listGutter = 20;
 const toneColor = { normal: colors.text, income: colors.accent, muted: colors.muted } as const;
 type Entering = ComponentProps<typeof Animated.View>['entering'];
-/** How a saved row moves: `hidden` until it is in view and its screen has focus, then `play`. */
-export type SlidePhase = 'hidden' | 'play';
+/**
+ * How a saved row moves. It is `hidden` until it is in view and its screen has focus. `enter`
+ * slides it in, also when it mounts in this phase. After that it is `done`.
+ */
+export type SlidePhase = 'hidden' | 'enter' | 'done';
 
 /** Text with each match of `query` tinted. */
 function Marked({
@@ -163,20 +167,23 @@ function Icon({ icon, excluded }: { icon: RowIcon; excluded: boolean }) {
   );
 }
 
+/** The frame that adds the row is slow. The delay lets it finish, and lets the other rows make space. */
+const slideDelay = 120;
 const slideIn = { duration: 250, easing: Easing.out(Easing.cubic) };
 
 /**
- * A hidden row keeps its place but sits beyond the right edge. On `play` it
+ * A hidden row keeps its place but sits beyond the right edge. After that it
  * slides in. With reduce motion on, it fades in instead.
  */
-function useSlide(phase: SlidePhase | undefined) {
+export function useSlide(phase: SlidePhase | undefined) {
   const { width } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
-  const away = useSharedValue(phase === 'hidden' ? 1 : 0);
+  const away = useSharedValue(phase === 'hidden' || phase === 'enter' ? 1 : 0);
+  const hidden = phase === 'hidden';
   useEffect(() => {
-    if (phase === 'hidden') away.set(1);
-    else away.set(withTiming(0, slideIn));
-  }, [phase, away]);
+    if (hidden) away.set(1);
+    else away.set(withDelay(slideDelay, withTiming(0, slideIn)));
+  }, [hidden, away]);
   return useAnimatedStyle(() =>
     reduceMotion
       ? { opacity: 1 - away.get() }
@@ -213,8 +220,6 @@ export function Hairline() {
 type RowInteraction = {
   query: string;
   disabled: boolean;
-  slide?: SlidePhase;
-  onLayout?: () => void;
   /** The line under the row. A list leaves it out above and on a Transfer band. */
   hairline?: boolean;
   /** The name of the tag that filters the list. Its pill comes first. */
@@ -241,8 +246,6 @@ function TransactionRowLayout({
   view,
   query,
   disabled,
-  slide,
-  onLayout,
   hairline = true,
   filterTag,
   onPress,
@@ -250,85 +253,80 @@ function TransactionRowLayout({
 }: RowInteraction & { view: RowView; children?: ReactNode }) {
   const { title, detail, owed, excluded, tags } = view;
   const transfer = view.icon.kind === 'transfer';
-  const slideStyle = useSlide(slide);
   return (
-    <Animated.View style={slideStyle} onLayout={onLayout}>
-      <Pressable
-        disabled={disabled}
-        accessibilityState={{ disabled }}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={[
-          title,
-          detail,
-          view.amount,
-          view.otherAmount,
-          owed,
-          excluded && 'Excluded',
-          tags.length > 0 && `Tags: ${tags.join(', ')}`,
-        ]
-          .filter(Boolean)
-          .join(', ')}
-        style={({ pressed }) => ({
-          ...rowFrame,
-          backgroundColor: transfer ? colors.transferBg : undefined,
-          opacity: pressed ? 0.6 : 1,
-        })}
-      >
-        {transfer && (
-          <View
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 3,
-              backgroundColor: colors.transferBar,
-            }}
-          />
-        )}
-        <Icon icon={view.icon} excluded={excluded} />
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <Marked
-            text={title}
-            query={query}
-            lines={2}
-            style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}
-          />
-          {detail && (
-            <Marked text={detail} query={query} lines={1} style={{ color: colors.muted }} />
-          )}
-          {tags.length > 0 && <TagLine tags={tags} query={query} filterTag={filterTag} />}
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 3 }}>
-          <Text
-            selectable={false}
-            style={{
-              color: toneColor[view.tone],
-              fontWeight: view.tone === 'muted' ? '600' : '700',
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {view.amount}
+    <Pressable
+      disabled={disabled}
+      accessibilityState={{ disabled }}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[
+        title,
+        detail,
+        view.amount,
+        view.otherAmount,
+        owed,
+        excluded && 'Excluded',
+        tags.length > 0 && `Tags: ${tags.join(', ')}`,
+      ]
+        .filter(Boolean)
+        .join(', ')}
+      style={({ pressed }) => ({
+        ...rowFrame,
+        backgroundColor: transfer ? colors.transferBg : undefined,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      {transfer && (
+        <View
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3,
+            backgroundColor: colors.transferBar,
+          }}
+        />
+      )}
+      <Icon icon={view.icon} excluded={excluded} />
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Marked
+          text={title}
+          query={query}
+          lines={2}
+          style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}
+        />
+        {detail && <Marked text={detail} query={query} lines={1} style={{ color: colors.muted }} />}
+        {tags.length > 0 && <TagLine tags={tags} query={query} filterTag={filterTag} />}
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 3 }}>
+        <Text
+          selectable={false}
+          style={{
+            color: toneColor[view.tone],
+            fontWeight: view.tone === 'muted' ? '600' : '700',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {view.amount}
+        </Text>
+        {owed && (
+          <Text style={{ color: colors.warning, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+            {owed}
           </Text>
-          {owed && (
-            <Text style={{ color: colors.warning, fontSize: 12, fontVariant: ['tabular-nums'] }}>
-              {owed}
-            </Text>
-          )}
-          {excluded && (
-            <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600' }}>Excluded</Text>
-          )}
-          {view.otherAmount && (
-            <Text style={{ color: colors.muted, fontSize: 12.5, fontVariant: ['tabular-nums'] }}>
-              {view.otherAmount}
-            </Text>
-          )}
-        </View>
-        {children}
-        {hairline && <Hairline />}
-      </Pressable>
-    </Animated.View>
+        )}
+        {excluded && (
+          <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600' }}>Excluded</Text>
+        )}
+        {view.otherAmount && (
+          <Text style={{ color: colors.muted, fontSize: 12.5, fontVariant: ['tabular-nums'] }}>
+            {view.otherAmount}
+          </Text>
+        )}
+      </View>
+      {children}
+      {hairline && <Hairline />}
+    </Pressable>
   );
 }
 

@@ -31,6 +31,28 @@ import { homeListQuery } from './queries.ts';
 import type { PeriodSetting } from './period.ts';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
+// The mock of Reanimated makes a new shared value on each render. This one stays and renders on
+// a change, so that `shift` always gives the place of the row now.
+jest.mock('react-native-reanimated', () => {
+  const { useState: useMockState } = jest.requireActual('react');
+  return {
+    ...jest.requireActual('react-native-reanimated/mock'),
+    useSharedValue: (init: number) => {
+      const [, render] = useMockState(init);
+      const [shared] = useMockState(() => {
+        let value = init;
+        return {
+          get: () => value,
+          set: (next: number) => {
+            value = next;
+            render(next);
+          },
+        };
+      });
+      return shared;
+    },
+  };
+});
 let mockFocused = true;
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
@@ -368,7 +390,7 @@ test('Home rows show their tags, and the search of the range matches tag names',
   });
 });
 
-test('a new row on screen waits until the list shows it, then slides in', async () => {
+test('a new row on screen slides in at once when Home has focus', async () => {
   await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
@@ -377,16 +399,10 @@ test('a new row on screen waits until the list shows it, then slides in', async 
   await refresh();
   await screen.findByText('Lunch 5');
   expect(screen.queryByText(/^Saved to/)).not.toBeOnTheScreen();
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
-  expect(shift('Lunch 1, Cash, −৳5.00')).toBe(0);
-  await reportInView([
-    [1, 5],
-    [2, 1],
-  ]);
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
-test('a row in view waits for Home to have focus again', async () => {
+test('a new row on screen waits for focus, but not for its layout or the report that it is in view', async () => {
   await addLunch(1);
   const view = await render(list(allAccounts));
   await screen.findByText('Lunch 1');
@@ -395,7 +411,6 @@ test('a row in view waits for Home to have focus again', async () => {
   await act(() => addLunch(5));
   await refresh();
   await screen.findByText('Lunch 5');
-  await reportInView([[1, 5]]);
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
   mockFocused = true;
   await view.rerender(list(allAccounts));
@@ -444,17 +459,16 @@ test('a row reached via Show does not slide in on layout alone before it comes i
   expect(shift('Lunch 6, Cash, −৳5.00')).toBe(0);
 });
 
-test('a row that never comes into view shows after a while', async () => {
+test('a row reached via Show that never comes into view shows after a while', async () => {
   await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await reportInView([[1, 1]]);
-  jest.useFakeTimers({ now });
-  await act(() => addLunch(5));
+  await act(() => addLunch(6, { date: daysAgo(3) }));
   await refresh();
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBeGreaterThan(0);
   await act(async () => jest.advanceTimersByTime(4000));
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBe(0);
 });
 
 test('a row saved off screen gets a snackbar, and Show scrolls to it', async () => {

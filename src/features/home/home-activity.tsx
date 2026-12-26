@@ -1,4 +1,11 @@
-import { useDeferredValue, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { ScrollView, Text, View, type SectionList } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -155,10 +162,21 @@ function ActivityResults({
   const today = epochDay(now);
   const { accountId } = scope;
   const listRef = useRef<SectionList<ListItem, ListSection>>(null);
-  const list = useSuspenseInfiniteQuery(homeListQuery(scope, setting, now));
-  const periods = list.data.pages.flatMap((page) => page.periods);
-  const firstDay = list.data.pages[0].firstDay;
-  const shownScope = list.data.pages[0].scope;
+  // The query result is a new object on each render. Its fields are stable, so the list can skip
+  // a render when they do not change.
+  const {
+    data: { pages },
+    error,
+    isFetching,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    refetch,
+  } = useSuspenseInfiniteQuery(homeListQuery(scope, setting, now));
+  const periods = useMemo(() => pages.flatMap((page) => page.periods), [pages]);
+  const firstDay = pages[0].firstDay;
+  const shownScope = pages[0].scope;
   const loadedFrom = periods.at(-1)?.period.start ?? today + 1;
 
   const { text: query, allDates } = inputs.search;
@@ -168,24 +186,25 @@ function ActivityResults({
     enabled: searching && allDates,
   });
   const allDatesRows = searching && allDates ? allDatesSearch.data : undefined;
-  const rangeRows = periods[0]?.rows.filter((row) => matchesSearch(row, query)) ?? [];
   const hasAny = firstDay !== null;
-  let sections: ListSection[] = [];
-  if (hasAny)
-    sections = searching
-      ? searchSections(allDatesRows ?? rangeRows)
-      : listSections(periods, shownScope);
+  // `useMemo`, because the list renders every cell when `sections` is a new array.
+  const sections = useMemo((): ListSection[] => {
+    if (!hasAny) return [];
+    if (!searching) return listSections(periods, shownScope);
+    const rangeRows = periods[0]?.rows.filter((row) => matchesSearch(row, query)) ?? [];
+    return searchSections(allDatesRows ?? rangeRows);
+  }, [hasAny, periods, searching, shownScope, query, allDatesRows]);
   const saved = useSavedRow({
     state: savedState,
     accountId,
     sections,
     loadedFrom,
     searching,
-    paging: { ...list, ready: !stale },
+    paging: { ready: !stale, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage },
     listRef,
   });
 
-  const nextStep = list.data.pages.at(-1)?.next ?? null;
+  const nextStep = pages.at(-1)?.next ?? null;
 
   let footer: ReactNode = null;
   if (!hasAny)
@@ -224,9 +243,9 @@ function ActivityResults({
       <ListEnd
         text={`Start of ${periods.at(-1)!.period.label}.${next === null ? ' This is the first Transaction.' : ''}`}
         action={next && `Show ${next}`}
-        loading={list.isFetchingNextPage}
-        failed={list.isFetchNextPageError ? `Couldn’t load ${next}` : null}
-        onAction={() => void list.fetchNextPage()}
+        loading={isFetchingNextPage}
+        failed={isFetchNextPageError ? `Couldn’t load ${next}` : null}
+        onAction={() => void fetchNextPage()}
       />
     );
   }
@@ -248,8 +267,8 @@ function ActivityResults({
         <>
           {hasAny ? searchHeader : header}
           <RefreshNotice
-            failed={!!list.error && !list.isFetching && !list.isFetchNextPageError}
-            onRetry={() => void list.refetch()}
+            failed={!!error && !isFetching && !isFetchNextPageError}
+            onRetry={() => void refetch()}
             message="Couldn’t refresh account activity"
           />
           {hasAny && (
