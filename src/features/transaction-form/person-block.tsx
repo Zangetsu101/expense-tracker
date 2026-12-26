@@ -65,16 +65,18 @@ function PersonChip({
         </Text>
         {isPending && <ActivityIndicator size="small" color={selected ? c.onSelected : c.muted} />}
       </View>
-      <Text
-        numberOfLines={1}
-        style={{
-          color: selected ? c.onSelected : c.muted,
-          fontSize: 12,
-          lineHeight: 16,
-        }}
-      >
-        {detail}
-      </Text>
+      {!!detail && (
+        <Text
+          numberOfLines={1}
+          style={{
+            color: selected ? c.onSelected : c.muted,
+            fontSize: 12,
+            lineHeight: 16,
+          }}
+        >
+          {detail}
+        </Text>
+      )}
     </Pressable>
   );
 }

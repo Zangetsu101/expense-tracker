@@ -117,9 +117,6 @@ export function WriteOffForm({
         />
         <Text style={{ color: colors.muted }}>Amount</Text>
       </View>
-      {id === undefined && minor === initialAmount && (
-        <Text style={{ color: colors.muted, fontSize: 12 }}>This closes the balance</Text>
-      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Date, ${formatActivityDay(day)}`}

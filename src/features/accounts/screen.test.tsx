@@ -95,7 +95,8 @@ test('a failed read shows the error, and Retry reads again', async () => {
   recover();
   await user.press(screen.getByRole('button', { name: 'Retry accounts' }));
 
-  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Cash' })).toBeOnTheScreen();
   expect(screen.queryByText('Could not load accounts.')).not.toBeOnTheScreen();
 });
 
@@ -111,7 +112,7 @@ test('the add account sheet stays open with its text through an error and a retr
   recover();
   await user.press(screen.getByRole('button', { name: 'Retry accounts' }));
 
-  expect(await screen.findByText('1 account')).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
   expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Savings');
 });
 
@@ -119,15 +120,15 @@ test('a created account shows in the list and closes the sheet', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
+  expect(screen.getByText('Currency is fixed after creation.')).toBeOnTheScreen();
   await user.type(screen.getByLabelText('Account name'), 'Bank');
   await user.type(screen.getByLabelText('Currency code'), 'USD');
   await user.press(screen.getByRole('button', { name: 'Create account' }));
 
-  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Bank' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
   expect(screen.queryByLabelText('Account name')).not.toBeOnTheScreen();
 });
 
@@ -135,7 +136,7 @@ test('a failed create keeps the sheet open with the error', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Bank');
@@ -231,7 +232,7 @@ test('Cancel closes the add sheet without a write, and a negative opening balanc
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Bank');
@@ -242,7 +243,7 @@ test('Cancel closes the add sheet without a write, and a negative opening balanc
   await user.press(screen.getByRole('button', { name: 'Cancel' }));
 
   expect(screen.queryByLabelText('Opening balance')).not.toBeOnTheScreen();
-  expect(screen.getByText('1 account')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Cash' })).toBeOnTheScreen();
   expect(await storedAccount('Bank')).toBeUndefined();
 });
 
@@ -250,7 +251,7 @@ test('a pending create blocks Cancel and dismissal, and a failed create allows a
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.type(screen.getByLabelText('Account name'), 'Draft');
@@ -268,15 +269,14 @@ test('a pending create blocks Cancel and dismissal, and a failed create allows a
 
   await user.press(screen.getByRole('button', { name: 'Create account' }));
   await waitFor(() => expect(screen.queryByLabelText('Account name')).not.toBeOnTheScreen());
-  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Draft' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Draft' })).toBeOnTheScreen();
 });
 
 test('a failed refresh keeps the accounts and shows an alert with Retry', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   const recover = failReadsAfterNextCommit(new Error('Disk error'));
   await act(() => createAccount(liquid('Bank', '7')));
@@ -284,12 +284,12 @@ test('a failed refresh keeps the accounts and shows an alert with Retry', async 
   expect(await screen.findByText('Could not refresh accounts.')).toBeOnTheScreen();
   expect(screen.getByText('Could not refresh lending')).toBeOnTheScreen();
   expect(screen.getByText('Cash')).toBeOnTheScreen();
-  expect(screen.getByText('1 account')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Bank' })).not.toBeOnTheScreen();
 
   recover();
   for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await user.press(retry);
 
-  expect(await screen.findByText('2 accounts')).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Bank' })).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh accounts.')).not.toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh lending')).not.toBeOnTheScreen();
 });
@@ -373,7 +373,7 @@ test('create a card with a parent in another Currency, statement days and an ope
   const [cash] = await replaceAccounts(liquid('Cash', '15'));
   await setFavoriteAccount(cash);
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.press(screen.getByRole('radio', { name: 'Credit card' }));
   await user.type(screen.getByLabelText('Account name'), 'Visa');
@@ -401,7 +401,9 @@ test('convert an imported Account without changing its signed opening balance an
   await renderWithQueries(<AccountsScreen />);
   await user.press(await screen.findByRole('button', { name: 'Bank' }));
   await user.press(screen.getByRole('button', { name: 'Edit details' }));
+  expect(screen.queryByText('Currency is fixed after creation.')).not.toBeOnTheScreen();
   await user.press(screen.getByRole('radio', { name: 'Credit card' }));
+  expect(screen.getByText('A negative amount represents credit.')).toBeOnTheScreen();
   expect(screen.getByLabelText('Opening amount owed')).toHaveDisplayValue('25');
   expect(screen.getByLabelText('Currency code')).toHaveProp('editable', false);
   await user.clear(screen.getByLabelText('Account name'));
@@ -472,12 +474,14 @@ test('creating an Investment frames it as a pooled bucket with an Already invest
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
-  await screen.findByText('1 account');
+  await screen.findByRole('button', { name: 'Cash' });
 
   await user.press(screen.getByRole('button', { name: 'Add account' }));
   await user.press(screen.getByRole('radio', { name: 'Investment' }));
-  expect(screen.getByLabelText('Already invested (before tracking here)')).toBeOnTheScreen();
-  expect(screen.getByText(/Use one Investment per asset type/i)).toBeOnTheScreen();
+  expect(screen.getByLabelText('Already invested')).toHaveProp('placeholder', '0');
+  expect(
+    screen.getByText('Leave 0 if funding via Transfer. Currency is fixed after creation.'),
+  ).toBeOnTheScreen();
   await user.type(screen.getByLabelText('Account name'), 'Savings Certificates');
   await user.type(screen.getByLabelText('Currency code'), 'BDT');
   await user.press(screen.getByRole('button', { name: 'Create investment' }));
@@ -606,7 +610,8 @@ test('unfocused Accounts tab skips refetches on data change and refetches when f
   await screen.findByRole('button', { name: 'Bank' });
   await user.press(screen.getByRole('button', { name: 'Archived (1)' }));
   expect(screen.getByRole('button', { name: 'Old, archived' })).toBeOnTheScreen();
-  expect(screen.getByText('0 people')).toBeOnTheScreen();
+  expect(screen.getByText('Nothing lent or borrowed yet')).toBeOnTheScreen();
+  expect(screen.queryByText('0 people')).not.toBeOnTheScreen();
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
 
   mockFocused = false;
@@ -624,7 +629,8 @@ test('unfocused Accounts tab skips refetches on data change and refetches when f
   });
   expect(view.client.isFetching()).toBe(0);
   expect(screen.queryByRole('button', { name: 'Cash' })).not.toBeOnTheScreen();
-  expect(screen.getByText('0 people')).toBeOnTheScreen();
+  expect(screen.getByText('Nothing lent or borrowed yet')).toBeOnTheScreen();
+  expect(screen.queryByText('1 person')).not.toBeOnTheScreen();
   await act(async () => personRefresh.release());
 
   const refresh = holdQueries();

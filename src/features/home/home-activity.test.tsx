@@ -242,7 +242,7 @@ test('the list ends with the next older period and adds it below a divider', asy
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Lunch 2')).toBeOnTheScreen();
   expect(screen.getByText('October')).toBeOnTheScreen();
-  expect(screen.getByText('Start of October. This is the first Transaction.')).toBeOnTheScreen();
+  expect(screen.getByText('No earlier transactions')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Show October' })).not.toBeOnTheScreen();
 });
 
@@ -294,9 +294,6 @@ test('returning to a range keeps its loaded older periods', async () => {
 test('All accounts with no Transactions offers Quick add and hides search', async () => {
   const view = await render(list(allAccounts));
   expect(await screen.findByText('No transactions yet')).toBeOnTheScreen();
-  expect(
-    screen.getByText('Your spending and income show here, by day. Tap + to add the first one.'),
-  ).toBeOnTheScreen();
   expect(screen.queryByRole('search')).not.toBeOnTheScreen();
   expect(screen.queryByText('No transactions in November yet.')).not.toBeOnTheScreen();
   await view.rerender(list(trend(bank)));
@@ -315,7 +312,11 @@ test('search filters the range of the cards in place and can widen to all dates'
   const user = userEvent.setup();
   await user.press(await screen.findByRole('button', { name: 'Show October' }));
   await screen.findByText('rahim in October');
-  const field = screen.getByRole('search', { name: 'Search transactions from November' });
+  const field = screen.getByRole('search', { name: 'Search November' });
+  await user.type(field, 'zzzz');
+  expect(await screen.findByText('No matches in November.')).toBeOnTheScreen();
+  expect(screen.queryByText('Showing matches in November.')).not.toBeOnTheScreen();
+  await user.clear(field);
   await user.type(field, 'rahim');
   expect(await screen.findByText('1 result')).toBeOnTheScreen();
   expect(screen.queryByText('Lunch 2')).not.toBeOnTheScreen();
@@ -571,10 +572,7 @@ test('the deck and search stay usable while the first period loads', async () =>
   const user = userEvent.setup();
   await user.press(screen.getByRole('button', { name: 'Account deck' }));
   expect(openDeck).toHaveBeenCalledTimes(1);
-  await user.type(
-    screen.getByRole('search', { name: 'Search transactions from November' }),
-    'rahim',
-  );
+  await user.type(screen.getByRole('search', { name: 'Search November' }), 'rahim');
   await act(async () => read.release());
   expect(await screen.findByText('1 result')).toBeOnTheScreen();
   expect(screen.getByRole('search')).toHaveDisplayValue('rahim');

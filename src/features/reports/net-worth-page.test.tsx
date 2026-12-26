@@ -84,19 +84,12 @@ test('Net worth shows the Accounts, the lending block and the history span', asy
   // The $4.00 left Cash, so the Accounts went from $10.00 to $8.00. With lending, it is $12.00.
   expect(screen.getByText('$8.00')).toBeOnTheScreen();
   expect(screen.getByText('$12.00')).toBeOnTheScreen();
-  expect(
-    screen.getByText(
-      '−$2.00 since Mar 2025. One point for each month end, at the Display Rate of today.',
-    ),
-  ).toBeOnTheScreen();
+  expect(screen.queryByText('All Accounts in USD')).not.toBeOnTheScreen();
+  expect(screen.getByText('−$2.00 since Mar 2025')).toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: '6M' }));
   expect(screen.getByRole('button', { name: '6M' })).toBeSelected();
-  expect(
-    screen.getByText(
-      '−$2.00 since Sep 2025. One point for each month end, at the Display Rate of today.',
-    ),
-  ).toBeOnTheScreen();
+  expect(screen.getByText('−$2.00 since Sep 2025')).toBeOnTheScreen();
 });
 
 test('the balance of one Account opens on this month, shows the change in the month, and has no waterfall or lending block', async () => {
@@ -122,17 +115,8 @@ test('the balance of one Account opens on this month, shows the change in the mo
   ).toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: '6M' }));
-  expect(
-    screen.getByText(
-      '−$3.00 since Sep 2025. One point for each month end, at the Display Rate of today.',
-    ),
-  ).toBeOnTheScreen();
+  expect(screen.getByText('−$3.00 since Sep 2025')).toBeOnTheScreen();
   expect(screen.queryByText('People owe you')).not.toBeOnTheScreen();
-  expect(
-    screen.getByText(
-      'Lending does not show for one Account. A lending entry has no link to an Account.',
-    ),
-  ).toBeOnTheScreen();
 });
 
 test('the balance of one Account opens on the month from its link, with the balance of that month in the headline and the row', async () => {
@@ -494,7 +478,7 @@ test('Net worth shows closed groups under one bar, and an open group lists its A
   const liquidGroup = await screen.findByRole('button', {
     name: 'Liquid, $18.20, 3 Accounts, 28% of net worth',
   });
-  expect(screen.getByText('Composition')).toBeOnTheScreen();
+  expect(screen.getByText('+$10.00 since Mar 2025 · at today’s Display Rate')).toBeOnTheScreen();
   expect(liquidGroup).not.toBeExpanded();
   expect(
     screen.getByRole('button', { name: 'Credit cards, −$3.00, 1 Account, −5% of net worth' }),
@@ -559,6 +543,7 @@ test('the balance of one Account shows its row without groups', async () => {
 
   expect(await screen.findByText('Invested $40.00')).toBeOnTheScreen();
   expect(screen.getByText('+$10.00 return')).toBeOnTheScreen();
+  expect(screen.getByText('+$50.00 since Mar 2025')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Investments/ })).not.toBeOnTheScreen();
   expect(screen.queryByRole('link', { name: /^Fund/ })).not.toBeOnTheScreen();
 });
@@ -570,7 +555,10 @@ test('Net worth with two Currencies gives each group a total for each Currency, 
   expect(
     await screen.findByRole('button', { name: 'Liquid, $10.00, ৳10.00, 2 Accounts' }),
   ).toBeOnTheScreen();
-  expect(screen.queryByText('Composition')).not.toBeOnTheScreen();
+  expect(screen.getByText('All Accounts in USD')).toBeOnTheScreen();
+  expect(screen.getByText('All Accounts in BDT')).toBeOnTheScreen();
+  expect(screen.getByText('$0.00 since Mar 2025')).toBeOnTheScreen();
+  expect(screen.getByText('৳0.00 since Mar 2025')).toBeOnTheScreen();
   expect(screen.getByText('$10.00 · ৳10.00')).toBeOnTheScreen();
   await user.press(
     await screen.findByRole('button', { name: 'Set a Display Rate to combine BDT ›' }),
@@ -579,6 +567,7 @@ test('Net worth with two Currencies gives each group a total for each Currency, 
   await user.press(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('All Accounts, in USD at your Display Rate')).toBeOnTheScreen();
+  expect(screen.getByText('$0.00 since Mar 2025 · at today’s Display Rate')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
   expect(await getDisplayRate()).toEqual({ base: 'BDT', quote: 'USD', rate: 0.0082 });
 });
@@ -608,4 +597,21 @@ test('a lending entry in a third Currency also counts', async () => {
   await renderWithQueries(<NetWorthScreen />);
   expect(await screen.findByText('Net worth combines two Currencies only.')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
+});
+
+test('a Display Rate combining foreign-Currency lending notes today’s Display Rate on the chart', async () => {
+  await saveDisplayRate({ base: 'USD', quote: 'BDT', rate: 120 });
+  const rafi = await createPerson('Rafi');
+  await addLending({
+    personId: rafi.id,
+    kind: 'WRITE_OFF_BORROWED',
+    currencyCode: 'BDT',
+    amountMinor: 12000,
+    date: epochDay(localNoon(2026, 1, 10)),
+    confirmOverpayment: true,
+  });
+  await renderWithQueries(<NetWorthScreen />);
+  expect(
+    await screen.findByText('$0.00 since Mar 2025 · at today’s Display Rate'),
+  ).toBeOnTheScreen();
 });

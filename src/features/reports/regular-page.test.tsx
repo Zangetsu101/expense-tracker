@@ -83,7 +83,7 @@ test('the page suggests repeats, and a confirmed repeat shows whether it is paid
   await press(user, 'Dismiss Gym');
 
   expect(await screen.findByText('$278.00')).toBeOnTheScreen();
-  expect(screen.getByText('Usual month of regular payments')).toBeOnTheScreen();
+  expect(screen.getByText('Usual monthly total')).toBeOnTheScreen();
   expect(screen.getByText('1 of 3 paid in March · 1 not seen yet')).toBeOnTheScreen();
   expect(
     screen.getByLabelText('Link3, Bills · Not seen yet · usually by 5 Mar, $20.00'),

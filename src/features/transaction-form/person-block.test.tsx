@@ -69,9 +69,7 @@ test('shows at most four people by name with their balances, and reveals others 
   expect(
     within(screen.getByRole('button', { name: 'Bob' })).getByText('owes you BDT 25'),
   ).toBeOnTheScreen();
-  expect(
-    within(screen.getByRole('button', { name: 'Alice' })).getByText('No recorded balance in BDT'),
-  ).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Alice' })).toHaveTextContent('Alice');
 
   await user.type(screen.getByLabelText('Search people'), 'eve');
   await user.press(screen.getByRole('button', { name: 'Eve' }));

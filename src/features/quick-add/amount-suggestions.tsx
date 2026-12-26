@@ -156,8 +156,7 @@ function cardText(
   if (kind === 'match')
     return {
       title: name,
-      detail: note || 'No note',
-      noteMissing: !note,
+      detail: note,
       label: `Fill ${[category.name, note || 'no note', ...accountLabel].join(', ')}`,
       pillLine: 'detail',
     } as const;
@@ -165,7 +164,6 @@ function cardText(
   return {
     title: amount,
     detail: [name, note].filter(Boolean).join(' · '),
-    noteMissing: false,
     label: `Fill ${[amount, category.name, note, ...accountLabel].filter(Boolean).join(', ')}`,
     pillLine: 'title',
   } as const;
@@ -206,10 +204,11 @@ function SuggestionCard({
   height: number;
   onSelect: (suggestion: AmountSuggestion) => void;
 }) {
-  const { title, detail, noteMissing, label, pillLine } = cardText(suggestion, currency, incoming);
+  const { title, detail, label, pillLine } = cardText(suggestion, currency, incoming);
   const { switchTo } = suggestion;
   const pill = (line: typeof pillLine) =>
     switchTo && pillLine === line && <AccountPill account={switchTo} cutFirst={line === 'title'} />;
+  const detailPill = pill('detail');
   const style = cardStyles[suggestion.kind];
   return (
     <Pressable
@@ -246,21 +245,24 @@ function SuggestionCard({
         </Text>
         {pill('title')}
       </View>
-      <View style={cardLine}>
-        {pill('detail')}
-        <Text
-          numberOfLines={1}
-          style={{
-            flexShrink: 1,
-            color: c.muted,
-            fontSize: 12,
-            lineHeight: 15,
-            fontStyle: noteMissing ? 'italic' : 'normal',
-          }}
-        >
-          {detail}
-        </Text>
-      </View>
+      {(detailPill || !!detail) && (
+        <View style={cardLine}>
+          {detailPill}
+          {!!detail && (
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                color: c.muted,
+                fontSize: 12,
+                lineHeight: 15,
+              }}
+            >
+              {detail}
+            </Text>
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }

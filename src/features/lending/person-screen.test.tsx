@@ -142,7 +142,7 @@ test('a data change shows new entries and the new balance', async () => {
 
   expect(await screen.findByText(/Taxi/)).toBeOnTheScreen();
   expect(screen.getByText(/Lunch money/)).toBeOnTheScreen();
-  expect(screen.getByText('$10.00 repaid · $0.00 written off of $25.00')).toBeOnTheScreen();
+  expect(screen.getByText('$10.00 repaid of $25.00')).toBeOnTheScreen();
 });
 
 test('Add entry opens Quick add and a history row opens Receipt', async () => {

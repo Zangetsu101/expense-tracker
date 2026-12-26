@@ -158,8 +158,7 @@ function Overview({ today }: { today: number }) {
   const groups: [string, CardName[]][] = [
     [cardMonthsBack === 0 ? 'This month' : 'Against usual', ['Pace', 'Movers']],
     ['Spending', ['Month summary', 'Regular payments']],
-    ...(scope.hasInvestments ? [['Investments', ['Investments']] as [string, CardName[]]] : []),
-    ['Wealth', ['Net worth']],
+    ['Wealth', [...(scope.hasInvestments ? (['Investments'] as CardName[]) : []), 'Net worth']],
   ];
   return (
     <>
@@ -186,7 +185,7 @@ function Overview({ today }: { today: number }) {
       >
         {groups.map(([label, names]) => (
           <CardSection
-            key={names[0]}
+            key={names.at(-1)}
             label={label}
             names={names}
             scope={scope}

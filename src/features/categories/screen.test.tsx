@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo, Pressable } from 'react-native';
 import { createCategory, updateCategory } from '@/lib/categories';
@@ -18,7 +18,10 @@ import { CategoriesScreen } from './index';
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 let mockFocused = true;
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
+      options?.headerRight?.() ?? null,
+  },
   useIsFocused: () => mockFocused,
 }));
 
@@ -162,6 +165,25 @@ test('choosing an editor suggestion fills the Emoji field and waits for Save', a
     parentId: null,
     emoji: '🥦',
   });
+});
+
+test('shows Selected and Parent only after long-pressing a category', async () => {
+  const user = userEvent.setup();
+  await addCategory('Lunch', 'EXPENSE');
+  await renderWithQueries(<CategoriesScreen />);
+
+  const lunch = await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
+  expect(screen.queryByText(/^Selected:/)).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.queryByText(/^Parent:/)).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Cancel' }));
+
+  await user.longPress(lunch);
+  expect(screen.getByText('Selected: Lunch')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByText('Parent: Lunch')).toBeOnTheScreen();
 });
 
 function CategoriesFocusHost() {

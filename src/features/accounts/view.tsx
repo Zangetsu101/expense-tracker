@@ -22,7 +22,7 @@ import {
   type DisplayRate,
 } from '@/lib/display-rate';
 import { investmentReturnTotals } from '@/lib/investments';
-import { countLabel, formatActivityDay, formatBalance } from '@/lib/transaction-format';
+import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
 import { changeFormKind, type AccountForm } from './account-draft';
 import type { CardItem, InvestmentItem, LiquidItem, OverviewAccount } from './queries.ts';
@@ -542,7 +542,7 @@ export function CashAndBanksSection({
 }) {
   if (accounts.length === 0) return null;
   return (
-    <SectionFrame title="Cash & banks" meta={countLabel(accounts.length, 'account', 'accounts')}>
+    <SectionFrame title="Cash & banks">
       {accounts.map((account, index) => (
         <AccountListRow
           key={account.id}
@@ -586,7 +586,7 @@ export function CreditCardsSection({
   );
   const meta = billRows.length
     ? `${formatTotalLine(billRows, rate, mainCurrency)} billed`
-    : countLabel(cards.length, 'card', 'cards');
+    : undefined;
 
   return (
     <SectionFrame title="Credit cards" meta={meta} metaTone={billRows.length ? 'warning' : 'muted'}>
@@ -691,7 +691,7 @@ export function InvestmentGroup({
 }) {
   if (!investments.length) return null;
   return (
-    <SectionFrame title="Investments" meta={countLabel(investments.length, 'account', 'accounts')}>
+    <SectionFrame title="Investments">
       {investments.map((account, index) => (
         <InvestmentRow key={account.id} account={account} rate={rate} first={index === 0} />
       ))}
@@ -713,11 +713,6 @@ export function EmptyActiveAccounts({
       <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
         {hasArchived ? 'No active accounts' : 'No accounts yet.'}
       </Text>
-      {hasArchived && (
-        <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center', lineHeight: 19 }}>
-          Add a new account or restore an archived one below.
-        </Text>
-      )}
       <FormButton label="Add account" disabled={disabled} onPress={onAdd} />
     </View>
   );
@@ -1267,21 +1262,21 @@ export function AddAccountSheet({
       namePlaceholder: 'Account name',
       openingLabel: 'Opening balance',
       createLabel: 'Create account',
-      helperText: 'Currency is fixed after creation. Opening balance may be negative.',
+      helperText: form.id ? null : 'Currency is fixed after creation.',
     },
     CREDIT_CARD: {
       namePlaceholder: 'Account name',
       openingLabel: form.id ? 'Opening amount owed' : 'Owed now',
       createLabel: 'Create account',
-      helperText:
-        'This is the opening amount owed, before recorded transactions. A negative amount represents credit.',
+      helperText: 'A negative amount represents credit.',
     },
     INVESTMENT: {
       namePlaceholder: 'e.g. Savings Certificates, Stocks',
-      openingLabel: 'Already invested (before tracking here)',
+      openingLabel: 'Already invested',
       createLabel: 'Create investment',
-      helperText:
-        'Use one Investment per asset type to hold recurring purchases (like yearly savings certificates or stocks). Leave 0 if funding it from a bank account via transfer. Currency is fixed after creation.',
+      helperText: form.id
+        ? null
+        : 'Leave 0 if funding via Transfer. Currency is fixed after creation.',
     },
   }[kind];
   const { namePlaceholder, openingLabel, helperText } = copy;
@@ -1342,7 +1337,7 @@ export function AddAccountSheet({
           {kind === 'INVESTMENT' && <Text style={{ color: colors.muted }}>{openingLabel}</Text>}
           <FormInput
             accessibilityLabel={openingLabel}
-            placeholder={openingLabel}
+            placeholder={kind === 'INVESTMENT' ? '0' : openingLabel}
             placeholderTextColor={colors.muted}
             value={form.openingBalance}
             onChangeText={(openingBalance) => onChange({ ...form, openingBalance })}
@@ -1391,7 +1386,7 @@ export function AddAccountSheet({
               />
             </>
           )}
-          <Text style={{ color: colors.muted }}>{helperText}</Text>
+          {helperText && <Text style={{ color: colors.muted }}>{helperText}</Text>}
           {error && (
             <Text selectable accessibilityRole="alert" style={{ color: colors.negative }}>
               {error}

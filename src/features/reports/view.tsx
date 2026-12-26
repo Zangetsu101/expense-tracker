@@ -334,10 +334,7 @@ export function RangeSheet({
             paddingTop: theme.spacing.md,
           }}
         >
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: c.text }}>Fiscal year starts in</Text>
-            <Note>The month that your year begins</Note>
-          </View>
+          <Text style={{ color: c.text, flex: 1 }}>Fiscal year starts in</Text>
           <StepButton
             label="Earlier month"
             text="−"
@@ -857,7 +854,6 @@ export function TotalsSkeleton() {
         ))}
       </Card>
       <Card gap={theme.spacing.lg}>
-        <Heading>Spending by category</Heading>
         {[0, 1].map((row) => (
           <View key={row} style={{ gap: theme.spacing.sm }}>
             <Skeleton width="45%" />

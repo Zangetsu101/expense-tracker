@@ -597,7 +597,7 @@ function QuickAddForm() {
                 )}
                 {dividend && (
                   <View style={{ gap: 8 }}>
-                    <Label>Income category · optional</Label>
+                    <Label>Income category</Label>
                     <ChoicesSection
                       options={categoriesQuery('INCOME')}
                       label="income categories"

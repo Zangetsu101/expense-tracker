@@ -223,7 +223,7 @@ export function ExpenseLink({
   return (
     <View style={{ gap: 10 }}>
       <Text style={{ color: c.muted, fontSize: 12 }}>
-        {row ? 'Reimbursement for' : 'Reimbursement · optional'}
+        {row ? 'Reimbursement for' : 'Reimbursement'}
       </Text>
       {row ? (
         <>
@@ -262,9 +262,7 @@ export function ExpenseLink({
           </Pressable>
           {expense.shares.length ? (
             <>
-              <Text
-                style={{ color: c.muted, fontSize: 12 }}
-              >{`From ${selected?.name ?? (payer === null ? 'no person' : '…')}`}</Text>
+              <Text style={{ color: c.muted, fontSize: 12 }}>Paid by</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {expense.shares.map((share) => (
                   <ChoiceChip

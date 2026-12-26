@@ -531,16 +531,9 @@ export function UpdatesRow() {
             opacity: pressed ? 0.6 : 1,
           })}
         >
-          <View style={{ flex: 1, gap: theme.spacing.xs }}>
-            <Text style={{ color: theme.colors.accent, fontSize: theme.type.body }}>
-              {`Download version ${apkUpdate.version}`}
-            </Text>
-            <Text
-              style={{ color: theme.colors.muted, fontSize: theme.type.caption, lineHeight: 18 }}
-            >
-              Install the new APK to get it
-            </Text>
-          </View>
+          <Text style={{ flex: 1, color: theme.colors.accent, fontSize: theme.type.body }}>
+            {`Download version ${apkUpdate.version}`}
+          </Text>
           <SymbolView
             name={{ ios: 'arrow.down.circle', android: 'download' }}
             size={24}

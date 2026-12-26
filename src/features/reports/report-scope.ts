@@ -45,7 +45,6 @@ export function useReportScope(
     currencies,
     request,
     deferred,
-    deferredAccount: accounts.find((item) => item.id === deferred.accountId),
     key,
     muted: key !== requestKey(request),
   };

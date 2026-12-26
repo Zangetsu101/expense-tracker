@@ -135,7 +135,7 @@ function OverviewCard({
   title: string;
   head: string;
   headColor?: string;
-  note: string;
+  note?: string | null;
   /** The amount in each Currency of a converted total. */
   parts?: string | null;
   picture: ReactNode;
@@ -167,7 +167,7 @@ function OverviewCard({
         >
           {head}
         </Text>
-        <Note>{note}</Note>
+        {note && <Note>{note}</Note>}
         {parts && <Text style={{ color: c.muted, fontSize: 11.5 }}>{parts}</Text>}
       </View>
       {picture}
@@ -293,7 +293,7 @@ export function PaceCard({ scope }: { scope: MonthScope }) {
       <NotEnoughCard
         title="Pace"
         head={`${approx(month)}${spent} ${scope.current ? 'so far' : 'spent'}`}
-        note={withLeftOut(`${moreMonths(pace.needed)} to know your usual`, month)}
+        note={withLeftOut(moreMonths(pace.needed), month)}
         needed={pace.needed}
         onPress={open}
       />
@@ -335,13 +335,10 @@ function moverTexts(rows: MoverRow[], scope: MonthScope) {
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   const label = ({ name, change }: (typeof changed)[number]) =>
     `${categoryName(name)} ${signed(change, scope.mainCurrency)}`;
-  const month = shortMonthName(scope.period);
   return {
     head: changed.length ? label(changed[0]) : 'No change against usual',
     headColor: changed[0]?.change < 0 ? c.accent : c.warning,
-    note:
-      changed.slice(1, 3).map(label).join(' · ') ||
-      (scope.current ? `${month} so far` : `In ${month}`),
+    note: changed.slice(1, 3).map(label).join(' · ') || null,
     changes: changed.slice(0, 3).map((row) => row.change),
   };
 }
@@ -570,7 +567,7 @@ export function NetWorthCard({ scope }: { scope: MonthScope }) {
     .map(({ values, currencyCode }) => formatBalance(values.at(-1)!, currencyCode))
     .join(' · ');
   let head = amounts;
-  let note = 'One total for each Currency';
+  let note: string | null = null;
   let parts: string | null = null;
   if (series.length === 1) {
     const [{ values, currencyCode }] = series;

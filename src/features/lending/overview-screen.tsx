@@ -22,7 +22,6 @@ import {
   Muted,
   colors,
   directionColor,
-  divider,
   panel,
   personRoute,
   spacedRow,
@@ -87,7 +86,7 @@ function PersonRow({ person, settled = false }: { person: PersonWithTotals; sett
   const credit = person.totals
     .filter((total) => total.overpaidMinor)
     .map((total) => formatBalance(total.overpaidMinor, total.currencyCode));
-  let detail: string;
+  let detail: string | undefined;
   if (!settled)
     detail = [
       person.totals.some((t) => t.outstandingMinor && t.direction === 'LENT') && 'Owes you',
@@ -97,7 +96,6 @@ function PersonRow({ person, settled = false }: { person: PersonWithTotals; sett
       .filter(Boolean)
       .join(' · ');
   else if (credit.length) detail = `Overpaid credit ${credit.join(' · ')}`;
-  else detail = 'Settled';
   return (
     <LedgerRow
       title={person.name}
@@ -124,16 +122,11 @@ function LendingOverview() {
           <LendingAlert refresh message="Could not refresh lending" retry={() => void refetch()} />
         )}
         {empty ? (
-          <EmptyLedger
-            title="No lending or borrowing yet"
-            hint="Tap + when you lend money to a person or borrow money from a person."
-          />
+          <EmptyLedger title="No lending or borrowing yet" />
         ) : (
           <>
             <View style={panel}>
               <OpenTotals totals={people.flatMap((person) => person.totals)} />
-              <View style={divider} />
-              <Muted>{countLabel(open.length, 'person', 'people')} with open balances</Muted>
             </View>
             <View style={{ marginTop: 4 }}>
               <Heading>People</Heading>
@@ -186,7 +179,7 @@ function CardContent() {
   return (
     <SectionFrame
       title="Lending"
-      meta={countLabel(people.length, 'person', 'people')}
+      meta={people.length ? countLabel(people.length, 'person', 'people') : undefined}
       contentStyle={lendingCardStyle}
     >
       {!!error && !isFetching && (

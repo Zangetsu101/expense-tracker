@@ -98,9 +98,7 @@ export function listSections(periods: readonly PeriodRows[], scope: ListScope): 
                 {
                   kind: 'divider',
                   label: period.label,
-                  totals: rows.length
-                    ? listTotals(rows, scope)
-                    : [{ text: 'No change', tone: 'muted' }],
+                  totals: rows.length ? listTotals(rows, scope) : [],
                 },
               ],
             },
@@ -124,8 +122,8 @@ export function listSections(periods: readonly PeriodRows[], scope: ListScope): 
 export function searchPlaceholder(setting: PeriodSetting, label: string): string {
   let range = label;
   if (setting.range === 'week') range = 'this week';
-  else if (setting.range === '90d') range = 'the last 90 days';
-  return `Search transactions from ${range}`;
+  else if (setting.range === '90d') range = 'last 90 days';
+  return `Search ${range}`;
 }
 
 const yearOf = (day: number) => new Date(day * 86400000).getUTCFullYear();

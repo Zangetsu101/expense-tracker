@@ -109,9 +109,9 @@ export function ControlledAmountInput({
       : '';
   const input = (
     <View style={{ gap: 6 }}>
-      <Text
-        style={{ color: c.muted, fontSize: 12 }}
-      >{`Amount · ${currency ?? 'Select account'}`}</Text>
+      <Text style={{ color: c.muted, fontSize: 12 }}>
+        {currency ? `Amount · ${currency}` : 'Amount'}
+      </Text>
       <View style={{ borderBottomWidth: 1, borderColor: c.line }}>
         <Pressable
           accessibilityRole="button"

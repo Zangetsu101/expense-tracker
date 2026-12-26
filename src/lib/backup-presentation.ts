@@ -24,7 +24,7 @@ export const actionLabels: Record<BackupAction, string> = {
 export function backupStatus(state: SignedInBackupState, now = new Date()): BackupStatus {
   if (state.status === 'awaitingChoice')
     return {
-      text: 'Google Drive has backups from Expense Tracker. Choose what to do with them.',
+      text: 'Backups found in Google Drive.',
       warning: false,
       action: 'review',
     };

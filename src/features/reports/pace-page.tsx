@@ -1,13 +1,13 @@
 import { Text, View } from 'react-native';
 import { shortDay } from '@/lib/periods';
-import { paceResult, usualPeriods, type PeriodKind, type ReadyPace } from '@/lib/usual-spending';
+import { paceResult, type PeriodKind, type ReadyPace } from '@/lib/usual-spending';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { LineChart, useCardChartWidth } from './charts.tsx';
 import { Headline, Line, NotEnough } from './page-parts.tsx';
 import { AccountTitle } from '@/components/account-sheet';
 import { PeriodPage, usePeriodHistory, type PeriodContent } from './period-page.tsx';
-import { byDayText, pastPaceText, thousandsLabel } from './report-text.ts';
+import { aboveText, byDayText, thousandsLabel } from './report-text.ts';
 import { c, Card, Note } from './view.tsx';
 
 /** The headline of a period with a usual amount. */
@@ -15,8 +15,9 @@ function headlineOf(pace: ReadyPace, kind: PeriodKind, current: boolean, currenc
   const money = (minor: number) => formatBalance(minor, currency);
   if (!current)
     return {
-      ...pastPaceText(pace, kind, currency),
+      head: aboveText(pace.spentMinor, pace.usualFullMinor, currency),
       color: pace.spentMinor > pace.usualFullMinor ? c.warning : c.accent,
+      note: undefined,
     };
   const byToday = byDayText(pace, currency);
   const usual = `usual ${kind} (${money(pace.usualFullMinor)})`;
@@ -33,19 +34,11 @@ function headlineOf(pace: ReadyPace, kind: PeriodKind, current: boolean, currenc
       };
 }
 
-/** The note when no amount is left for each day. */
-function endNote(pace: ReadyPace, kind: PeriodKind) {
-  if (pace.length === pace.dayOfPeriod) return `Today is the last day of the ${kind}.`;
-  return pace.allowanceMinor < 0
-    ? `You already spent more than the usual ${kind}.`
-    : `You already spent the usual ${kind}.`;
-}
-
 function PaceView(props: PeriodContent) {
   const { kind, request } = props;
   const { range: period, currency } = request;
   const chartWidth = useCardChartWidth();
-  const { current, anchor, read, texts, scopeLine, refreshAlert } = usePeriodHistory(props);
+  const { current, anchor, read, texts, refreshAlert } = usePeriodHistory(props);
   const pace = paceResult(read.data.rows, read.data.periods, anchor, currency);
   const money = (minor: number) => formatBalance(minor, currency);
   if (pace.status === 'notEnough')
@@ -53,11 +46,10 @@ function PaceView(props: PeriodContent) {
       <>
         {refreshAlert}
         <Headline
-          label={scopeLine}
           head={`${money(pace.spentMinor)} ${current ? 'so far' : 'spent'}`}
           color={c.text}
         />
-        <NotEnough what="Pace" kind={kind} needed={pace.needed} />
+        <NotEnough kind={kind} needed={pace.needed} />
       </>
     );
   const { head, color, note } = headlineOf(pace, kind, current, currency);
@@ -73,7 +65,7 @@ function PaceView(props: PeriodContent) {
   return (
     <>
       {refreshAlert}
-      <Headline label={scopeLine} head={head} color={color} note={note} />
+      <Headline head={head} color={color} note={note} />
       <Card>
         <LineChart
           width={chartWidth}
@@ -111,17 +103,17 @@ function PaceView(props: PeriodContent) {
               color={lineColor}
             />
             <Line label={`Usual for a ${kind}`} value={money(pace.usualFullMinor)} />
-            <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: theme.spacing.md }}>
-              {pace.leftPerDayMinor > 0 ? (
+            {pace.leftPerDayMinor > 0 && (
+              <View
+                style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: theme.spacing.md }}
+              >
                 <Line
                   label="Left per day to end at usual"
                   value={money(pace.leftPerDayMinor)}
                   strong
                 />
-              ) : (
-                <Note>{endNote(pace, kind)}</Note>
-              )}
-            </View>
+              </View>
+            )}
           </>
         ) : (
           <>
@@ -131,8 +123,7 @@ function PaceView(props: PeriodContent) {
         )}
       </Card>
       <Note>
-        Usual is the median of the last {usualPeriods} {kind}s at the same day. It uses{' '}
-        {pace.periods} {pace.periods === 1 ? kind : `${kind}s`} now.
+        {`Usual is the median of the last ${pace.periods} ${pace.periods === 1 ? kind : `${kind}s`} at the same day.`}
       </Note>
     </>
   );

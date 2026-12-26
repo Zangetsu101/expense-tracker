@@ -136,7 +136,7 @@ function RateForm({
           </Text>
           {failed && (
             <Text accessibilityRole="alert" style={{ ...caption, color: c.warning }}>
-              Could not save the rate. Your number is still here. Try again.
+              Could not save the rate. Try again.
             </Text>
           )}
           <FormButton

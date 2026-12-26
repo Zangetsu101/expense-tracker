@@ -213,7 +213,6 @@ export function LendingActions({
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Label>What happened</Label>
       <JoinedChoice<LendingAction>
         value={action}
         options={principalActions}
@@ -317,7 +316,7 @@ export function NoteField({
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Label>Note · optional</Label>
+      <Label>Note</Label>
       <FormInput
         accessibilityLabel="Note"
         placeholder="Add a note"

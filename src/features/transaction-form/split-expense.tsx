@@ -164,7 +164,6 @@ export function SplitExpense({
   }
   return (
     <View style={{ gap: 10 }}>
-      <Text style={{ color: c.muted, fontSize: 12 }}>Split · optional</Text>
       <Disclosure
         expanded={open}
         disabled={disabled}
@@ -222,7 +221,7 @@ export function SplitExpense({
               );
             }}
           </ChoicesSection>
-          {draft.people.length ? (
+          {draft.people.length > 0 && (
             <>
               <FormButton
                 label="Split evenly"
@@ -285,8 +284,6 @@ export function SplitExpense({
                 );
               })}
             </>
-          ) : (
-            <Text style={{ color: c.muted }}>Pick people to split with.</Text>
           )}
         </>
       )}

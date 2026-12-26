@@ -50,8 +50,9 @@ function Balance({ total, onPress }: { total: LendingTotal; onPress: () => void 
         />
       </View>
       <Text style={{ color: colors.muted, fontSize: 12 }}>
-        {money(total.repaidMinor)} repaid · {money(total.writtenOffMinor)} written off of{' '}
-        {money(total.principalMinor)}
+        {total.writtenOffMinor > 0
+          ? `${money(total.repaidMinor)} repaid · ${money(total.writtenOffMinor)} written off of ${money(total.principalMinor)}`
+          : `${money(total.repaidMinor)} repaid of ${money(total.principalMinor)}`}
       </Text>
       {!!total.overpaidMinor && (
         <Text style={{ color: color }}>Overpaid credit {money(total.overpaidMinor)}</Text>
@@ -155,7 +156,7 @@ function PersonLedger({ personId }: { personId: number }) {
                 </View>
               </>
             ) : (
-              <EmptyLedger title="No entries yet" hint="Tap + to add an entry for this person." />
+              <EmptyLedger title="No entries yet" />
             )}
           </View>
         }

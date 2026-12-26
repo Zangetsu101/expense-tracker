@@ -56,9 +56,7 @@ export function RunningRelease() {
     } catch {
       // Keep system text selection available if this runtime cannot copy directly.
     }
-    setCopyStatus(
-      'Touch and hold the details, then choose Select all and Copy from the system menu. On web, select the text and copy.',
-    );
+    setCopyStatus('Couldn’t copy automatically. Select the text below to copy.');
   };
   return (
     <>

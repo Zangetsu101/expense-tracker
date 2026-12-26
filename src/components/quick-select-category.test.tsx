@@ -72,6 +72,7 @@ test('third-row chips remain accessible, fourth-row chips are omitted, and searc
   const user = userEvent.setup();
   const onSelect = jest.fn();
   await render(<QuickSelectCategory categories={categories} onSelect={onSelect} />);
+  expect(screen.queryByText(/^Selected:/)).toBeNull();
   await layoutChips(oneChipPerRowWidth);
   expect(names()).toEqual(['Food', 'Travel', 'Coffee']);
   expect(screen.getByRole('button', { name: 'Coffee' })).toBeEnabled();

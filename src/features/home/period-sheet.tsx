@@ -102,10 +102,7 @@ export function PeriodSheet({
             opacity: month ? 1 : 0.4,
           }}
         >
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: c.text, fontSize: 16 }}>Month starts on day</Text>
-            <Text style={{ color: c.muted, fontSize: 12.5 }}>Set it to your payday</Text>
-          </View>
+          <Text style={{ flex: 1, color: c.text, fontSize: 16 }}>Month starts on day</Text>
           <StepButton
             label="Earlier day"
             text="−"
@@ -131,7 +128,9 @@ export function PeriodSheet({
             onPress={() => step(1)}
           />
         </View>
-        <Text style={{ color: c.muted, fontSize: 13 }}>Showing {label}</Text>
+        {month && setting.monthStart > 1 && (
+          <Text style={{ color: c.muted, fontSize: 13 }}>{label}</Text>
+        )}
       </View>
     </AppSheet>
   );

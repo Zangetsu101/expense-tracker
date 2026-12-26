@@ -36,7 +36,7 @@ const sheetTitles: Record<Sheet, string> = {
   found: 'Backups found in Google Drive',
   restore: 'Restore a backup',
 };
-const restoredMessage = 'Backup restored. Current data has been replaced.';
+const restoredMessage = 'Backup restored.';
 const progressMessages: Record<Operation, string> = {
   connect: 'Connecting to Google Drive…',
   backup: 'Backing up to Google Drive…',
@@ -147,10 +147,7 @@ function ConnectDrivePrompt({
         >
           Back up to Google Drive
         </Text>
-        <Text style={caption}>
-          Keep automatic copies of your data in your Drive. The app can only see files that it
-          creates.
-        </Text>
+        <Text style={caption}>Automatic backups. The app can only see files that it creates.</Text>
       </View>
       <FormButton
         label="Connect Google Drive"
@@ -375,11 +372,10 @@ export function BackupSettings({
   else if (failure) footer = failure.message;
 
   let scheduleNote: string | undefined;
-  if (connected && !status?.warning) {
-    if (state.interval === 'off')
-      scheduleNote = 'Automatic backups off. Turn on a schedule to back up without tapping.';
-    else if (foregroundOnly) scheduleNote = 'Automatic backups run when you open the app.';
-    else scheduleNote = `Backs up ${state.interval}. Keeps the latest 7 backups.`;
+  if (connected && !status?.warning && state.interval !== 'off') {
+    scheduleNote = foregroundOnly
+      ? 'Automatic backups run when you open the app.'
+      : 'Keeps the latest 7 backups.';
   }
 
   let cardContent: ReactNode;
@@ -448,7 +444,6 @@ export function BackupSettings({
         <SettingsRow
           first={!connected}
           label="Share a backup file"
-          description="Send a copy to any app, such as Drive or email"
           loading={operation === 'share'}
           disabled={busy}
           onPress={share}
@@ -544,12 +539,7 @@ export function BackupSettings({
                     onPress={() => restoreDrive(backup)}
                   />
                 ))}
-                <BackupChoice
-                  width={width}
-                  label="Choose a file…"
-                  description="Use a backup from another place"
-                  onPress={restoreFile}
-                />
+                <BackupChoice width={width} label="Choose a file…" onPress={restoreFile} />
               </Column>
             )}
             <BackupChoice width={width} label="Cancel" onPress={() => setSheet(null)} />

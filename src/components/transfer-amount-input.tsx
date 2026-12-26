@@ -254,6 +254,8 @@ export function TransferAmountInput({
     Math.abs(state.rate - historicalRate) < 0.00005;
   let rateText = state.rate ? formatTransferRate(state.rate) : '—';
   if (focus === 'rate') rateText = buffer || '—';
+  let payLabel = source?.currencyCode ? `Amount · ${source.currencyCode}` : 'Amount';
+  if (cross) payLabel = `${source!.name} pays`;
   const input = (
     <View style={{ gap: 10 }}>
       {cross && (
@@ -306,9 +308,7 @@ export function TransferAmountInput({
         </View>
       )}
       <TransferAmountField
-        label={
-          cross ? `${source!.name} pays` : `Amount · ${source?.currencyCode ?? 'Select account'}`
-        }
+        label={payLabel}
         accessibilityLabel={cross ? `${source!.name} pays` : 'Amount'}
         currency={source?.currencyCode ?? ''}
         value={state.pay}

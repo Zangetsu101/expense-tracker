@@ -222,7 +222,7 @@ function RegularView({ title, request, monthStart, today }: PeriodContent) {
       <ReadsRefreshAlert title={title} reads={[read]} />
       {month.regular.length > 0 && (
         <Headline
-          label="Usual month of regular payments"
+          label="Usual monthly total"
           head={formatBalance(month.usualMinor, currency)}
           color={c.text}
           note={paidText(month, { monthName })}

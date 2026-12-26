@@ -72,7 +72,7 @@ function ItemSection({ row }: { row: EditableTransaction }) {
   const count = row.lineItems.length;
   return (
     <View style={{ backgroundColor: color.panel, borderRadius: 16, padding: 18, gap: 14 }}>
-      <Label>{`Line Items · ${count}`}</Label>
+      <Label>{count ? `Line Items · ${count}` : 'Line Items'}</Label>
       {!count ? (
         <Value muted>No line items</Value>
       ) : (
@@ -91,11 +91,11 @@ function ItemSection({ row }: { row: EditableTransaction }) {
               </Text>
             </Pressable>
           )}
+          <Text style={{ color: color.muted, fontSize: 12 }}>
+            Line Items do not change the Transaction amount.
+          </Text>
         </>
       )}
-      <Text style={{ color: color.muted, fontSize: 12 }}>
-        Line Items do not change the Transaction amount.
-      </Text>
     </View>
   );
 }
@@ -215,38 +215,33 @@ function ReceiptTags({ tags }: { tags: EditableTransaction['tags'] }) {
     <View style={{ gap: 8 }}>
       <Label>Tags</Label>
       {tags.length ? (
-        <>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {tags.map((tag) => (
-              <Pressable
-                key={tag.id}
-                accessibilityRole="button"
-                accessibilityLabel={`#${tag.name}`}
-                accessibilityHint="Shows all the Transactions with this tag"
-                onPress={() => showTag(tag.id)}
-                style={({ pressed }) => ({
-                  minHeight: 32,
-                  maxWidth: '100%',
-                  justifyContent: 'center',
-                  paddingHorizontal: 11,
-                  paddingVertical: 5,
-                  borderRadius: 14,
-                  backgroundColor: color.raised,
-                  opacity: pressed ? 0.65 : 1,
-                })}
-                hitSlop={6}
-              >
-                <Text style={{ color: color.ink, fontSize: 14 }}>
-                  <Text style={{ color: color.muted }}>#</Text>
-                  {tag.name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={{ color: color.muted, fontSize: 12 }}>
-            Tap a tag to see all its Transactions.
-          </Text>
-        </>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {tags.map((tag) => (
+            <Pressable
+              key={tag.id}
+              accessibilityRole="button"
+              accessibilityLabel={`#${tag.name}`}
+              accessibilityHint="Shows all the Transactions with this tag"
+              onPress={() => showTag(tag.id)}
+              style={({ pressed }) => ({
+                minHeight: 32,
+                maxWidth: '100%',
+                justifyContent: 'center',
+                paddingHorizontal: 11,
+                paddingVertical: 5,
+                borderRadius: 14,
+                backgroundColor: color.raised,
+                opacity: pressed ? 0.65 : 1,
+              })}
+              hitSlop={6}
+            >
+              <Text style={{ color: color.ink, fontSize: 14 }}>
+                <Text style={{ color: color.muted }}>#</Text>
+                {tag.name}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       ) : (
         <Value muted>No tags</Value>
       )}

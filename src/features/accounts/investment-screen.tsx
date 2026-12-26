@@ -549,12 +549,7 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
             )}
           </View>
         }
-        ListEmptyComponent={
-          <Text style={{ color: c.muted }}>
-            No activity yet. Tap {investLabel} to transfer money in from a bank account — add a note
-            to keep recurring purchases easy to scan.
-          </Text>
-        }
+        ListEmptyComponent={<Text style={{ color: c.muted }}>No activity yet.</Text>}
         renderItem={({ item }) => <HistoryRow row={item} />}
       />
       {accountSheet.sheet}

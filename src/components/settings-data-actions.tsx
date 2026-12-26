@@ -100,11 +100,6 @@ export function SettingsDataActions({ onBusyChange }: { onBusyChange?: (busy: bo
                 onPress={() => void runExport()}
               />
             )}
-            {busy && (
-              <Text style={{ color: colors.muted, fontSize: theme.type.caption }}>
-                Keep Settings open. You can cancel in the file picker.
-              </Text>
-            )}
           </View>
         )}
       </SettingsGroup>

@@ -186,8 +186,6 @@ export function LendingBoundary({
             <View style={panel}>
               <Skeleton width="40%" />
               <Skeleton width="65%" height={28} />
-              <View style={divider} />
-              <Skeleton width="55%" />
             </View>
             <Heading>{section}</Heading>
             {[0, 1, 2, 3].map((row) => (
@@ -214,13 +212,12 @@ export function LendingBoundary({
   );
 }
 
-export function EmptyLedger({ title, hint }: { title: string; hint?: string }) {
+export function EmptyLedger({ title }: { title: string }) {
   return (
-    <View style={{ minHeight: 360, justifyContent: 'center', alignItems: 'center', gap: 12 }}>
+    <View style={{ minHeight: 360, justifyContent: 'center', alignItems: 'center' }}>
       <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', textAlign: 'center' }}>
         {title}
       </Text>
-      {hint && <Text style={{ color: colors.muted, textAlign: 'center' }}>{hint}</Text>}
     </View>
   );
 }

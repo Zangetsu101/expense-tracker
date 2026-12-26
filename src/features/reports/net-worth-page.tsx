@@ -133,11 +133,7 @@ function shareText(share: number) {
 
 function CompositionBar({ parts }: { parts: Composition }) {
   return (
-    <View style={{ gap: theme.spacing.sm, padding: theme.spacing.lg }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Note>Composition</Note>
-        <Note>Tap a group for Accounts</Note>
-      </View>
+    <View style={{ padding: theme.spacing.lg }}>
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -368,6 +364,7 @@ function WorthChart({
   span,
   onSpan,
   month,
+  usesDisplayRate = false,
   under = [],
   legend,
 }: {
@@ -376,6 +373,7 @@ function WorthChart({
   span: NetWorthSpan;
   onSpan: (span: NetWorthSpan) => void;
   month: ChartMonth;
+  usesDisplayRate?: boolean;
   /** The lines that the chart draws under the line of the total. */
   under?: ChartLine[];
   legend?: ReactNode;
@@ -413,7 +411,7 @@ function WorthChart({
       {before && <BeforeChartNote month={month} />}
       {legend}
       <Note>
-        {`${signed(series.totalMinor - series.accounts[0], series.currencyCode)} since ${firstName}. One point for each month end, at the Display Rate of today.`}
+        {`${signed(series.totalMinor - series.accounts[0], series.currencyCode)} since ${firstName}${usesDisplayRate ? ' · at today’s Display Rate' : ''}`}
       </Note>
     </Card>
   );
@@ -584,7 +582,7 @@ function MonthHeadline({
   startMinor,
   month,
 }: {
-  label: string;
+  label?: string;
   series: NetWorthSeries;
   startMinor: number;
   month: ChartMonth;
@@ -621,16 +619,18 @@ function NetWorthSeriesSection({
   parts,
   rate,
   chart,
+  usesDisplayRate,
   span,
   onSpan,
   month,
 }: {
   series: NetWorthSeries;
-  label: string;
+  label?: string;
   parts: MonthParts;
   /** The Display Rate when the page has one total. */
   rate: DisplayRate | null;
   chart: NetWorth;
+  usesDisplayRate: boolean;
   span: NetWorthSpan;
   onSpan: (span: NetWorthSpan) => void;
   month: ChartMonth;
@@ -653,6 +653,7 @@ function NetWorthSeriesSection({
       <NetWorthChart
         series={chartSeries(chart, currency)}
         chart={chart}
+        usesDisplayRate={usesDisplayRate}
         span={span}
         onSpan={onSpan}
         month={month}
@@ -696,10 +697,18 @@ function NetWorthMonth({
     spending: spending.data,
     anchor,
   });
-  const headlineLabel = (currencyCode: string) =>
-    display.combinedIn && result.accounts.some((account) => account.currencyCode !== currencyCode)
-      ? `All Accounts, in ${currencyCode} at your Display Rate`
-      : `All Accounts in ${currencyCode}`;
+  const chartResult = netWorth(chart.data, span);
+  const headlineLabel = (currencyCode: string) => {
+    if (display.combinedIn === null) return `All Accounts in ${currencyCode}`;
+    if (result.accounts.some((account) => account.currencyCode !== currencyCode))
+      return `All Accounts, in ${currencyCode} at your Display Rate`;
+    return undefined;
+  };
+  const chartUsesDisplayRate = (currencyCode: string) =>
+    combinedCurrency(chartResult) !== null &&
+    [...chart.data.accounts, ...chart.data.lending].some(
+      (row) => row.currencyCode !== currencyCode,
+    );
   return (
     <>
       <ReadsRefreshAlert
@@ -713,7 +722,8 @@ function NetWorthMonth({
           label={headlineLabel(series.currencyCode)}
           parts={parts}
           rate={rateForOneTotal}
-          chart={netWorth(chart.data, span)}
+          chart={chartResult}
+          usesDisplayRate={chartUsesDisplayRate(series.currencyCode)}
           span={span}
           onSpan={onSpan}
           month={month}
@@ -862,7 +872,6 @@ function BalanceMonth({
         );
       })}
       <AccountSummary result={result} display={display} />
-      <Note>Lending does not show for one Account. A lending entry has no link to an Account.</Note>
     </>
   );
 }
