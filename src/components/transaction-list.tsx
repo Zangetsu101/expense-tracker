@@ -104,10 +104,7 @@ type Slide = {
   phase: SlidePhase;
 };
 
-/**
- * The row that slides in. It is a context, not a prop of the rows, so that a new phase
- * renders only these wrappers and not the full list.
- */
+/** To prevent the full list from rerendering during a new phase. */
 const SlideContext = createContext<Slide | undefined>(undefined);
 
 /** The header changes with each balance. As a context, it does not render the rows again. */
