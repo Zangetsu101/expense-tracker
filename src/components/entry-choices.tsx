@@ -146,7 +146,7 @@ export function personBalanceSummary(
       `${total.direction === 'LENT' ? 'owes you' : 'you owe'} ${amount(total.outstandingMinor)}`,
     ];
   });
-  return labels.join(' · ') || `No recorded balance in ${currencyCode}`;
+  return labels.join(' · ');
 }
 
 export function ChoiceChip({

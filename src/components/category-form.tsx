@@ -108,19 +108,11 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
           }}
         >
           <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>{title}</Text>
-          <Text selectable style={{ color: c.text }}>
-            Parent: {parent ? path(parent) : 'None · top level'}
-          </Text>
-          {editing && (
-            <Text selectable style={{ color: c.muted }}>
-              Path: {path(editing)}
+          {parent && (
+            <Text selectable style={{ color: c.text }}>
+              Parent: {path(parent)}
             </Text>
           )}
-          <Text style={{ color: c.muted }}>
-            {editing
-              ? 'Parent and type cannot be changed here.'
-              : 'Cancel to choose a different parent in the category tree.'}
-          </Text>
           <FormInput
             accessibilityLabel={editing ? 'Category name' : 'New category name'}
             placeholder="Category name"
@@ -171,8 +163,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
           )}
           {editing || parent ? (
             <Text style={{ color: c.muted }}>
-              Type: {kind === 'EXPENSE' ? 'Expense' : 'Income'} ·{' '}
-              {editing ? 'read only' : 'inherited from parent'}
+              Type: {kind === 'EXPENSE' ? 'Expense' : 'Income'}
             </Text>
           ) : (
             <JoinedChoice

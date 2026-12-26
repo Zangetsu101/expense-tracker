@@ -194,11 +194,6 @@ function ActivityResults({
         title={
           scope.face === 'pace' ? 'No transactions yet' : `No transactions in ${scopeName} yet`
         }
-        body={
-          scope.face === 'pace'
-            ? 'Your spending and income show here, by day. Tap + to add the first one.'
-            : null
-        }
         action={{ label: 'Add a transaction', primary: true, onPress: onAdd }}
       />
     );
@@ -207,22 +202,25 @@ function ActivityResults({
     footer = allDatesRows ? (
       empty && <ListMessage text={`No transactions match “${query.trim()}”.`} />
     ) : (
-      <>
-        {empty && <ListMessage text={`No matches in ${periods[0].period.label}.`} />}
-        <ListEnd
-          text={`Showing matches in ${periods[0].period.label}.`}
-          action="Search all dates"
-          loading={allDates && allDatesSearch.isFetching}
-          failed={allDates && allDatesSearch.isError ? 'Couldn’t search all dates' : null}
-          onAction={() => (allDates ? void allDatesSearch.refetch() : searchField.widen())}
-        />
-      </>
+      <ListEnd
+        text={
+          empty
+            ? `No matches in ${periods[0].period.label}.`
+            : `Showing matches in ${periods[0].period.label}.`
+        }
+        action="Search all dates"
+        loading={allDates && allDatesSearch.isFetching}
+        failed={allDates && allDatesSearch.isError ? 'Couldn’t search all dates' : null}
+        onAction={() => (allDates ? void allDatesSearch.refetch() : searchField.widen())}
+      />
     );
   } else {
     const next = nextStep === null ? null : periodBack(setting, today, nextStep).label;
     footer = (
       <ListEnd
-        text={`Start of ${periods.at(-1)!.period.label}.${next === null ? ' This is the first Transaction.' : ''}`}
+        text={
+          next === null ? 'No earlier transactions' : `Start of ${periods.at(-1)!.period.label}.`
+        }
         action={next && `Show ${next}`}
         loading={list.isFetchingNextPage}
         failed={list.isFetchNextPageError ? `Couldn’t load ${next}` : null}

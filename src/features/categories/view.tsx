@@ -109,13 +109,9 @@ export function CategoriesSkeleton() {
       accessibilityLabel="Loading categories"
       style={{ padding: 20, gap: 18 }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Text style={{ flex: 1, color: c.text, fontSize: 21, fontWeight: '700' }}>
-          Browse categories
-        </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
         <Skeleton width={120} height={36} borderRadius={t.radius.control} />
       </View>
-      <Skeleton width="80%" />
       <TextInput
         editable={false}
         accessible={false}
@@ -133,7 +129,6 @@ export function CategoriesSkeleton() {
           opacity: 0.6,
         }}
       />
-      <Skeleton width="60%" />
       <SkeletonGroup rows={4} />
       <SkeletonGroup rows={2} />
     </View>

@@ -107,7 +107,6 @@ function Results({
     footer = (
       <EmptyState
         title="No transactions match"
-        body={filtered ? 'Try clearing a filter.' : 'Try another search.'}
         action={
           filtered
             ? { label: 'Clear filters', primary: false, onPress: onClearFilters }

@@ -5,7 +5,6 @@ import NativeDatePicker from '@expo/ui/community/datetime-picker';
 import { Pressable, Text, View } from 'react-native';
 
 const ink = '#f2f4f0';
-const muted = '#aab9b7';
 const panel = '#1d2a30';
 const accent = '#b8e2bd';
 
@@ -111,7 +110,6 @@ export function QuickAddDate({
       </View>
       {open && !disabled && (
         <View style={{ backgroundColor: panel, borderRadius: 18, padding: 12 }}>
-          <Text style={{ color: muted, paddingBottom: 8 }}>Pick a past date</Text>
           <NativeDatePicker
             value={allowed(selected) ? selected : latest}
             mode="date"
@@ -125,7 +123,7 @@ export function QuickAddDate({
             onDismiss={() => setOpen(false)}
           />
           {process.env.EXPO_OS !== 'android' && (
-            <Choice title="Close date picker" selected={false} onPress={() => setOpen(false)} />
+            <Choice title="Done" selected={false} onPress={() => setOpen(false)} />
           )}
         </View>
       )}

@@ -164,6 +164,25 @@ test('choosing an editor suggestion fills the Emoji field and waits for Save', a
   });
 });
 
+test('shows Selected and Parent only after long-pressing a category', async () => {
+  const user = userEvent.setup();
+  await addCategory('Lunch', 'EXPENSE');
+  await renderWithQueries(<CategoriesScreen />);
+
+  const lunch = await screen.findByRole('button', { name: /^Lunch, EXPENSE/ });
+  expect(screen.queryByText(/^Selected:/)).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.queryByText(/^Parent:/)).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Cancel' }));
+
+  await user.longPress(lunch);
+  expect(screen.getByText('Selected: Lunch')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByText('Parent: Lunch')).toBeOnTheScreen();
+});
+
 function CategoriesFocusHost() {
   const [, setTick] = useState(0);
   return (

@@ -91,7 +91,6 @@ test('Movers opens on the month so far, with a meter for each Category against i
   expect(await month('March 2026')).toBeOnTheScreen();
   expect(screen.queryByRole('radio')).not.toBeOnTheScreen();
   expect(await screen.findByText('Spent so far, against your usual full month')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
   expect(screen.getByText('$95.00 of $12.00')).toBeOnTheScreen();
   expect(screen.getByText('Day 15 of 31 · $83.00 above your usual month')).toBeOnTheScreen();
   // Food is above usual by more, so it comes before Gifts.
@@ -179,8 +178,6 @@ test('a past month compares the full month with usual, opens a parent, and links
 
   expect(await month('February 2026')).toBeOnTheScreen();
   expect(await screen.findByText('$14.00 above usual')).toBeOnTheScreen();
-  expect(screen.getByText('Against your usual for a full month')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · February 2026')).toBeOnTheScreen();
   const foodRow = screen.getByRole('button', { name: 'Food, $26.00' });
   expect(within(foodRow).getByText('+$14.00')).toBeOnTheScreen();
   expect(screen.getByText('$26.00 spent · usually $12.00')).toBeOnTheScreen();
@@ -210,7 +207,7 @@ test('any past month compares with the usual of the months before it', async () 
   expect(await month('January 2026')).toBeOnTheScreen();
   expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
   expect(screen.getByText('No Category changed against usual.')).toBeOnTheScreen();
-  expect(screen.getByText('1 Category with no change')).toBeOnTheScreen();
+  expect(screen.queryByText(/with no change/)).not.toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: 'Next month' }));
   expect(await month('February 2026')).toBeOnTheScreen();
@@ -258,7 +255,8 @@ test('a past month hides a parent whose children changed by equal amounts in opp
 
   expect(await month('February 2026')).toBeOnTheScreen();
   expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
-  expect(screen.getByText('1 Category with no change')).toBeOnTheScreen();
+  expect(screen.getByText('No Category changed against usual.')).toBeOnTheScreen();
+  expect(screen.queryByText(/with no change/)).not.toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /^Food, / })).not.toBeOnTheScreen();
 });
 
@@ -317,11 +315,9 @@ test('from a week link with enough history, Movers compares the week with the us
   expect(
     await screen.findByText('Day 2 of 7 · $6.00 left before your usual week'),
   ).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · this week so far')).toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: 'Previous week' }));
   expect(await screen.findByText('$10.00 above usual')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · 7 Mar – 13 Mar')).toBeOnTheScreen();
 });
 
 test('the account picker in the title limits Movers to one Account', async () => {
@@ -335,7 +331,7 @@ test('the account picker in the title limits Movers to one Account', async () =>
   await user.press(screen.getByRole('button', { name: 'Cash' }));
 
   expect(await screen.findByText('$90.00 of $12.00')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · USD · March 2026 so far')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Cash, choose account' })).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Food, $90.00' }));
   await user.press(screen.getByRole('link', { name: 'Groceries, $90.00' }));
   expect(router.push).toHaveBeenLastCalledWith({
@@ -364,12 +360,11 @@ test('with All accounts in two Currencies, a switch shows the other Currency', a
   );
   await addExpense(bank, 200, localNoon(2026, 3, 4), { categoryId: groceries });
   await renderMovers();
-  expect(await screen.findByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
+  expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
 
   await user.press(screen.getByRole('radio', { name: 'Show EUR' }));
 
-  expect(await screen.findByText('All accounts · EUR · March 2026 so far')).toBeOnTheScreen();
-  expect(screen.getByText('€2.00 of €10.00')).toBeOnTheScreen();
+  expect(await screen.findByText('€2.00 of €10.00')).toBeOnTheScreen();
 });
 
 test('a failed refresh keeps the page and shows a line with Retry', async () => {

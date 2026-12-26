@@ -26,7 +26,7 @@ export const splitOptions: { value: SpendingSplit; text: string; label: string }
 
 type TagSpending = { name: string; untagged: boolean; amountMinor: number; categories: string[] };
 
-const noExpensesText = 'No reportable Expenses in this range.';
+const noExpensesText = 'No Expenses in this range.';
 const shownTickets = 5;
 const smallExpenseShare = 0.01;
 const shownSmallCategories = 3;
@@ -134,7 +134,6 @@ export function CategorySplit({
   const currency = totals.currencyCode;
   return (
     <Card gap={theme.spacing.lg}>
-      <Heading>Spending by category</Heading>
       {totals.categories.length === 0 ? (
         <Note>{noExpensesText}</Note>
       ) : (
@@ -224,8 +223,10 @@ function TagRow({
 }
 
 export function TagSplit({ entries, currency }: { entries: SpendingEntry[]; currency: string }) {
-  const rows = tagSpending(entries.filter((entry) => entry.currencyCode === currency));
+  const inCurrency = entries.filter((entry) => entry.currencyCode === currency);
+  const rows = tagSpending(inCurrency);
   const largestMinor = Math.max(1, ...rows.map((row) => row.amountMinor));
+  const hasMultiTag = rows.length > 0 && inCurrency.some((entry) => entry.tags.length > 1);
   let content;
   if (rows.length === 0) content = <Note>{noExpensesText}</Note>;
   else
@@ -234,8 +235,7 @@ export function TagSplit({ entries, currency }: { entries: SpendingEntry[]; curr
     ));
   return (
     <Card gap={theme.spacing.lg}>
-      <Heading>Spending by tag</Heading>
-      <Note>An Expense with two Tags counts in each.</Note>
+      {hasMultiTag && <Note>An Expense with two Tags counts in each.</Note>}
       {content}
     </Card>
   );

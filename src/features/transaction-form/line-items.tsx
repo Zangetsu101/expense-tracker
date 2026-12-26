@@ -111,7 +111,7 @@ function LineItemFields({
         borderRadius: theme.radius.group,
       }}
     >
-      <Text style={{ color: theme.colors.muted }}>Line item {number}</Text>
+      <Text style={{ color: theme.colors.muted }}>Item {number}</Text>
       <FormInput
         accessibilityLabel={`Line item ${number} name`}
         placeholder="Name"
@@ -121,7 +121,7 @@ function LineItemFields({
       />
       <FormInput
         accessibilityLabel={`Line item ${number} amount`}
-        placeholder="Amount (major units)"
+        placeholder="Amount"
         value={item.amount}
         editable={!disabled}
         keyboardType="numbers-and-punctuation"
@@ -129,14 +129,14 @@ function LineItemFields({
       />
       <FormInput
         accessibilityLabel={`Line item ${number} quantity`}
-        placeholder="Quantity (optional)"
+        placeholder="Quantity"
         value={item.quantity}
         editable={!disabled}
         keyboardType="decimal-pad"
         onChangeText={(quantity) => onChange({ quantity })}
       />
       <FormButton
-        label="Remove line item"
+        label="Remove"
         accessibilityLabel={`Remove line item ${number}`}
         variant="danger"
         disabled={disabled}

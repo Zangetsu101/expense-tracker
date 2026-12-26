@@ -571,6 +571,10 @@ describe('Transaction edit', () => {
     const user = userEvent.setup();
     const id = await addExpense();
     await renderScreen(id);
+    expect(await screen.findByText('Line Items')).toBeOnTheScreen();
+    expect(
+      screen.queryByText('Line Items do not change the Transaction amount.'),
+    ).not.toBeOnTheScreen();
     await openEditor(user);
     await user.press(screen.getByRole('button', { name: 'Line items' }));
     await user.press(screen.getByRole('button', { name: 'Add line item' }));
@@ -589,6 +593,8 @@ describe('Transaction edit', () => {
     await fireEvent(screen.getByLabelText('Exclude from reports'), 'valueChange', true);
     await user.press(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled();
+    expect(screen.getByText('Line Items · 2')).toBeOnTheScreen();
+    expect(screen.getByText('Line Items do not change the Transaction amount.')).toBeOnTheScreen();
 
     const saved = await loadEditableTransaction(id);
     expect(saved?.excludeFromReport).toBe(1);
@@ -1278,7 +1284,6 @@ describe('Tags', () => {
     await renderScreen(id);
 
     expect(await screen.findByRole('button', { name: '#japan-trip' })).toBeOnTheScreen();
-    expect(screen.getByText('Tap a tag to see all its Transactions.')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: '#food' }));
 
     expect(mockRouterPush).toHaveBeenCalledWith({
@@ -1303,7 +1308,7 @@ describe('Tags', () => {
     await renderScreen(await addTagged(''));
 
     expect(await screen.findByText('No tags')).toBeOnTheScreen();
-    expect(screen.queryByText('Tap a tag to see all its Transactions.')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^#/ })).not.toBeOnTheScreen();
   });
 
   test('the card of the reimbursed Expense shows the tags of the Expense', async () => {

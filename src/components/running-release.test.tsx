@@ -55,7 +55,9 @@ test.each(['missing', 'throws'] as const)(
           };
     jest.spyOn(TurboModuleRegistry, 'get').mockReturnValueOnce(clipboard);
     await user.press(screen.getByRole('button', { name: 'Copy details' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Select all and Copy/);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Couldn’t copy automatically. Select the text below to copy.',
+    );
     await user.press(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('header', { name: 'Running release' })).toBeNull();
     await user.press(screen.getByRole('button', { name: /^Version 0\.1\.0 ·/ }));

@@ -180,7 +180,6 @@ function HomeCard({
           )}
         </Pressable>
       </View>
-      {!account && <Text style={{ color: c.muted, fontSize: 12 }}>In your accounts</Text>}
       {creditCard && (
         <Text style={{ color: creditCard.bill.creditMinor ? c.accent : c.muted, fontSize: 12 }}>
           {creditCard.bill.creditMinor ? 'Credit' : 'Owed now'}
@@ -691,7 +690,7 @@ function PaceBody({ accountId, context }: { accountId: number | null; context: C
   const difference = formatBalance(Math.abs(spentMinor - sameMinor), currencyCode);
   const comparison =
     previousMinor === 0
-      ? `No spending in ${period.previousLabel} to compare with`
+      ? `No spending in ${period.previousLabel}`
       : `${difference} ${over ? 'more' : 'less'} than ${period.previousLabel}${period.rolling ? '' : ' by this point'}`;
   return (
     <View style={{ gap: 6 }}>

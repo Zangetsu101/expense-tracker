@@ -702,7 +702,6 @@ export function FilterModal({
               </View>
               {draft.datePreset === 'CUSTOM' && (
                 <>
-                  <Text style={{ color: colors.muted }}>YYYY-MM-DD</Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TextInput
                       accessibilityLabel="Start date"
@@ -753,9 +752,11 @@ export function FilterModal({
                   />
                 ))}
               </View>
-              <Text style={{ color: colors.muted, fontSize: 12 }}>
-                Compared in each account&apos;s currency
-              </Text>
+              {draft.amountMode !== 'ANY' && (
+                <Text style={{ color: colors.muted, fontSize: 12 }}>
+                  Compared in each account&apos;s currency
+                </Text>
+              )}
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <TextInput
                   accessibilityLabel={draft.amountMode === 'BETWEEN' ? 'Minimum' : 'Amount'}

@@ -266,11 +266,9 @@ export function ListEnd({
 /** Shows when a list has no rows, with one action that helps. */
 export function EmptyState({
   title,
-  body,
   action,
 }: {
   title: string;
-  body: string | null;
   action: { label: string; primary: boolean; onPress: () => void } | null;
 }) {
   return (
@@ -278,9 +276,6 @@ export function EmptyState({
       <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700', textAlign: 'center' }}>
         {title}
       </Text>
-      {body && (
-        <Text style={{ color: colors.muted, textAlign: 'center', lineHeight: 20 }}>{body}</Text>
-      )}
       {action && (
         <View style={{ marginTop: 6 }}>
           <PillButton label={action.label} primary={action.primary} onPress={action.onPress} />

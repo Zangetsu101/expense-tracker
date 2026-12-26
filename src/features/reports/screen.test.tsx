@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable } from 'react-native';
 import type { QueryKey } from '@tanstack/react-query';
-import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
@@ -26,6 +26,7 @@ import { localNoon } from '@/test/days';
 import { createQueryClient } from '@/lib/query-client';
 import { cachedReads, fetchingReads, renderWithQueries } from '@/test/render-with-queries';
 import { reportsReadTables } from '@/test/reports-read-tables';
+import { required } from '@/test/required';
 import { savePeriodSetting } from '../home/read-home.ts';
 import { regularQuery } from './queries.ts';
 import { chooseRepeat } from './read-reports.ts';
@@ -115,7 +116,7 @@ test('first load shows a skeleton for each card and then the cards', async () =>
     expect(screen.getByLabelText(`Loading ${name}`)).toBeOnTheScreen();
   await act(async () => read.release());
 
-  expect(await card('Net worth, $85.00 · €7.00, One total for each Currency')).toBeOnTheScreen();
+  expect(await card('Net worth, $85.00 · €7.00')).toBeOnTheScreen();
   expect(screen.queryByLabelText('Loading Pace')).not.toBeOnTheScreen();
 });
 
@@ -129,7 +130,7 @@ test('when the first reads fail, an error shows, and Retry reads again', async (
   expect(await screen.findByText('Could not load Reports.')).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
 
-  expect(await card('Net worth, $85.00 · €7.00, One total for each Currency')).toBeOnTheScreen();
+  expect(await card('Net worth, $85.00 · €7.00')).toBeOnTheScreen();
   expect(screen.queryByText('Could not load Reports.')).not.toBeOnTheScreen();
 });
 
@@ -138,9 +139,7 @@ test('the overview shows the cards of this month in groups, and each spending ca
   await renderScreen();
 
   expect(
-    await card(
-      'Pace, $35.00 so far, Needs 3 more full months to know your usual · €2.00 in EUR left out',
-    ),
+    await card('Pace, $35.00 so far, Needs 3 more full months · €2.00 in EUR left out'),
   ).toBeOnTheScreen();
   expect(await month('March 2026')).toBeOnTheScreen();
   expect(screen.getByRole('header', { name: 'This month' })).toBeOnTheScreen();
@@ -154,7 +153,7 @@ test('the overview shows the cards of this month in groups, and each spending ca
       'Month summary, $35.00 spent, Income $120.00 · 71% kept · €2.00 spent and €9.00 Income in EUR left out',
     ),
   ).toBeOnTheScreen();
-  expect(await card('Net worth, $85.00 · €7.00, One total for each Currency')).toBeOnTheScreen();
+  expect(await card('Net worth, $85.00 · €7.00')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
 });
 
@@ -179,7 +178,7 @@ test('a Display Rate set from the overview combines the Currencies, with ≈ and
   ).toBeOnTheScreen();
   expect(
     screen.getByRole('button', {
-      name: 'Pace, ≈ $39.00 so far, Needs 3 more full months to know your usual',
+      name: 'Pace, ≈ $39.00 so far, Needs 3 more full months',
     }),
   ).toBeOnTheScreen();
   expect(
@@ -194,9 +193,7 @@ test('a rate that does not convert a third Currency leaves one total for each Cu
   await oneEuroIsTwoDollars();
   await renderScreen();
 
-  expect(
-    await card('Net worth, $85.00 · €7.00 · £5.00, One total for each Currency'),
-  ).toBeOnTheScreen();
+  expect(await card('Net worth, $85.00 · €7.00 · £5.00')).toBeOnTheScreen();
 });
 
 test('Net worth shows its change apart from the amount saved', async () => {
@@ -224,7 +221,7 @@ test('with history, Pace shows the money left to stay at a usual month', async (
   expect(
     await card('Pace, $6.00 left, to stay at a usual month · $6.00 below usual by day 15'),
   ).toBeOnTheScreen();
-  expect(await card('Movers, Groceries −$6.00, March so far')).toBeOnTheScreen();
+  expect(await card('Movers, Groceries −$6.00')).toBeOnTheScreen();
 });
 
 test('Pace says when spending is already above a usual month', async () => {
@@ -235,7 +232,7 @@ test('Pace says when spending is already above a usual month', async () => {
   expect(
     await card('Pace, $15.00 above usual, Spent $25.00 by day 15 · usual month $10.00'),
   ).toBeOnTheScreen();
-  expect(await card('Movers, Groceries +$15.00, March so far')).toBeOnTheScreen();
+  expect(await card('Movers, Groceries +$15.00')).toBeOnTheScreen();
 });
 
 test('Movers says when no Category changed against usual', async () => {
@@ -243,7 +240,7 @@ test('Movers says when no Category changed against usual', async () => {
   await addExpense(cash, 1000, localNoon(2026, 3, 2), { categoryId: groceries });
   await renderScreen();
 
-  expect(await card('Movers, No change against usual, March so far')).toBeOnTheScreen();
+  expect(await card('Movers, No change against usual')).toBeOnTheScreen();
   expect(
     screen.getByRole('button', {
       name: 'Pace, $0.00 left, to stay at a usual month · same as usual by day 15',
@@ -292,9 +289,7 @@ test('the stepper shows a past month, and stops at the first month with data', a
     await card('Pace, $14.00 above usual, Spent $24.00 · usual month $10.00'),
   ).toBeOnTheScreen();
   expect(screen.getByRole('header', { name: 'Against usual' })).toBeOnTheScreen();
-  expect(
-    screen.getByRole('button', { name: 'Movers, Groceries +$14.00, In February' }),
-  ).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Movers, Groceries +$14.00' })).toBeOnTheScreen();
   expect(
     screen.getByRole('button', {
       name: 'Net worth, −$54.00 on 28 Feb, −$24.00 in February · all from saving',
@@ -306,9 +301,7 @@ test('the stepper shows a past month, and stops at the first month with data', a
     await month(name);
   }
   expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
-  expect(
-    await card('Pace, $10.00 spent, Needs 3 more full months to know your usual'),
-  ).toBeOnTheScreen();
+  expect(await card('Pace, $10.00 spent, Needs 3 more full months')).toBeOnTheScreen();
 
   for (let step = 0; step < 4; step++)
     await user.press(screen.getByRole('button', { name: 'Next month' }));
@@ -338,9 +331,7 @@ test('a month that starts on day 25 steps by those months', async () => {
 
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
   expect(await month('25 Jan – 24 Feb 2026')).toBeOnTheScreen();
-  expect(
-    await card('Net worth, −$1.00 · €0.00 on 24 Feb, One total for each Currency'),
-  ).toBeOnTheScreen();
+  expect(await card('Net worth, −$1.00 · €0.00 on 24 Feb')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
 });
 
@@ -423,7 +414,7 @@ test('a failed card shows its own error, and Retry reads again', async () => {
   ).toBeOnTheScreen();
   stop();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
-  expect(await card('Net worth, $85.00 · €7.00, One total for each Currency')).toBeOnTheScreen();
+  expect(await card('Net worth, $85.00 · €7.00')).toBeOnTheScreen();
 });
 
 test('a failed card reads again for a new month', async () => {
@@ -436,9 +427,7 @@ test('a failed card reads again for a new month', async () => {
 
   stop();
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
-  expect(
-    await card('Net worth, −$13.00 · €0.00 on 28 Feb, One total for each Currency'),
-  ).toBeOnTheScreen();
+  expect(await card('Net worth, −$13.00 · €0.00 on 28 Feb')).toBeOnTheScreen();
   await waitFor(() =>
     expect(screen.queryByText('Could not load Net worth.')).not.toBeOnTheScreen(),
   );
@@ -457,7 +446,7 @@ test('a failed refresh keeps the card and shows a line with Retry', async () => 
 
   stop();
   await user.press(screen.getByRole('button', { name: 'Retry Net worth' }));
-  expect(await card('Net worth, $95.00 · €7.00, One total for each Currency')).toBeOnTheScreen();
+  expect(await card('Net worth, $95.00 · €7.00')).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh this card.')).not.toBeOnTheScreen();
 });
 
@@ -506,9 +495,7 @@ test('Net worth keeps the old saved amount when a refresh of the month totals fa
 test('with no data, the overview shows only this month', async () => {
   await renderScreen();
 
-  expect(
-    await card('Pace, $0.00 so far, Needs 3 more full months to know your usual'),
-  ).toBeOnTheScreen();
+  expect(await card('Pace, $0.00 so far, Needs 3 more full months')).toBeOnTheScreen();
   expect(await card('Month summary, $0.00 spent, No Income')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
 });
@@ -550,6 +537,11 @@ test('the Investments card shows the value and the Total return, and opens its p
   await renderScreen();
 
   expect(await card('Investments, $230.00, Total return +$40.00 · +20.0%')).toBeOnTheScreen();
+  const wealth = within(required(screen.getByRole('header', { name: 'Wealth' }).parent));
+  expect(
+    wealth.getByRole('button', { name: 'Investments, $230.00, Total return +$40.00 · +20.0%' }),
+  ).toBeOnTheScreen();
+  expect(wealth.getByRole('button', { name: /^Net worth, / })).toBeOnTheScreen();
 
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
   expect(await month('February 2026')).toBeOnTheScreen();
@@ -634,9 +626,7 @@ test('spending in another Currency in an earlier month is not left out of this m
   await addExpense(cash, 400, localNoon(2026, 3, 2), { categoryId: groceries });
   await renderScreen();
 
-  expect(
-    await card('Pace, $4.00 so far, Needs 3 more full months to know your usual'),
-  ).toBeOnTheScreen();
+  expect(await card('Pace, $4.00 so far, Needs 3 more full months')).toBeOnTheScreen();
 });
 
 test('spending after today is not in Pace yet', async () => {
@@ -646,9 +636,7 @@ test('spending after today is not in Pace yet', async () => {
   await addExpense(cash, 400, localNoon(2026, 3, 2), { categoryId: groceries });
   await renderScreen();
 
-  expect(
-    await card('Pace, $4.00 so far, Needs 3 more full months to know your usual'),
-  ).toBeOnTheScreen();
+  expect(await card('Pace, $4.00 so far, Needs 3 more full months')).toBeOnTheScreen();
 });
 
 test('a rate that does not convert a third Currency leaves out both other Currencies', async () => {
@@ -660,7 +648,7 @@ test('a rate that does not convert a third Currency leaves out both other Curren
 
   expect(
     await card(
-      'Pace, $35.00 so far, Needs 3 more full months to know your usual · €2.00 in EUR · £3.00 in GBP left out',
+      'Pace, $35.00 so far, Needs 3 more full months · €2.00 in EUR · £3.00 in GBP left out',
     ),
   ).toBeOnTheScreen();
   expect(

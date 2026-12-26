@@ -758,6 +758,27 @@ describe('the Category, Tag and Size switch', () => {
       'No tag, $5.00',
     ]);
     expect(screen.queryByRole('link', { name: /^Books/ })).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('radio', { name: 'Show EUR' }));
+    expect(screen.queryByText('An Expense with two Tags counts in each.')).not.toBeOnTheScreen();
+  });
+
+  test('Tag hides the multi-tag note when the only multi-tag Expense is reimbursed in full', async () => {
+    const user = userEvent.setup();
+    const dinner = await addExpense(cash, 2500, localNoon(2026, 3, 2), {
+      categoryId: groceries,
+      tags: 'trip, office',
+    });
+    await addIncome(cash, 2500, localNoon(2026, 3, 5), {
+      reimbursement: { expenseId: dinner, personId: null },
+    });
+    await renderScreen();
+    await screen.findByLabelText('Expense, $0.00');
+
+    await user.press(screen.getByRole('radio', { name: 'Split by Tag' }));
+
+    expect(screen.getByText('No Expenses in this range.')).toBeOnTheScreen();
+    expect(screen.queryByText('An Expense with two Tags counts in each.')).not.toBeOnTheScreen();
   });
 
   test('Tag shows the No tag row when no Expense has a Tag', async () => {
@@ -768,6 +789,7 @@ describe('the Category, Tag and Size switch', () => {
 
     await user.press(screen.getByRole('radio', { name: 'Split by Tag' }));
 
+    expect(screen.queryByText('An Expense with two Tags counts in each.')).not.toBeOnTheScreen();
     expect(rowLabels(/^No tag,/)).toEqual(['No tag, $35.00']);
   });
 
@@ -778,9 +800,10 @@ describe('the Category, Tag and Size switch', () => {
     await screen.findByLabelText('Income, $5.00');
 
     await user.press(screen.getByRole('radio', { name: 'Split by Tag' }));
-    expect(screen.getByText('No reportable Expenses in this range.')).toBeOnTheScreen();
+    expect(screen.getByText('No Expenses in this range.')).toBeOnTheScreen();
+    expect(screen.queryByText('An Expense with two Tags counts in each.')).not.toBeOnTheScreen();
     await user.press(screen.getByRole('radio', { name: 'Split by Size' }));
-    expect(screen.getByText('No reportable Expenses in this range.')).toBeOnTheScreen();
+    expect(screen.getByText('No Expenses in this range.')).toBeOnTheScreen();
     expect(screen.queryByText('Small stuff')).not.toBeOnTheScreen();
   });
 
@@ -805,6 +828,7 @@ describe('the Category, Tag and Size switch', () => {
 
     await user.press(screen.getByRole('radio', { name: 'Split by Tag' }));
 
+    expect(screen.queryByText('An Expense with two Tags counts in each.')).not.toBeOnTheScreen();
     expect(rowLabels(/^(trip|gift|No tag),/)).toEqual(['trip, $15.00, Food']);
   });
 

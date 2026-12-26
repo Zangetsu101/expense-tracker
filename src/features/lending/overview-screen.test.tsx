@@ -66,8 +66,8 @@ test('open people sort by balance, followed by settled people', async () => {
   expect(screen.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual([
     'Sam, You owe · Today',
     'Rafi, Owes you · Today',
-    'Ana, Settled',
-    'Kai, Settled',
+    'Ana',
+    'Kai',
     'Add entry',
   ]);
   expect(
@@ -102,7 +102,7 @@ test('Retry recovers a failed load and a failed refresh keeps the people visible
   expect(screen.getByRole('button', { name: 'Rafi, Owes you · Today' })).toBeOnTheScreen();
   stopRefreshFailing();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('button', { name: 'Rafi, Settled' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Rafi' })).toBeOnTheScreen();
   expect(screen.queryByText('Could not refresh lending')).not.toBeOnTheScreen();
 });
 

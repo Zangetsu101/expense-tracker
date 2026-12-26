@@ -153,7 +153,7 @@ describe('not connected', () => {
     expect(screen.getByText(/^Last backup: Today at /)).toBeOnTheScreen();
     expect(button('Back up now')).toBeEnabled();
     expect(button('Schedule')).toHaveAccessibilityValue({ text: 'Daily' });
-    expect(screen.getByText('Backs up daily. Keeps the latest 7 backups.')).toBeOnTheScreen();
+    expect(screen.getByText('Keeps the latest 7 backups.')).toBeOnTheScreen();
     expect(google.drive.files.size).toBe(1);
     expect(mockScheduler.registered).toEqual(new Set(['expense-tracker-scheduled-backup']));
   });
@@ -195,7 +195,7 @@ describe('backups found at first connect', () => {
     const user = await connectToFound();
     await user.press(within(screen.getByTestId('sheet')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('button', { name: 'Schedule' })).not.toBeOnTheScreen();
-    expect(screen.getByText(/Choose what to do with them\.$/)).toBeOnTheScreen();
+    expect(screen.getByText('Backups found in Google Drive.')).toBeOnTheScreen();
 
     await user.press(button('Review backups'));
     expect(
@@ -212,9 +212,7 @@ describe('backups found at first connect', () => {
     );
     expect(await accountNames()).toEqual(['Cash']);
     await chooseAlert('Replace data');
-    expect(
-      await screen.findByText('Backup restored. Current data has been replaced.'),
-    ).toBeOnTheScreen();
+    expect(await screen.findByText('Backup restored.')).toBeOnTheScreen();
     expect(await accountNames()).toEqual(['Restored']);
     expect(button('Schedule')).toHaveAccessibilityValue({ text: 'Daily' });
   });
@@ -245,7 +243,7 @@ describe('backups found at first connect', () => {
     expect(await screen.findByRole('button', { name: 'Schedule' })).toHaveAccessibilityValue({
       text: 'Daily',
     });
-    expect(screen.getByText('Backup restored. Current data has been replaced.')).toBeOnTheScreen();
+    expect(screen.getByText('Backup restored.')).toBeOnTheScreen();
     expect(await accountNames()).toEqual(['From email']);
     expect(google.drive.files.size).toBe(3);
   });
@@ -328,7 +326,7 @@ describe('connected', () => {
     expect(screen.getByRole('button', { name: 'Daily' })).toHaveTextContent('Daily  ✓');
     await user.press(screen.getByRole('button', { name: 'Off' }));
     expect(button('Schedule')).toHaveAccessibilityValue({ text: 'Off' });
-    expect(screen.getByText(/^Automatic backups off\./)).toBeOnTheScreen();
+    expect(screen.queryByText('Keeps the latest 7 backups.')).not.toBeOnTheScreen();
     expect(mockScheduler.registered).toEqual(new Set());
   });
 

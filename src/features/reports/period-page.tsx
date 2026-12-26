@@ -25,14 +25,13 @@ import { useReportScope, type ScopeRequest } from './report-scope.ts';
 import { ScopeCurrencySwitch, ScopeSheet } from './scope-sheet.tsx';
 import { PeriodTitle, RangeHeaderSkeleton, Stepper } from './stepper.tsx';
 import { useToday } from './today.ts';
-import { LoadError, ReadsRefreshAlert, ReportPage, scopeLabel } from './view.tsx';
+import { LoadError, ReadsRefreshAlert, ReportPage } from './view.tsx';
 
 /** What the content of a period page gets: the scope that it shows, and the period settings. */
 export type PeriodContent = {
   /** The name of the page, for example "Movers". */
   title: string;
   request: ScopeRequest;
-  account: ManagedAccount | undefined;
   kind: PeriodKind;
   monthStart: number;
   today: number;
@@ -44,29 +43,16 @@ export function periodAnchor(period: DayRange, today: number) {
   return { current, anchor: current ? today : period.end - 1 };
 }
 
-/**
- * The spending history that the content of a period page reads. `scopeLine` names the scope and
- * the period, for example "Cash · USD · March 2026 so far".
- */
-export function usePeriodHistory({
-  title,
-  request,
-  account,
-  kind,
-  monthStart,
-  today,
-}: PeriodContent) {
-  const { range: period, accountId, currency } = request;
+export function usePeriodHistory({ title, request, kind, monthStart, today }: PeriodContent) {
+  const { range: period, accountId } = request;
   const { current, anchor } = periodAnchor(period, today);
   const read = useSuspenseQuery(trendQuery(accountId ?? null, kind, monthStart, anchor));
   const texts = periodTexts(kind, period, today, monthStart);
-  const scope = account ? scopeLabel(account) : `All accounts · ${currency}`;
   return {
     current,
     anchor,
     read,
     texts,
-    scopeLine: `${scope} · ${texts.inLabel}${current ? ' so far' : ''}`,
     refreshAlert: <ReadsRefreshAlert title={title} reads={[read]} />,
   };
 }
@@ -129,7 +115,7 @@ function PeriodBody({
     accountId: Picker ? parseRouteId(params.accountId) : undefined,
     currency: params.currency,
   });
-  const { account, currencies, request, deferred, deferredAccount, key, muted } = scope;
+  const { account, currencies, request, deferred, key, muted } = scope;
   const { accountId, currency } = request;
   const texts = periodTexts(kind, period, today, monthStart);
   const first = firstRead.data;
@@ -178,7 +164,6 @@ function PeriodBody({
           key={key}
           title={title}
           request={deferred}
-          account={deferredAccount}
           kind={kind}
           monthStart={monthStart}
           today={today}

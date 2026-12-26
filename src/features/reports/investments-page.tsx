@@ -215,7 +215,7 @@ function InvestmentsView({ title, request, monthStart, today }: PeriodContent) {
     <>
       {refresh}
       <Headline
-        label={`Value of all Investments in ${currency}${current ? '' : ` at the end of ${shortMonthName(period)}`}`}
+        label={current ? 'Total value' : `Value at end of ${shortMonthName(period)}`}
         head={formatBalance(split.valueMinor, currency)}
         color={c.accent}
         note={`Total return ${returnText(split.returnMinor, split.putInMinor, currency)}${putIn}`}

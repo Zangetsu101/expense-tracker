@@ -381,6 +381,21 @@ describe('the filter modal', () => {
     expect(await screen.findByRole('button', { name: 'Cash' })).toBeOnTheScreen();
     expect(screen.queryByLabelText('Loading tags, categories and accounts')).not.toBeOnTheScreen();
   });
+
+  test('shows the currency note only when an amount filter mode is chosen', async () => {
+    const user = userEvent.setup();
+    await renderWithQueries(<TransactionSearchScreen />);
+    await screen.findByRole('button', { name: receipt('Lunch') });
+
+    await user.press(screen.getByRole('button', { name: 'Edit filters' }));
+    expect(screen.queryByText("Compared in each account's currency")).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Between' }));
+    expect(screen.getByText("Compared in each account's currency")).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Any' }));
+    expect(screen.queryByText("Compared in each account's currency")).not.toBeOnTheScreen();
+  });
 });
 
 describe('the shared row', () => {
@@ -451,7 +466,7 @@ describe('clearing filters', () => {
     mockParams.type = 'INCOME';
     await renderWithQueries(<TransactionSearchScreen />);
 
-    expect(await screen.findByText('Try clearing a filter.')).toBeOnTheScreen();
+    expect(await screen.findByText('No transactions match')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Clear filters' }));
 
     expect(await screen.findByRole('button', { name: receipt('Lunch') })).toBeOnTheScreen();
@@ -463,7 +478,7 @@ describe('clearing filters', () => {
     mockParams.query = 'zzz';
     await renderWithQueries(<TransactionSearchScreen />);
 
-    expect(await screen.findByText('Try another search.')).toBeOnTheScreen();
+    expect(await screen.findByText('No transactions match')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Show all transactions' }));
 

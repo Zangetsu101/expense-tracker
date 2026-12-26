@@ -97,7 +97,7 @@ test('spending that is exactly the usual month leaves nothing', async () => {
   await renderPace();
 
   expect(await screen.findByText('$0.00 left')).toBeOnTheScreen();
-  expect(screen.getByText('You already spent the usual month.')).toBeOnTheScreen();
+  expect(screen.queryByText('Left per day to end at usual')).not.toBeOnTheScreen();
 });
 
 test('above the usual month, the headline says how much over it the month is', async () => {
@@ -109,11 +109,9 @@ test('above the usual month, the headline says how much over it the month is', a
   expect(
     screen.getByText('the usual month ($42.00) · $34.00 above usual by day 15'),
   ).toBeOnTheScreen();
-  expect(screen.getByText('You already spent more than the usual month.')).toBeOnTheScreen();
+  expect(screen.queryByText('Left per day to end at usual')).not.toBeOnTheScreen();
   expect(
-    screen.getByText(
-      'Usual is the median of the last 6 months at the same day. It uses 3 months now.',
-    ),
+    screen.getByText('Usual is the median of the last 3 months at the same day.'),
   ).toBeOnTheScreen();
 });
 
@@ -131,8 +129,6 @@ test('the stepper shows a past month against the usual month, and steps forward 
 
   expect(await screen.findByRole('header', { name: /^February 2026,/ })).toBeOnTheScreen();
   expect(await screen.findByText('$3.00 above usual')).toBeOnTheScreen();
-  expect(screen.getByText('Spent $45.00 · usual month $42.00')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · February 2026')).toBeOnTheScreen();
   expect(screen.getByText('━ February 2026')).toBeOnTheScreen();
   expect(screen.getByLabelText('Spent in February, $45.00')).toBeOnTheScreen();
   expect(screen.getByLabelText('Usual for a month, $42.00')).toBeOnTheScreen();
@@ -203,7 +199,6 @@ test('a link with a Currency that no Account has shows the first Currency', asyn
   await renderPace();
 
   expect(await screen.findByText('$7.00 so far')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
 });
 
 test('from a week link, the stepper moves by weeks from Saturday, and the allowance is for the week', async () => {
@@ -227,7 +222,6 @@ test('from a week link, the stepper moves by weeks from Saturday, and the allowa
   expect(
     screen.getByText('to stay at a usual week ($10.00) · $6.00 below usual by day 2'),
   ).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · this week so far')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled();
 
   await user.press(screen.getByRole('button', { name: 'Previous week' }));
@@ -236,8 +230,6 @@ test('from a week link, the stepper moves by weeks from Saturday, and the allowa
     await screen.findByRole('header', { name: '7 Mar – 13 Mar, Saturday to Friday' }),
   ).toBeOnTheScreen();
   expect(await screen.findByText('Same as usual')).toBeOnTheScreen();
-  expect(screen.getByText('Spent $10.00 · usual week $10.00')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · USD · 7 Mar – 13 Mar')).toBeOnTheScreen();
   expect(screen.getByLabelText('Spent in the week, $10.00')).toBeOnTheScreen();
 
   for (const week of ['28 Feb – 6 Mar', '21 Feb – 27 Feb', '14 Feb – 20 Feb']) {
@@ -254,7 +246,7 @@ test('from a week link, the stepper moves by weeks from Saturday, and the allowa
   ).toBeOnTheScreen();
 });
 
-test('on the last day of the week, the card says so', async () => {
+test('on the last day of the week, the card hides the left-per-day row', async () => {
   mockParams.kind = 'week';
   // Friday 20 March 2026 is the last day of the week that started on Saturday 14 March.
   jest.setSystemTime(localNoon(2026, 3, 20));
@@ -269,24 +261,7 @@ test('on the last day of the week, the card says so', async () => {
   await renderPace();
 
   expect(await screen.findByText('$6.00 left')).toBeOnTheScreen();
-  expect(screen.getByText('Today is the last day of the week.')).toBeOnTheScreen();
-});
-
-test('on the last day of the week, the card says so even above the usual week', async () => {
-  mockParams.kind = 'week';
-  jest.setSystemTime(localNoon(2026, 3, 20));
-  await addExpenses(
-    cash,
-    1000,
-    { categoryId: groceries },
-    ...[21, 28].map((date) => localNoon(2026, 2, date)),
-    localNoon(2026, 3, 7),
-  );
-  await addExpenses(cash, 1500, { categoryId: groceries }, localNoon(2026, 3, 14));
-  await renderPace();
-
-  expect(await screen.findByText('$5.00 over')).toBeOnTheScreen();
-  expect(screen.getByText('Today is the last day of the week.')).toBeOnTheScreen();
+  expect(screen.queryByText('Left per day to end at usual')).not.toBeOnTheScreen();
 });
 
 async function chooseAccount(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -305,29 +280,26 @@ test('the account picker in the title limits Pace to one Account', async () => {
   await chooseAccount(user, 'Cash');
 
   expect(await screen.findByText('$32.00 left')).toBeOnTheScreen();
-  expect(screen.getByText('Cash · USD · March 2026 so far')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Cash, choose account' })).toBeOnTheScreen();
 });
 
-test('while a new Account loads, the dimmed page keeps the name of the old scope', async () => {
+test('while a new Account loads, the dimmed page keeps the totals of the old scope', async () => {
   const user = userEvent.setup();
   await addUsualMonths();
+  await addExpenses(cash, 1000, { categoryId: groceries }, localNoon(2026, 3, 2));
+  await addExpense(card, 5000, localNoon(2026, 3, 3), { categoryId: groceries });
   await renderPace();
-  expect(await screen.findByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
+  expect(await screen.findByText('$18.00 over')).toBeOnTheScreen();
 
   const read = holdQueries(reportsReadTables.spending);
   await chooseAccount(user, 'Cash');
 
   expect(await screen.findByRole('button', { name: 'Cash, choose account' })).toBeOnTheScreen();
-  expect(
-    screen.getByText('All accounts · USD · March 2026 so far', { includeHiddenElements: true }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.queryByText('Cash · USD · March 2026 so far', { includeHiddenElements: true }),
-  ).not.toBeOnTheScreen();
+  expect(screen.getByText('$18.00 over', { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(screen.queryByText('$32.00 left', { includeHiddenElements: true })).not.toBeOnTheScreen();
   await act(async () => read.release());
 
-  expect(await screen.findByText('Cash · USD · March 2026 so far')).toBeOnTheScreen();
+  expect(await screen.findByText('$32.00 left')).toBeOnTheScreen();
 });
 
 test('the page keeps the Account from its link, and a short history says what is missing', async () => {
@@ -339,7 +311,9 @@ test('the page keeps the Account from its link, and a short history says what is
   expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Cash, choose account' })).toBeOnTheScreen();
   expect(screen.getByText('$7.00 so far')).toBeOnTheScreen();
-  expect(screen.getByText(/Needs 3 full months · 3 more\./)).toBeOnTheScreen();
+  expect(
+    screen.getByText('Needs 3 full months with Expenses in this Currency (3 more).'),
+  ).toBeOnTheScreen();
 });
 
 test('with All accounts in two Currencies, a switch shows the other Currency', async () => {
@@ -353,7 +327,6 @@ test('with All accounts in two Currencies, a switch shows the other Currency', a
   await user.press(screen.getByRole('radio', { name: 'Show EUR' }));
 
   expect(await screen.findByText('€2.00 so far')).toBeOnTheScreen();
-  expect(screen.getByText('All accounts · EUR · March 2026 so far')).toBeOnTheScreen();
 
   await chooseAccount(user, 'Cash');
   expect(await screen.findByText('$7.00 so far')).toBeOnTheScreen();
@@ -484,7 +457,7 @@ test('a link with a new Currency on an open page shows that Currency', async () 
   const [bank] = await addAccounts(liquid('Bank', '0', 'EUR'));
   await addExpense(bank, 200, localNoon(2026, 3, 4), { categoryId: groceries });
   const view = await renderPace();
-  expect(await screen.findByText('All accounts · USD · March 2026 so far')).toBeOnTheScreen();
+  expect(await screen.findByText('$0.00 so far')).toBeOnTheScreen();
 
   mockParams.currency = 'EUR';
   await view.rerender(<PaceScreen />);
@@ -499,7 +472,9 @@ test('a week link with less than 3 full weeks says what is missing', async () =>
 
   expect(await screen.findByText('Not enough history')).toBeOnTheScreen();
   expect(screen.getByText('$0.00 so far')).toBeOnTheScreen();
-  expect(screen.getByText(/Needs 3 full weeks · 2 more\./)).toBeOnTheScreen();
+  expect(
+    screen.getByText('Needs 3 full weeks with Expenses in this Currency (2 more).'),
+  ).toBeOnTheScreen();
 });
 
 test('the account picker can open the Accounts screen to add an Account', async () => {

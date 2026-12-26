@@ -40,7 +40,6 @@ export function CategoryChoicesSkeleton() {
   const maxHeight = maxChipsHeight(fontScale);
   return (
     <View style={styles.section}>
-      <Text style={styles.selection}>Selected: None</Text>
       <CategorySearchInput disabled />
       <View style={[styles.chips, { height: maxHeight }]}>
         {(['26%', '31%', '27%', '38%', '22%', '25%', '23%', '32%', '28%'] as const).map(
@@ -76,7 +75,7 @@ function CategorySearchInput({
       accessibilityLabel="Search categories"
       accessibilityState={{ disabled }}
       editable={!disabled}
-      placeholder="Search categories or parent"
+      placeholder="Search categories"
       placeholderTextColor={muted}
       value={value}
       onChangeText={onChangeText}
@@ -220,9 +219,11 @@ export function QuickSelectCategory({
 
   return (
     <View style={styles.section}>
-      <Text selectable accessibilityLiveRegion="polite" style={styles.selection}>
-        Selected: {active ? path(active) : 'None'}
-      </Text>
+      {active && (
+        <Text selectable accessibilityLiveRegion="polite" style={styles.selection}>
+          Selected: {path(active)}
+        </Text>
+      )}
       <CategorySearchInput value={query} onChangeText={setQuery} disabled={disabled} />
       <View style={!search ? { minHeight: maxHeight } : undefined}>
         <View

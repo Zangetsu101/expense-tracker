@@ -254,7 +254,6 @@ test('Home pill shows APK over OTA, opens download without hiding, persists clos
   expect(await screen.findByText('Version 0.3.0')).toBeOnTheScreen();
   expect(screen.getByText('badge:off')).toBeOnTheScreen();
   expect(button('Download version 0.3.0')).toBeEnabled();
-  expect(screen.getByText('Install the new APK to get it')).toBeOnTheScreen();
 
   await user.press(button('Download'));
   expect(Linking.openURL).toHaveBeenCalledWith(apkUrl);

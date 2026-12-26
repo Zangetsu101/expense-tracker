@@ -456,6 +456,8 @@ test('a rejected save keeps the draft and blocks another submission while pendin
 test('draft remains editable while the Accounts load', async () => {
   const accounts = holdQueries({ table: 'accounts' });
   const { amount, type, press } = await open();
+  expect(screen.getByText('Amount')).toBeOnTheScreen();
+  expect(screen.queryByText('Amount · USD')).toBeNull();
   await amount(['1', '2']);
   await type('Note', 'Pending');
   await screen.findByRole('button', { name: 'Food' });
@@ -463,8 +465,21 @@ test('draft remains editable while the Accounts load', async () => {
   expect(button('Save expense')).toBeDisabled();
   await act(async () => accounts.release());
   await waitFor(() => expect(button('Save expense')).toBeEnabled());
+  expect(screen.getByText('Amount · USD')).toBeOnTheScreen();
+  expect(screen.queryByText('Amount')).toBeNull();
   await press('Save expense');
   expect(await savedTransaction()).toMatchObject({ note: 'Pending', amountMinor: 1200 });
+});
+
+test('transfer amount label adds the currency once the Accounts load', async () => {
+  mockParams = { ...mockParams, mode: 'TRANSFER' };
+  const accounts = holdQueries({ table: 'accounts' });
+  await open();
+  expect(screen.getByText('Amount')).toBeOnTheScreen();
+  expect(screen.queryByText('Amount · USD')).toBeNull();
+  await act(async () => accounts.release());
+  expect(await screen.findByText('Amount · USD')).toBeOnTheScreen();
+  expect(screen.queryByText('Amount')).toBeNull();
 });
 
 test('each mode keeps its own Category choice while the Categories load', async () => {

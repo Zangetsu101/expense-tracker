@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { Skeleton } from '@/components/loading';
-import { needsText, type PeriodKind } from '@/lib/usual-spending';
+import type { PeriodKind } from '@/lib/usual-spending';
 import { theme } from '@/theme';
 import { c, Card, Heading, Note } from './view.tsx';
 
@@ -11,14 +11,14 @@ export function Headline({
   color,
   note,
 }: {
-  label: string;
+  label?: string;
   head: ReactNode;
   color: string;
   note?: string;
 }) {
   return (
     <View style={{ gap: theme.spacing.xs }}>
-      <Text style={{ color: c.muted, fontSize: theme.type.detail }}>{label}</Text>
+      {label && <Text style={{ color: c.muted, fontSize: theme.type.detail }}>{label}</Text>}
       <Text style={{ color, fontSize: 26, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
         {head}
       </Text>
@@ -27,22 +27,11 @@ export function Headline({
   );
 }
 
-export function NotEnough({
-  what,
-  kind,
-  needed,
-}: {
-  what: string;
-  kind: PeriodKind;
-  needed: number;
-}) {
+export function NotEnough({ kind, needed }: { kind: PeriodKind; needed: number }) {
   return (
     <Card>
       <Heading>Not enough history</Heading>
-      <Note>
-        {what} compares with your usual amount. It needs 3 full {kind}s with Expenses in this
-        Currency. {needsText(kind, needed)}.
-      </Note>
+      <Note>{`Needs 3 full ${kind}s with Expenses in this Currency (${needed} more).`}</Note>
     </Card>
   );
 }

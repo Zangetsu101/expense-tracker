@@ -287,7 +287,7 @@ export function TagsField({
       onLayout={(event) => setFieldHeight(event.nativeEvent.layout.height)}
       style={{ gap: 8 }}
     >
-      <Text style={{ color: c.muted, fontSize: 12 }}>Tags · optional</Text>
+      <Text style={{ color: c.muted, fontSize: 12 }}>Tags</Text>
       <Pressable
         accessible={false}
         disabled={disabled}

@@ -191,7 +191,7 @@ function SoFarView({
 }
 
 /** A past period in full against the usual full period, with the change of each Category. */
-function PastView({ movers, kind, currency, onOpenTransactions }: ViewProps) {
+function PastView({ movers, currency, onOpenTransactions }: ViewProps) {
   const largest = Math.max(
     1,
     ...movers.rows
@@ -204,7 +204,6 @@ function PastView({ movers, kind, currency, onOpenTransactions }: ViewProps) {
   return (
     <>
       <Headline
-        label={`Against your usual for a full ${kind}`}
         head={aboveText(nowMinor, usualMinor, currency)}
         color={nowMinor > usualMinor ? c.warning : c.accent}
       />
@@ -220,7 +219,7 @@ function PastView({ movers, kind, currency, onOpenTransactions }: ViewProps) {
           onOpenTransactions={onOpenTransactions}
         />
       )}
-      {same > 0 && (
+      {changed.length > 0 && same > 0 && (
         <Note>
           {same} {same === 1 ? 'Category' : 'Categories'} with no change
         </Note>
@@ -232,11 +231,10 @@ function PastView({ movers, kind, currency, onOpenTransactions }: ViewProps) {
 function MoversView(props: PeriodContent) {
   const { kind, today, request } = props;
   const { range: period, accountId, currency } = request;
-  const { current, anchor, read, scopeLine, refreshAlert } = usePeriodHistory(props);
+  const { current, anchor, read, refreshAlert } = usePeriodHistory(props);
   const movers = againstUsualUpTo(read.data.rows, read.data.periods, anchor, currency);
   let view: ReactNode;
-  if (movers.status === 'notEnough')
-    view = <NotEnough what="Movers" kind={kind} needed={movers.needed} />;
+  if (movers.status === 'notEnough') view = <NotEnough kind={kind} needed={movers.needed} />;
   else {
     const viewProps: ViewProps = {
       movers,
@@ -251,7 +249,6 @@ function MoversView(props: PeriodContent) {
   return (
     <>
       {refreshAlert}
-      <Note>{scopeLine}</Note>
       {view}
     </>
   );

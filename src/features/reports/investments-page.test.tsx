@@ -80,7 +80,7 @@ test('Investments opens on this month with the value, where it came from, each m
 
   expect(await month('March 2026')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /choose account/ })).not.toBeOnTheScreen();
-  expect(await screen.findByText('Value of all Investments in USD')).toBeOnTheScreen();
+  expect(await screen.findByText('Total value')).toBeOnTheScreen();
   expect(screen.getByText('$360.00')).toBeOnTheScreen();
   expect(screen.getByText('Total return +$16.00 · +4.6% on $350.00 put in')).toBeOnTheScreen();
 
@@ -110,13 +110,11 @@ test('a past month shows the Investments at the end of that month', async () => 
   const user = userEvent.setup();
   await addInvestmentHistory();
   await renderInvestments();
-  await screen.findByText('Value of all Investments in USD');
+  await screen.findByText('Total value');
   await user.press(screen.getByRole('button', { name: 'Previous month' }));
 
   expect(await month('February 2026')).toBeOnTheScreen();
-  expect(
-    await screen.findByText('Value of all Investments in USD at the end of February'),
-  ).toBeOnTheScreen();
+  expect(await screen.findByText('Value at end of February')).toBeOnTheScreen();
   expect(screen.getByText('Total return +$30.00 · +10.0% on $300.00 put in')).toBeOnTheScreen();
   // February has no Income, so the note has no share of Income.
   expect(
@@ -227,7 +225,7 @@ test('with no Investment Account, the page says that there is no money in Invest
   await renderInvestments();
 
   expect(await screen.findByText('No money in Investments on 15 Mar.')).toBeOnTheScreen();
-  expect(screen.queryByText(/^Value of all Investments/)).not.toBeOnTheScreen();
+  expect(screen.queryByText('Total value')).not.toBeOnTheScreen();
 });
 
 test('an Investment with no money yet shows the same note, and a failed refresh shows the line with Retry', async () => {
@@ -270,7 +268,7 @@ test('with Investments in two Currencies, a switch shows the other Currency', as
 
   await user.press(screen.getByRole('radio', { name: 'Show EUR' }));
 
-  expect(await screen.findByText('Value of all Investments in EUR')).toBeOnTheScreen();
+  expect(await screen.findByText('Total value')).toBeOnTheScreen();
   expect(screen.getByText('Total return €0.00 · 0.0% on €80.00 put in')).toBeOnTheScreen();
   expect(
     screen.getByLabelText('Euro fund, €80.00, Put in €80.00, return €0.00 · 0.0%'),

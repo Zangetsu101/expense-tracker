@@ -209,6 +209,25 @@ test('changing period recovers a failed card including when returning to its ori
   }
 });
 
+test('Period sheet shows the cycle preview only for a custom month start day', async () => {
+  const user = setup();
+  await open();
+  await allSpent('৳60.00');
+  const periodSheet = () => within(required(screen.getByRole('header', { name: 'Period' }).parent));
+
+  await user.press(periodButton('Period, November'));
+  expect(periodSheet().queryByText('November')).toBeNull();
+  expect(periodSheet().queryByText(/–/)).toBeNull();
+
+  await user.press(screen.getByRole('button', { name: 'Later day' }));
+  expect(periodSheet().getByText('2 Nov – 1 Dec')).toBeOnTheScreen();
+
+  await user.press(screen.getByRole('radio', { name: 'This week' }));
+  await user.press(periodButton(/^Period, Week of/));
+  expect(periodSheet().queryByText('2 Nov – 1 Dec')).toBeNull();
+  expect(periodSheet().queryByText(/^Week of/)).toBeNull();
+});
+
 test('cached accounts stay visible through a failed refresh and a pending retry', async () => {
   const user = setup();
   await open();
@@ -293,9 +312,7 @@ test('scrubbing the chart shows the selected balance and releasing restores the 
 test('refresh keeps the current row actionable and search scoped until the new page arrives', async () => {
   await open();
   await screen.findByRole('button', { name: foodRow });
-  expect(
-    screen.getByRole('search', { name: /Search transactions from November/ }),
-  ).toBeOnTheScreen();
+  expect(screen.getByRole('search', { name: /Search November/ })).toBeOnTheScreen();
   for (const name of [
     'More',
     'Transfer between accounts',
@@ -418,7 +435,7 @@ test('with three Currencies, All accounts shows no Display Rate link', async () 
   });
   await open();
   const all = within(await screen.findByLabelText('All accounts'));
-  await all.findByText('In your accounts');
+  await all.findByText('Spent ৳60.00');
   expect(all.queryByRole('button', { name: /Set a Display Rate/ })).toBeNull();
 });
 
@@ -436,7 +453,7 @@ test('Home warms Quick Add so first open renders accounts, categories, tags and 
   await addQuickTransaction(biryani, 'lunch');
   await addQuickTransaction(biryani, 'lunch');
   const view = await open();
-  await screen.findByText('In your accounts');
+  await screen.findByLabelText('All accounts');
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
 
   const held = holdQueries();
@@ -505,7 +522,7 @@ test('offscreen Deck card trend and pace bodies skip refetches on write and upda
   const view = await open();
   const all = within(await screen.findByLabelText('All accounts'));
   const cashCard = within(screen.getByLabelText('Cash'));
-  await all.findByText('In your accounts');
+  await all.findByText('Spent ৳60.00');
   await cashCard.findByText('−৳60.00 since 1 Nov');
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
 

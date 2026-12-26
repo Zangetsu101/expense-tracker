@@ -146,6 +146,7 @@ test('empty bucket labels primary action Invest and disables Withdraw', async ()
   await openInvestment(fundId);
   expect(await screen.findByRole('button', { name: 'Invest' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+  expect(screen.getByText('No activity yet.')).toBeOnTheScreen();
 });
 
 test('actions prefill Quick Add for Invest more, Dividend, and Withdraw', async () => {
@@ -294,6 +295,9 @@ test('a used Investment hides Delete investment in its Edit sheet', async () => 
   await openInvestment(fundId);
 
   await user.press(await screen.findByRole('button', { name: 'Edit' }));
+  expect(
+    screen.queryByText('Leave 0 if funding via Transfer. Currency is fixed after creation.'),
+  ).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Archive investment' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Delete investment' })).not.toBeOnTheScreen();
 });

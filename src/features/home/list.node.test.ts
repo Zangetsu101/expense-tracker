@@ -116,7 +116,7 @@ test('sections group rows by day, and older periods start with a divider', () =>
   });
 });
 
-test('an empty period says so, and an empty older period has no change', () => {
+test('an empty period says so, and an empty older period has no divider totals', () => {
   const november = { start: day(2026, 11, 1), end: today + 1, label: 'November' };
   const october = { start: day(2026, 10, 1), end: day(2026, 11, 1), label: 'October' };
   const sections = listSections(
@@ -130,28 +130,25 @@ test('an empty period says so, and an empty older period has no change', () => {
     sections.flatMap((s) => s.data),
     [
       { kind: 'message', text: 'No transactions in November yet.' },
-      { kind: 'divider', label: 'October', totals: [{ text: 'No change', tone: 'muted' }] },
+      { kind: 'divider', label: 'October', totals: [] },
       { kind: 'message', text: 'No transactions in October.' },
     ],
   );
 });
 
 test('the search placeholder names the range of the cards', () => {
-  assert.equal(
-    searchPlaceholder({ range: 'month', monthStart: 1 }, 'November'),
-    'Search transactions from November',
-  );
+  assert.equal(searchPlaceholder({ range: 'month', monthStart: 1 }, 'November'), 'Search November');
   assert.equal(
     searchPlaceholder({ range: 'week', monthStart: 1 }, 'Week of 7 Nov'),
-    'Search transactions from this week',
+    'Search this week',
   );
   assert.equal(
     searchPlaceholder({ range: '90d', monthStart: 1 }, 'Last 90 days'),
-    'Search transactions from the last 90 days',
+    'Search last 90 days',
   );
   assert.equal(
     searchPlaceholder({ range: 'month', monthStart: 25 }, '25 Oct – 24 Nov'),
-    'Search transactions from 25 Oct – 24 Nov',
+    'Search 25 Oct – 24 Nov',
   );
 });
 

@@ -67,7 +67,6 @@ export function EmojiReview({
         <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>
           Review suggested icons
         </Text>
-        <Text style={{ color: c.muted }}>Choose which categories get an emoji.</Text>
         <ScrollView
           style={{
             flexGrow: 0,

@@ -157,9 +157,7 @@ test('while the rate saves, the sheet blocks changes, and a failure keeps the nu
   expect(field).not.toBeEnabled();
 
   await act(async () => hold.fail(new Error('disk full')));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Could not save the rate. Your number is still here. Try again.',
-  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the rate. Try again.');
   expect(field).toHaveDisplayValue('121');
   expect(onClose).not.toHaveBeenCalled();
   expect(await getDisplayRate()).toEqual(saved);

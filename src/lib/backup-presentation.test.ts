@@ -89,7 +89,8 @@ test('backups found at connect ask the user to review them', () => {
     folderId: connected.folderId,
     connectedAt: connected.connectedAt,
   };
-  expect(backupStatus(waiting, now)).toMatchObject({
+  expect(backupStatus(waiting, now)).toEqual({
+    text: 'Backups found in Google Drive.',
     warning: false,
     action: 'review',
   });

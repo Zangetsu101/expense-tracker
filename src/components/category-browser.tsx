@@ -388,33 +388,17 @@ export function CategoryBrowser({
       setAdding(true);
     }
   };
-  const context = selectedItem ? path(selectedItem) : 'None · new categories go at the root';
   const toolbar = (
     <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-        <Text
-          style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexBasis: 150,
-            color: c.ink,
-            fontSize: 21,
-            fontWeight: '700',
-          }}
-        >
-          Browse categories
-        </Text>
-        <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: 8 }}>
-          {button('Add', () => add(selectedItem?.id ?? null), true)}
-          {button('Edit', edit, false, !selectedItem)}
-        </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+        {button('Add', () => add(selectedItem?.id ?? null), true)}
+        {button('Edit', edit, false, !selectedItem)}
       </View>
-      <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
-        Selected: {context}
-        {selectedItem
-          ? ' · Add creates a child; Edit changes the name and the emoji.'
-          : ' · Select a category to edit it.'}
-      </Text>
+      {selectedItem && (
+        <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
+          Selected: {path(selectedItem)}
+        </Text>
+      )}
     </View>
   );
   const hasResults = (['EXPENSE', 'INCOME'] as const).some(
@@ -432,13 +416,8 @@ export function CategoryBrowser({
         }}
       >
         {toolbar}
-        <Text style={{ color: c.muted }}>Tap to expand. Long press to select for Add or Edit.</Text>
+        <Text style={{ color: c.muted }}>Long press a category to select.</Text>
         {search}
-        <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
-          {query.trim()
-            ? `Results for "${query.trim()}" · matching branches expand automatically`
-            : 'All categories · expansion stays local'}
-        </Text>
         {onReviewIcons && (
           <View style={{ alignItems: 'flex-start' }}>
             {button('Review suggested icons', onReviewIcons)}
@@ -454,12 +433,7 @@ export function CategoryBrowser({
         {!hasResults && (
           <View style={{ gap: 12 }}>
             <Text style={{ color: c.ink }}>
-              {query.trim()
-                ? 'No matching categories.'
-                : 'No categories yet. Use Add to create a root category.'}
-            </Text>
-            <Text style={{ color: c.muted }}>
-              Search includes descendants and their ancestor paths.
+              {query.trim() ? 'No matching categories.' : 'No categories yet.'}
             </Text>
             {button('Clear search', () => setQuery(''))}
           </View>
