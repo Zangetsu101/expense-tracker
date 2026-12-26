@@ -131,7 +131,7 @@ function SlidingDayHeader({
   now: Date;
 }) {
   const slide = use(SlideContext);
-  // Only a header that mounts with the row is new. A row that joins an older day moves alone.
+  // Slide the header in only when the saved row is the first one of its day.
   const [newDayRowId] = useState(() =>
     slide && rowIndex(section, slide.id) !== -1 ? slide.id : undefined,
   );
@@ -203,8 +203,8 @@ export function TransactionList({ slide, header, ...props }: TransactionListProp
 }
 
 /**
- * It has no `slide` or `header`, so `memo` skips it when only those change. The React Compiler
- * does not, because the rest object in `TransactionList` is new on each render.
+ * To prevent a rerender when only `slide` or `header` changes. The React Compiler skips this
+ * case, because `...props` in `TransactionList` is a new object each time.
  */
 const ListBody = memo(function ListBody({
   ref,
