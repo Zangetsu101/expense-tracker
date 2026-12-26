@@ -1,4 +1,12 @@
-import { createContext, memo, use, type ComponentProps, type ReactNode, type Ref } from 'react';
+import {
+  createContext,
+  memo,
+  use,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,10 +16,8 @@ import {
   type SectionListProps,
 } from 'react-native';
 import Animated, {
-  FadeIn,
   LinearTransition,
   ReduceMotion,
-  SlideInRight,
   useReducedMotion,
 } from 'react-native-reanimated';
 // React Native does not export this component from its root.
@@ -43,8 +49,6 @@ const dimDurationMs = 1000;
 /** A row counts as in view when half of it shows, so that a slide does not start at its edge. */
 const viewabilityConfig = { itemVisiblePercentThreshold: 50 };
 const rowMove = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
-const headerSlideIn = SlideInRight.duration(250);
-const headerFadeIn = FadeIn.duration(250);
 
 function MovingCell({
   onLayout,
@@ -130,14 +134,14 @@ function SlidingDayHeader({
   now: Date;
 }) {
   const slide = use(SlideContext);
-  const entering = useReducedMotion() ? headerFadeIn : headerSlideIn;
+  // Only a header that mounts with the row is new. A row that joins an older day moves alone.
+  const [rowId] = useState(() =>
+    slide && rowIndex(section, slide.id) !== -1 ? slide.id : undefined,
+  );
   return (
-    <DayHeader
-      date={section.date}
-      totals={section.totals}
-      now={now}
-      entering={slide && rowIndex(section, slide.id) !== -1 ? entering : undefined}
-    />
+    <SlideFrame phase={slide?.id === rowId ? slide?.phase : undefined}>
+      <DayHeader date={section.date} totals={section.totals} now={now} />
+    </SlideFrame>
   );
 }
 

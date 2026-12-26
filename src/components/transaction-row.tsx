@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
-import Animated, {
+import {
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -27,10 +27,9 @@ const colors = theme.colors;
 /** The space between the edge of the screen and the content of a row or a header. */
 export const listGutter = 20;
 const toneColor = { normal: colors.text, income: colors.accent, muted: colors.muted } as const;
-type Entering = ComponentProps<typeof Animated.View>['entering'];
 /**
- * How a saved row moves. It is `hidden` until it is in view and its screen has focus. `enter`
- * slides it in, also when it mounts in this phase. After that it is `done`.
+ * How a saved row moves. `hidden` keeps it off screen until it can slide in. `enter` slides it
+ * in, also when it mounts in this phase. `done` slides in a hidden row, and mounts in place.
  */
 export type SlidePhase = 'hidden' | 'enter' | 'done';
 
@@ -183,7 +182,7 @@ export function useSlide(phase: SlidePhase | undefined) {
   useEffect(() => {
     const from = before.current;
     before.current = phase;
-    // The phase is `hidden` again when Home loses focus. A row that is shown stays shown.
+    // A screen that loses focus gives `hidden` again. A row that is shown stays shown.
     if (phase === 'hidden' && !from) away.set(1);
     if ((from === 'hidden' && phase !== 'hidden') || (!from && phase === 'enter'))
       away.set(withDelay(slideDelay, withTiming(0, slideIn)));
@@ -370,16 +369,13 @@ export function DayHeader({
   date,
   totals = [],
   now,
-  entering,
 }: {
   date: number;
   totals?: TotalPart[];
   now: Date;
-  entering?: Entering;
 }) {
   return (
-    <Animated.View
-      entering={entering}
+    <View
       style={{
         flexDirection: 'row',
         justifyContent: 'space-between',
@@ -395,7 +391,7 @@ export function DayHeader({
         {dayLabel(date, now)}
       </Text>
       <Totals totals={totals} />
-    </Animated.View>
+    </View>
   );
 }
 

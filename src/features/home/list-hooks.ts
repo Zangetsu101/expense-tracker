@@ -66,8 +66,8 @@ export function useSavedRowState({
     },
     [pendingRef, setSlide, slideTimerRef],
   );
-  const hide = useCallback(
-    (id: number, onScreen: boolean) => {
+  const startSlide = useCallback(
+    (id: number, { onScreen }: { onScreen: boolean }) => {
       pendingRef.current = id;
       setSlide({ id, onScreen, seen: false });
       clearTimeout(slideTimerRef.current);
@@ -100,7 +100,7 @@ export function useSavedRowState({
     onShow();
     if (snack.target.accountId !== null) onShowAccount(snack.target.accountId);
     setTarget(snack.target);
-    hide(snack.target.id, false);
+    startSlide(snack.target.id, { onScreen: false });
   };
 
   useEffect(
@@ -118,7 +118,7 @@ export function useSavedRowState({
     pendingRef,
     animateSavedRef,
     see,
-    hide,
+    startSlide,
     show,
     scrolledRef,
     retryRef,
@@ -155,7 +155,7 @@ export function useSavedRow({
     pendingRef,
     animateSavedRef,
     see,
-    hide,
+    startSlide,
     scrolledRef,
     retryRef,
     retryTimerRef,
@@ -182,7 +182,7 @@ export function useSavedRow({
     },
     [pendingRef, see, visibleRef],
   );
-  // A slide that played is done. Without this, the row would hide again when Home loses focus.
+  // A slide that played is done. Without this, a row that mounts again could slide in again.
   useFocusEffect(useCallback(() => () => setSlide((old) => (old?.seen ? null : old)), [setSlide]));
 
   const onSaved = useEffectEvent((saved: SavedTransaction) => {
@@ -193,7 +193,7 @@ export function useSavedRow({
     const noDayInView = oldest === Infinity;
     const onScreen = (top || saved.date <= newest) && (noDayInView || saved.date >= oldest);
     if (paging.ready && inScope && !searching && saved.date >= loadedFrom && onScreen) {
-      hide(saved.id, true);
+      startSlide(saved.id, { onScreen: true });
       return true;
     }
     return false;
