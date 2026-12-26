@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo, Pressable } from 'react-native';
 import { createCategory, updateCategory } from '@/lib/categories';
@@ -18,7 +18,10 @@ import { CategoriesScreen } from './index';
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
 let mockFocused = true;
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
+      options?.headerRight?.() ?? null,
+  },
   useIsFocused: () => mockFocused,
 }));
 

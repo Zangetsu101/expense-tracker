@@ -186,8 +186,6 @@ export function LendingBoundary({
             <View style={panel}>
               <Skeleton width="40%" />
               <Skeleton width="65%" height={28} />
-              <View style={divider} />
-              <Skeleton width="55%" />
             </View>
             <Heading>{section}</Heading>
             {[0, 1, 2, 3].map((row) => (

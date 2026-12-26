@@ -109,9 +109,7 @@ export function CategoriesSkeleton() {
       accessibilityLabel="Loading categories"
       style={{ padding: 20, gap: 18 }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
-        <Skeleton width={120} height={36} borderRadius={t.radius.control} />
-      </View>
+      <Text style={{ color: c.muted }}>Long press a category to select.</Text>
       <TextInput
         editable={false}
         accessible={false}

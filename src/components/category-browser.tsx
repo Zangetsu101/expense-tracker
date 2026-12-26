@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Stack } from 'expo-router';
 import { LayoutAnimation, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryForm } from './category-form';
@@ -66,18 +67,16 @@ export function CategoryBrowser({
   const [addParent, setAddParent] = useState<number | null>(null);
   const [editing, setEditing] = useState<Category | undefined>();
   const [notice, setNotice] = useState('');
-  const button = (label: string, action: () => void, primary = false, disabled = false) => (
+  const button = (label: string, action: () => void) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
       onPress={action}
       style={({ pressed }) => ({
         minHeight: 48,
         minWidth: 48,
         justifyContent: 'center',
-        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.4, pressed: 0.65 }),
+        opacity: pressed ? 0.65 : 1,
       })}
     >
       <View
@@ -90,12 +89,11 @@ export function CategoryBrowser({
           alignItems: 'center',
           borderRadius: t.radius.control,
           borderCurve: 'continuous',
-          borderWidth: primary ? 0 : 1,
+          borderWidth: 1,
           borderColor: c.line,
-          backgroundColor: primary ? c.accent : 'transparent',
         }}
       >
-        <Text style={{ color: primary ? c.bg : c.accent, fontWeight: '600' }}>{label}</Text>
+        <Text style={{ color: c.accent, fontWeight: '600' }}>{label}</Text>
       </View>
     </Pressable>
   );
@@ -388,24 +386,44 @@ export function CategoryBrowser({
       setAdding(true);
     }
   };
-  const toolbar = (
-    <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-        {button('Add', () => add(selectedItem?.id ?? null), true)}
-        {button('Edit', edit, false, !selectedItem)}
-      </View>
-      {selectedItem && (
-        <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
-          Selected: {path(selectedItem)}
-        </Text>
-      )}
-    </View>
+  const headerAction = (label: string, onPress: () => void, primary = false, disabled = false) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 36,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: primary ? c.accent : c.surface,
+        borderWidth: primary ? 0 : 1,
+        borderColor: c.line,
+        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.45, pressed: 0.65 }),
+      })}
+    >
+      <Text style={{ color: primary ? c.bg : c.accent, fontSize: 13, fontWeight: '600' }}>
+        {label}
+      </Text>
+    </Pressable>
   );
   const hasResults = (['EXPENSE', 'INCOME'] as const).some(
     (groupKind) => visibleTaxonomy(items, groupKind, query).length,
   );
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {headerAction('Add', () => add(selectedItem?.id ?? null), true)}
+              {headerAction('Edit', edit, false, !selectedItem)}
+            </View>
+          ),
+        }}
+      />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -415,7 +433,11 @@ export function CategoryBrowser({
           gap: 18,
         }}
       >
-        {toolbar}
+        {selectedItem && (
+          <Text accessibilityLiveRegion="polite" style={{ color: c.muted }}>
+            Selected: {path(selectedItem)}
+          </Text>
+        )}
         <Text style={{ color: c.muted }}>Long press a category to select.</Text>
         {search}
         {onReviewIcons && (
