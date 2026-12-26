@@ -1,4 +1,4 @@
-import { useEffect, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
@@ -179,11 +179,15 @@ export function useSlide(phase: SlidePhase | undefined) {
   const { width } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const away = useSharedValue(phase === 'hidden' || phase === 'enter' ? 1 : 0);
-  const hidden = phase === 'hidden';
+  const before = useRef<SlidePhase>(undefined);
   useEffect(() => {
-    if (hidden) away.set(1);
-    else away.set(withDelay(slideDelay, withTiming(0, slideIn)));
-  }, [hidden, away]);
+    const from = before.current;
+    before.current = phase;
+    // The phase is `hidden` again when Home loses focus. A row that is shown stays shown.
+    if (phase === 'hidden' && !from) away.set(1);
+    if ((from === 'hidden' && phase !== 'hidden') || (!from && phase === 'enter'))
+      away.set(withDelay(slideDelay, withTiming(0, slideIn)));
+  }, [phase, away]);
   return useAnimatedStyle(() =>
     reduceMotion
       ? { opacity: 1 - away.get() }

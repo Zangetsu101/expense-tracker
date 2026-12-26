@@ -256,22 +256,14 @@ export function useSavedRow({
     [listRef, retryRef, retryTimerRef],
   );
 
-  // A row that is on screen does not wait for its layout event. The event can come late.
+  // A row that is on screen does not wait for the list to report it. The report can come late.
   let phase: SlidePhase = 'hidden';
   if (slide && focused) {
     if (slide.seen) phase = 'done';
     else if (slide.onScreen) phase = 'enter';
   }
   return {
-    slide: slide
-      ? {
-          id: slide.id,
-          phase,
-          onReady: () => {
-            if (pendingRef.current === slide.id && target?.id !== slide.id) see(slide.id);
-          },
-        }
-      : undefined,
+    slide: slide ? { id: slide.id, phase } : undefined,
     onViewableItemsChanged,
     onScrollToIndexFailed,
   };

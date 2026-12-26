@@ -98,7 +98,6 @@ function StaleContent({
 type Slide = {
   id: number;
   phase: SlidePhase;
-  onReady: () => void;
 };
 
 /**
@@ -116,28 +115,11 @@ function ListHeader() {
 
 function SlidingRow({ id, children }: { id: number; children: ReactNode }) {
   const slide = use(SlideContext);
-  const active = slide?.id === id ? slide : undefined;
-  return (
-    <SlideFrame phase={active?.phase} onReady={active?.onReady}>
-      {children}
-    </SlideFrame>
-  );
+  return <SlideFrame phase={slide?.id === id ? slide.phase : undefined}>{children}</SlideFrame>;
 }
 
-function SlideFrame({
-  phase,
-  onReady,
-  children,
-}: {
-  phase: SlidePhase | undefined;
-  onReady: (() => void) | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <Animated.View style={useSlide(phase)} onLayout={onReady}>
-      {children}
-    </Animated.View>
-  );
+function SlideFrame({ phase, children }: { phase: SlidePhase | undefined; children: ReactNode }) {
+  return <Animated.View style={useSlide(phase)}>{children}</Animated.View>;
 }
 
 function SlidingDayHeader({
