@@ -117,9 +117,9 @@ function ListHeader() {
   return <View style={{ gap: 8 }}>{use(HeaderContext)}</View>;
 }
 
-function SlidingRow({ id, children }: { id: number; children: ReactNode }) {
+function SlideWithRow({ id, children }: { id: number | undefined; children: ReactNode }) {
   const slide = use(SlideContext);
-  return <SlideFrame phase={slide?.id === id ? slide.phase : undefined}>{children}</SlideFrame>;
+  return <SlideFrame phase={slide?.id === id ? slide?.phase : undefined}>{children}</SlideFrame>;
 }
 
 function SlideFrame({ phase, children }: { phase: SlidePhase | undefined; children: ReactNode }) {
@@ -135,13 +135,13 @@ function SlidingDayHeader({
 }) {
   const slide = use(SlideContext);
   // Only a header that mounts with the row is new. A row that joins an older day moves alone.
-  const [rowId] = useState(() =>
+  const [newDayRowId] = useState(() =>
     slide && rowIndex(section, slide.id) !== -1 ? slide.id : undefined,
   );
   return (
-    <SlideFrame phase={slide?.id === rowId ? slide?.phase : undefined}>
+    <SlideWithRow id={newDayRowId}>
       <DayHeader date={section.date} totals={section.totals} now={now} />
-    </SlideFrame>
+    </SlideWithRow>
   );
 }
 
@@ -187,9 +187,9 @@ const ListTransaction = memo(function ListTransaction({
 }: RowProps) {
   return (
     <StaleContent stale={stale} reduceMotion={reduceMotion}>
-      <SlidingRow id={row.id}>
+      <SlideWithRow id={row.id}>
         <TransactionRow row={row} disabled={stale} onPress={() => onOpen(row.id)} {...rest} />
-      </SlidingRow>
+      </SlideWithRow>
     </StaleContent>
   );
 }, sameValue);

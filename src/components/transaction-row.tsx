@@ -171,8 +171,8 @@ const slideDelay = 120;
 const slideIn = { duration: 250, easing: Easing.out(Easing.cubic) };
 
 /**
- * A hidden row keeps its place but sits beyond the right edge. After that it
- * slides in. With reduce motion on, it fades in instead.
+ * The style that moves a row in from beyond the right edge. The row keeps its place in the list.
+ * With reduce motion on, it fades in instead.
  */
 export function useSlide(phase: SlidePhase | undefined) {
   const { width } = useWindowDimensions();

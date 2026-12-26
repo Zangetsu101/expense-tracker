@@ -6,6 +6,7 @@ import {
   render,
   screen,
   userEvent,
+  waitFor,
   within,
 } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -424,7 +425,7 @@ test('a new row on screen starts beyond the right edge and slides in when Home h
   await refresh();
   await screen.findByText('Lunch 5');
   expect(screen.queryByText(/^Saved to/)).not.toBeOnTheScreen();
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(750);
   expect(shift('Lunch 1, Cash, −৳5.00')).toBe(0);
   await passSlideDelay();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
@@ -449,6 +450,24 @@ test('a new row on screen waits for focus, but not for the report that it is in 
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
+test('a new row that waits for focus still shows when a second row is saved', async () => {
+  await addLunch(1);
+  const view = await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  mockFocused = false;
+  await act(() => addLunch(5));
+  await refresh();
+  await screen.findByText('Lunch 5');
+  await act(() => addLunch(6));
+  await refresh();
+  await screen.findByText('Lunch 6');
+  mockFocused = true;
+  await view.rerender(list(allAccounts));
+  await passSlideDelay();
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+});
+
 test('a new row that slid in stays in its place when Home loses focus', async () => {
   await addLunch(1);
   const view = await render(list(allAccounts));
@@ -463,6 +482,24 @@ test('a new row that slid in stays in its place when Home loses focus', async ()
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
+test('a new row that slid in is in its place at once when a search ends', async () => {
+  const user = userEvent.setup();
+  await addLunch(1);
+  await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  await act(() => addLunch(5));
+  await refresh();
+  await screen.findByText('Lunch 5');
+  await reportInView([[1, 5]]);
+  await passSlideDelay();
+  await user.type(screen.getByRole('search'), 'Lunch 1');
+  await waitFor(() => expect(screen.queryByText('Lunch 5')).not.toBeOnTheScreen());
+  await user.clear(screen.getByRole('search'));
+  await screen.findByText('Lunch 5');
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+});
+
 test('only the header of the new day slides in with its row', async () => {
   await addLunch(1, { date: daysAgo(3) });
   await render(list(allAccounts));
@@ -471,7 +508,7 @@ test('only the header of the new day slides in with its row', async () => {
   await act(() => addLunch(5));
   await refresh();
   await screen.findByText('Lunch 5');
-  expect(dayShift('Today · Thu')).toBeGreaterThan(0);
+  expect(dayShift('Today · Thu')).toBe(750);
   expect(dayShift('9 Nov · Mon')).toBe(0);
   await passSlideDelay();
   expect(dayShift('Today · Thu')).toBe(0);
