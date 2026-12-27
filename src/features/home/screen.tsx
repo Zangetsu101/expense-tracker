@@ -6,7 +6,7 @@ import { accountsQuery } from '@/lib/account-queries';
 import { categoriesQuery, usePrefetchCategoryEvidence } from '@/features/transaction-form/queries';
 import { tagCountsQuery } from '@/lib/tag-queries';
 import type { DeckCreditCard, DeckAccount } from './deck';
-import { use, useDeferredValue, useRef, useState, type ReactNode } from 'react';
+import { use, useDeferredValue, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -70,7 +70,15 @@ function Home({ reset }: { reset: () => void }) {
   });
 
   const index = cardIndex(cards, selected);
-  const deckOrderKey = cards.map((card) => card.accountId).join();
+  const deckOrder = cards.map((card) => card.accountId).join();
+  const shownOrderRef = useRef(deckOrder);
+  // A new order moves the card in view. The deck follows it and stays mounted, because the digits
+  // of a new deck cannot roll from the old balance.
+  useLayoutEffect(() => {
+    if (shownOrderRef.current === deckOrder) return;
+    shownOrderRef.current = deckOrder;
+    deckRef.current?.scrollToIndex({ index, animated: false });
+  }, [deckOrder, index]);
   const scope = cards[index].accountId;
   const shownSetting = useDeferredValue(setting);
   const favorite = deck.accounts.find((account) => account.isFavorite) ?? deck.accounts[0];
@@ -173,7 +181,6 @@ function Home({ reset }: { reset: () => void }) {
         header={
           <View style={{ gap: 8 }}>
             <Deck
-              key={deckOrderKey}
               initialIndex={index}
               cards={cards}
               context={context}
