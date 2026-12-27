@@ -107,7 +107,7 @@ type Slide = {
 /** To prevent the full list from rerendering during a new phase. */
 const SlideContext = createContext<Slide | undefined>(undefined);
 
-/** The header changes with each balance. As a context, it does not render the rows again. */
+/** To prevent the full list from rerendering when only the header changes, such as a new balance. */
 const HeaderContext = createContext<ReactNode>(null);
 
 function ListHeader() {
