@@ -10,7 +10,8 @@ export const unstable_settings = { anchor: '(tabs)' };
 
 export default function Layout() {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    // The window can be white. This color covers it while a screen fades in or out.
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <AppQueriesProvider>
         <ThemeProvider value={DarkTheme}>
           <AppUpdatesProvider>

@@ -6,10 +6,19 @@ import {
   render,
   screen,
   userEvent,
+  waitFor,
   within,
 } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { AccessibilityInfo, SectionList, StyleSheet, View, Pressable, Text } from 'react-native';
+import {
+  AccessibilityInfo,
+  SectionList,
+  StyleSheet,
+  View,
+  Pressable,
+  Text,
+  type ViewProps,
+} from 'react-native';
 import {
   QueryClientProvider,
   QueryErrorResetBoundary,
@@ -19,6 +28,7 @@ import {
 import { database } from '@/lib/database';
 import { createQueryClient } from '@/lib/query-client';
 import { replaceTransactionTags } from '@/lib/tag-store';
+import { loadEditableTransaction, saveTransactionEdit } from '@/lib/transaction-edit';
 import { addCategory, addExpense, liquid, replaceAccounts } from '@/test/app-data';
 import { required } from '@/test/required';
 import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
@@ -31,12 +41,45 @@ import { homeListQuery } from './queries.ts';
 import type { PeriodSetting } from './period.ts';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
+// The mock of Reanimated makes a new shared value on each render. This one stays and renders on
+// a change, so that `shift` always gives the place of the row now. A delay uses `setTimeout`.
+jest.mock('react-native-reanimated', () => {
+  const { useState: useMockState } = jest.requireActual('react');
+  return {
+    ...jest.requireActual('react-native-reanimated/mock'),
+    withDelay: (delay: number, to: number) => ({ delay, to }),
+    useSharedValue: (init: number) => {
+      const [, render] = useMockState(init);
+      const [shared] = useMockState(() => {
+        let value = init;
+        let timer: ReturnType<typeof setTimeout>;
+        return {
+          get: () => value,
+          set: (next: number | { delay: number; to: number }) => {
+            clearTimeout(timer);
+            if (typeof next !== 'number') {
+              timer = setTimeout(() => shared.set(next.to), next.delay);
+              return;
+            }
+            value = next;
+            render(next);
+          },
+        };
+      });
+      return shared;
+    },
+  };
+});
 let mockFocused = true;
-jest.mock('expo-router', () => ({
-  router: { push: jest.fn() },
-  useIsFocused: () => mockFocused,
-  useFocusEffect: () => {},
-}));
+jest.mock('expo-router', () => {
+  const { useEffect: useMockEffect } = jest.requireActual('react');
+  return {
+    router: { push: jest.fn() },
+    useIsFocused: () => mockFocused,
+    useFocusEffect: (effect: () => void) =>
+      useMockEffect(() => (mockFocused ? effect() : undefined), [effect, mockFocused]),
+  };
+});
 jest.mock('@react-native-google-signin/google-signin', () => ({
   GoogleSignin: {},
   statusCodes: {},
@@ -183,9 +226,13 @@ async function reportInView(cells: [index: number, lunch: number][]) {
   });
 }
 /** How far right of its place the row is: 0 in place, the screen width while it is hidden. */
-const shift = (name: string) =>
-  StyleSheet.flatten(screen.getByRole('button', { name }).parent?.props.style)?.transform?.[0]
-    ?.translateX;
+const shift = (name: string) => shiftOf(screen.getByRole('button', { name }).parent);
+/** The same for the header of a day. */
+const dayShift = (day: string) => shiftOf(screen.getByText(day).parent?.parent);
+const shiftOf = (frame: { props: ViewProps } | null | undefined) =>
+  (StyleSheet.flatten(frame?.props.style)?.transform as [{ translateX: number }] | undefined)?.[0]
+    .translateX;
+const passSlideDelay = () => act(async () => jest.advanceTimersByTime(200));
 const scrolled = () =>
   jest.mocked(SectionList.prototype.scrollToLocation).mock.calls.map(([to]) => to);
 /** Refreshes the list, as the app does after a write. */
@@ -237,6 +284,7 @@ test('the list ends with the next older period and adds it below a divider', asy
   const stop = failQueries(Error('unavailable'));
   await user.press(screen.getByRole('button', { name: 'Show October' }));
   expect(await screen.findByText('Couldn’t load October')).toBeOnTheScreen();
+  expect(screen.queryByText('Couldn’t refresh account activity')).not.toBeOnTheScreen();
   expect(screen.getByText('Lunch 1')).toBeOnTheScreen();
   stop();
   await user.press(screen.getByRole('button', { name: 'Retry' }));
@@ -369,7 +417,7 @@ test('Home rows show their tags, and the search of the range matches tag names',
   });
 });
 
-test('a new row on screen waits until the list shows it, then slides in', async () => {
+test('a new row on screen starts beyond the right edge and slides in when Home has focus', async () => {
   await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
@@ -378,16 +426,13 @@ test('a new row on screen waits until the list shows it, then slides in', async 
   await refresh();
   await screen.findByText('Lunch 5');
   expect(screen.queryByText(/^Saved to/)).not.toBeOnTheScreen();
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(750);
   expect(shift('Lunch 1, Cash, −৳5.00')).toBe(0);
-  await reportInView([
-    [1, 5],
-    [2, 1],
-  ]);
+  await passSlideDelay();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
-test('a row in view waits for Home to have focus again', async () => {
+test('a new row on screen waits for focus, but not for the report that it is in view', async () => {
   await addLunch(1);
   const view = await render(list(allAccounts));
   await screen.findByText('Lunch 1');
@@ -396,37 +441,98 @@ test('a row in view waits for Home to have focus again', async () => {
   await act(() => addLunch(5));
   await refresh();
   await screen.findByText('Lunch 5');
-  await reportInView([[1, 5]]);
+  await passSlideDelay();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  expect(shift('Lunch 1, Cash, −৳5.00')).toBe(0);
+  expect(dayShift('Today · Thu')).toBe(0);
   mockFocused = true;
   await view.rerender(list(allAccounts));
+  await passSlideDelay();
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
-test('a new row on screen slides in on layout without waiting for viewableItemsChanged, and waits for focus', async () => {
+test('a new row that waits for focus still shows when a second row is saved', async () => {
   await addLunch(1);
   const view = await render(list(allAccounts));
   await screen.findByText('Lunch 1');
   await reportInView([[1, 1]]);
   mockFocused = false;
-  await act(async () => {
-    await addLunch(5);
-  });
+  await act(() => addLunch(5));
   await refresh();
   await screen.findByText('Lunch 5');
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
-  await fireEvent(
-    required(screen.getByRole('button', { name: 'Lunch 5, Cash, −৳5.00' }).parent),
-    'layout',
-    { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 68 } } },
-  );
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  await act(() => addLunch(6));
+  await refresh();
+  await screen.findByText('Lunch 6');
   mockFocused = true;
+  await view.rerender(list(allAccounts));
+  await passSlideDelay();
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+});
+
+test('a new row that slid in stays in its place when Home loses focus', async () => {
+  await addLunch(1);
+  const view = await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  await act(() => addLunch(5));
+  await refresh();
+  await screen.findByText('Lunch 5');
+  await passSlideDelay();
+  mockFocused = false;
   await view.rerender(list(allAccounts));
   expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
 });
 
-test('a row reached via Show does not slide in on layout alone before it comes into view', async () => {
+test('a new row that slid in is in its place at once when a search ends', async () => {
+  const user = userEvent.setup();
+  await addLunch(1);
+  await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  await act(() => addLunch(5));
+  await refresh();
+  await screen.findByText('Lunch 5');
+  await reportInView([[1, 5]]);
+  await passSlideDelay();
+  await user.type(screen.getByRole('search'), 'Lunch 1');
+  await waitFor(() => expect(screen.queryByText('Lunch 5')).not.toBeOnTheScreen());
+  await user.clear(screen.getByRole('search'));
+  await screen.findByText('Lunch 5');
+  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+});
+
+test('only the header of the new day slides in with its row', async () => {
+  await addLunch(1, { date: daysAgo(3) });
+  await render(list(allAccounts));
+  await screen.findByText('Lunch 1');
+  await reportInView([[1, 1]]);
+  await act(() => addLunch(5));
+  await refresh();
+  await screen.findByText('Lunch 5');
+  expect(dayShift('Today · Thu')).toBe(750);
+  expect(dayShift('9 Nov · Mon')).toBe(0);
+  await passSlideDelay();
+  expect(dayShift('Today · Thu')).toBe(0);
+});
+
+test('a row shows its new amount after an edit', async () => {
+  const id = await addLunch(1);
+  await render(list(allAccounts));
+  await screen.findByRole('button', { name: 'Lunch 1, Cash, −৳5.00' });
+  const original = required(await loadEditableTransaction(id));
+  await act(() =>
+    saveTransactionEdit(original, {
+      amountMinor: 900,
+      note: '',
+      excludeFromReport: false,
+      tagText: '',
+    }),
+  );
+  await refresh();
+  expect(await screen.findByRole('button', { name: 'Lunch 1, Cash, −৳9.00' })).toBeOnTheScreen();
+});
+
+test('a row reached via Show slides in only when it comes into view', async () => {
   await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
@@ -435,27 +541,23 @@ test('a row reached via Show does not slide in on layout alone before it comes i
   });
   await refresh();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
-  await fireEvent(
-    required(screen.getByRole('button', { name: 'Lunch 6, Cash, −৳5.00' }).parent),
-    'layout',
-    { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 68 } } },
-  );
   expect(shift('Lunch 6, Cash, −৳5.00')).toBeGreaterThan(0);
   await reportInView([[3, 6]]);
+  await passSlideDelay();
   expect(shift('Lunch 6, Cash, −৳5.00')).toBe(0);
 });
 
-test('a row that never comes into view shows after a while', async () => {
+test('a row reached via Show that never comes into view shows after a while', async () => {
   await addLunch(1);
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
-  await reportInView([[1, 1]]);
-  jest.useFakeTimers({ now });
-  await act(() => addLunch(5));
+  await act(() => addLunch(6, { date: daysAgo(3) }));
   await refresh();
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBeGreaterThan(0);
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBeGreaterThan(0);
   await act(async () => jest.advanceTimersByTime(4000));
-  expect(shift('Lunch 5, Cash, −৳5.00')).toBe(0);
+  await passSlideDelay();
+  expect(shift('Lunch 6, Cash, −৳5.00')).toBe(0);
 });
 
 test('a row saved off screen gets a snackbar, and Show scrolls to it', async () => {
@@ -511,12 +613,15 @@ test('the first row in an empty list shows without a snackbar', async () => {
 
 test('Show for an older date loads periods until the row is in the list', async () => {
   await addLunch(1);
+  await addLunch(2, { date: daysAgo(21) });
   await addLunch(8, { date: daysAgo(60) });
   await render(list(allAccounts));
   await screen.findByText('Lunch 1');
   await act(() => addLunch(7, { date: daysAgo(20) }));
   await userEvent.setup().press(screen.getByRole('button', { name: 'Show' }));
   expect(await screen.findByText('Lunch 7')).toBeOnTheScreen();
+  expect(dayShift('23 Oct · Fri')).toBeGreaterThan(0);
+  expect(dayShift('22 Oct · Thu')).toBe(0);
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 2, itemIndex: 0 })]);
 });
 
@@ -638,6 +743,7 @@ test('Show retains its saved-row target through an Account load failure and retr
   await screen.findByText('Lunch 9');
   expect(scrolled()).toEqual([expect.objectContaining({ sectionIndex: 0, itemIndex: 0 })]);
   await reportInView([[1, 9]]);
+  await passSlideDelay();
   expect(shift('Lunch 9, −৳5.00')).toBe(0);
 });
 

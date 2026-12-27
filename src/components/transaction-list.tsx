@@ -1,4 +1,12 @@
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import {
+  createContext,
+  memo,
+  use,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,12 +16,13 @@ import {
   type SectionListProps,
 } from 'react-native';
 import Animated, {
-  FadeIn,
   LinearTransition,
   ReduceMotion,
-  SlideInRight,
   useReducedMotion,
 } from 'react-native-reanimated';
+// React Native does not export this component from its root.
+import ScrollViewStickyHeader from 'react-native/Libraries/Components/ScrollView/ScrollViewStickyHeader';
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { Skeleton } from '@/components/loading';
 import {
   DayHeader,
@@ -22,9 +31,16 @@ import {
   TransactionRow,
   listGutter,
   rowFrame,
+  useSlide,
   type SlidePhase,
 } from '@/components/transaction-row';
-import { rowIndex, type ListItem, type ListSection, type RowScope } from '@/lib/transaction-list';
+import {
+  rowIndex,
+  type ListItem,
+  type ListRow,
+  type ListSection,
+  type RowScope,
+} from '@/lib/transaction-list';
 import { theme } from '@/theme';
 
 const colors = theme.colors;
@@ -33,8 +49,6 @@ const dimDurationMs = 1000;
 /** A row counts as in view when half of it shows, so that a slide does not start at its edge. */
 const viewabilityConfig = { itemVisiblePercentThreshold: 50 };
 const rowMove = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
-const headerSlideIn = SlideInRight.duration(250);
-const headerFadeIn = FadeIn.duration(250);
 
 function MovingCell({
   onLayout,
@@ -46,6 +60,16 @@ function MovingCell({
       {children}
     </Animated.View>
   );
+}
+
+const AnimatedStickyHeader = Animated.createAnimatedComponent(ScrollViewStickyHeader);
+
+/**
+ * The list puts each day header in a wrapper that sticks. The wrapper changes its place, not
+ * the cell in it, so the wrapper must move in step with the rows.
+ */
+function MovingStickyHeader(props: ComponentProps<typeof ScrollViewStickyHeader>) {
+  return <AnimatedStickyHeader layout={rowMove} {...props} />;
 }
 
 /** Dims a list that is not the requested list, and hides it from touch and accessibility. */
@@ -75,6 +99,49 @@ function StaleContent({
   );
 }
 
+type Slide = {
+  id: number;
+  phase: SlidePhase;
+};
+
+/** To prevent the full list from rerendering during a new phase. */
+const SlideContext = createContext<Slide | undefined>(undefined);
+
+/** To prevent the full list from rerendering when only the header changes, such as a new balance. */
+const HeaderContext = createContext<ReactNode>(null);
+
+function ListHeader() {
+  return <View style={{ gap: 8 }}>{use(HeaderContext)}</View>;
+}
+
+function SlideWithRow({ id, children }: { id: number | undefined; children: ReactNode }) {
+  const slide = use(SlideContext);
+  return <SlideFrame phase={slide?.id === id ? slide?.phase : undefined}>{children}</SlideFrame>;
+}
+
+function SlideFrame({ phase, children }: { phase: SlidePhase | undefined; children: ReactNode }) {
+  return <Animated.View style={useSlide(phase)}>{children}</Animated.View>;
+}
+
+function SlidingDayHeader({
+  section,
+  now,
+}: {
+  section: ListSection & { date: number };
+  now: Date;
+}) {
+  const slide = use(SlideContext);
+  // Slide the header in only when the saved row is the first one of its day.
+  const [newDayRowId] = useState(() =>
+    slide && rowIndex(section, slide.id) !== -1 ? slide.id : undefined,
+  );
+  return (
+    <SlideWithRow id={newDayRowId}>
+      <DayHeader date={section.date} totals={section.totals} now={now} />
+    </SlideWithRow>
+  );
+}
+
 const isTransfer = (item: ListItem | undefined) =>
   item?.kind === 'row' && item.row.type === 'TRANSFER';
 
@@ -95,43 +162,76 @@ type TransactionListProps = Omit<
   /** The list on screen is not the requested list. */
   stale: boolean;
   /** The row that slides in. Its day header slides in with it when it starts a new day. */
-  slide?: {
-    id: number;
-    phase: SlidePhase;
-    onReady: () => void;
-  };
+  slide?: Slide;
   onOpen: (id: number) => void;
 };
 
+type RowProps = Pick<TransactionListProps, 'scope' | 'query' | 'filterTag' | 'stale' | 'onOpen'> & {
+  row: ListRow;
+  hairline: boolean;
+  reduceMotion: boolean;
+};
+
+const sameValue = (a: unknown, b: unknown) => replaceEqualDeep(a, b) === a;
+
+/** A refetch makes a new object for each row. This compares the content, so only changed rows render. */
+const ListTransaction = memo(function ListTransaction({
+  row,
+  stale,
+  reduceMotion,
+  onOpen,
+  ...rest
+}: RowProps) {
+  return (
+    <StaleContent stale={stale} reduceMotion={reduceMotion}>
+      <SlideWithRow id={row.id}>
+        <TransactionRow row={row} disabled={stale} onPress={() => onOpen(row.id)} {...rest} />
+      </SlideWithRow>
+    </StaleContent>
+  );
+}, sameValue);
+
 /** A list of Transactions under sticky day headers. Home and the Transactions screen share it. */
-export function TransactionList({
+export function TransactionList({ slide, header, ...props }: TransactionListProps) {
+  return (
+    <SlideContext value={slide}>
+      <HeaderContext value={header}>
+        <ListBody {...props} />
+      </HeaderContext>
+    </SlideContext>
+  );
+}
+
+/**
+ * To prevent a rerender when only `slide` or `header` changes. The React Compiler skips this
+ * case, because `...props` in `TransactionList` is a new object each time.
+ */
+const ListBody = memo(function ListBody({
   ref,
-  header,
   footer,
   scope,
   now,
   query,
   filterTag,
   stale,
-  slide,
   onOpen,
   ...props
-}: TransactionListProps) {
+}: Omit<TransactionListProps, 'slide' | 'header'>) {
   const reduceMotion = useReducedMotion();
-  const headerEntering = reduceMotion ? headerFadeIn : headerSlideIn;
   return (
     <SectionList
       stickySectionHeadersEnabled
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ paddingBottom: 100 }}
       CellRendererComponent={MovingCell}
+      StickyHeaderComponent={MovingStickyHeader}
       viewabilityConfig={viewabilityConfig}
       {...props}
       ref={ref}
       keyExtractor={(item, index) =>
         item.kind === 'row' ? String(item.row.id) : `${item.kind}${index}`
       }
-      ListHeaderComponent={<View style={{ gap: 8 }}>{header}</View>}
+      ListHeaderComponent={ListHeader}
       ListFooterComponent={
         <StaleContent stale={stale} reduceMotion={reduceMotion}>
           {footer}
@@ -140,43 +240,37 @@ export function TransactionList({
       renderSectionHeader={({ section }) =>
         section.date === null ? null : (
           <StaleContent stale={stale} reduceMotion={reduceMotion}>
-            <DayHeader
-              date={section.date}
-              totals={section.totals}
-              now={now}
-              entering={slide && rowIndex(section, slide.id) !== -1 ? headerEntering : undefined}
-            />
+            <SlidingDayHeader section={{ ...section, date: section.date }} now={now} />
           </StaleContent>
         )
       }
       renderItem={({ item, index, section }) => {
-        let content: ReactNode;
         if (item.kind === 'row')
-          content = (
-            <TransactionRow
+          return (
+            <ListTransaction
               row={item.row}
               scope={scope}
               query={query}
               filterTag={filterTag}
-              disabled={stale}
-              slide={item.row.id === slide?.id ? slide.phase : undefined}
-              onLayout={item.row.id === slide?.id ? slide.onReady : undefined}
+              stale={stale}
+              reduceMotion={reduceMotion}
               hairline={!isTransfer(item) && !isTransfer(section.data[index + 1])}
-              onPress={() => onOpen(item.row.id)}
+              onOpen={onOpen}
             />
           );
-        else if (item.kind === 'divider')
-          content = <PeriodDivider label={item.label} totals={item.totals} />;
-        else content = <ListMessage text={item.text} />;
         return (
           <StaleContent stale={stale} reduceMotion={reduceMotion}>
-            {content}
+            {item.kind === 'divider' ? (
+              <PeriodDivider label={item.label} totals={item.totals} />
+            ) : (
+              <ListMessage text={item.text} />
+            )}
           </StaleContent>
         );
       }}
     />
   );
-}
+});
 
 export function ListMessage({ text }: { text: string }) {
   return (
