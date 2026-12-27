@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, FlatList } from 'react-native';
 import { focusManager, notifyManager, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -273,8 +273,10 @@ test('settings and quick add follow the selected account across focus and deck c
     expect(button('Bank, choose account')).toBeOnTheScreen();
   }
   // Recent use moves Savings before Bank in the deck.
+  const scroll = jest.spyOn(FlatList.prototype, 'scrollToIndex');
   await act(() => addExpense(savings, 100, now));
   await waitFor(() => expect(screen.getByLabelText('Card 4 of 4')).toBeOnTheScreen());
+  expect(scroll.mock.calls).toEqual([[{ index: 3, animated: false }]]);
   expect(button('Bank, choose account')).toBeOnTheScreen();
   await act(() => archiveAccount(bank));
   await screen.findByRole('button', { name: 'All accounts, choose account' });
@@ -283,6 +285,17 @@ test('settings and quick add follow the selected account across focus and deck c
   expect(focusManager.isFocused()).toBe(false);
   await view.unmount();
   expect(focusManager.isFocused()).toBe(initial);
+});
+
+test('a balance rolls from its old digits even when a save changes the order of the cards', async () => {
+  await open();
+  await allSpent('৳60.00');
+  const balance = screen.getAllByLabelText('৳3,000.00')[0];
+  // Recent use moves Savings before Bank in the deck.
+  await act(() => addExpense(savings, 100, now));
+  await screen.findByLabelText('৳2,999.00');
+  // Only a wheel that stays mounted can roll. A new one starts at its new digit.
+  expect(screen.getByLabelText('৳2,999.00')).toBe(balance);
 });
 
 test('one account has a Pace card and an action to add an account', async () => {
