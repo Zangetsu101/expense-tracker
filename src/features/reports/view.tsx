@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppSheet } from '@/components/app-sheet';
 import { FormButton } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
+import { StepButton } from '@/components/step-button';
 import type { ManagedAccount } from '@/lib/accounts';
 import { dateFromEpochDay, epochDay } from '@/lib/database';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@/lib/report-presentation';
 import { formatBalance } from '@/lib/transaction-format';
 import type { AgainstUsual } from '@/lib/usual-spending';
-import { pressableOpacity, theme } from '@/theme';
+import { theme } from '@/theme';
 import { dayParts, monthNames } from '@/lib/periods';
 import {
   matchingShortcut,
@@ -181,39 +182,6 @@ export function Chip({
       <Text style={{ color: selected ? c.accent : c.text, fontSize: theme.type.detail }}>
         {label}
       </Text>
-    </Pressable>
-  );
-}
-
-function StepButton({
-  label,
-  text,
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  text: string;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: theme.controlHeight,
-        height: theme.controlHeight,
-        borderRadius: 24,
-        backgroundColor: c.raised,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.3, pressed: 0.65 }),
-      })}
-    >
-      <Text style={{ color: c.text, fontSize: 20 }}>{text}</Text>
     </Pressable>
   );
 }

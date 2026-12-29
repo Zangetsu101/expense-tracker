@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { StepButton } from '@/components/step-button';
 import {
   dayParts,
   inRange,
@@ -10,44 +11,18 @@ import {
   weekStart,
   type DayRange,
 } from '@/lib/periods';
-import { pressableOpacity, theme } from '@/theme';
+import { theme } from '@/theme';
 
 const c = theme.colors;
 const cellHeight = 40;
 
-function MonthStep({
-  label,
-  text,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  text: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: 48,
-        height: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: c.line,
-        borderRadius: theme.radius.control,
-        opacity: pressableOpacity({ disabled, pressed }, { disabled: 0.3, pressed: 0.65 }),
-      })}
-    >
-      <Text style={{ color: c.text, fontSize: 18 }}>{text}</Text>
-    </Pressable>
-  );
-}
+const stepStyle = {
+  height: 44,
+  borderWidth: 1,
+  borderColor: c.line,
+  borderRadius: theme.radius.control,
+  backgroundColor: 'transparent',
+} as const;
 
 function DayCell({
   day,
@@ -95,7 +70,6 @@ function DayCell({
   );
 }
 
-/** One month of days. The user can select a day in `range`. */
 export function MonthCalendar({
   selected,
   range,
@@ -120,11 +94,12 @@ export function MonthCalendar({
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <MonthStep
+        <StepButton
           label="Previous month"
           text="‹"
           disabled={disabled || first <= range.start}
           onPress={() => setMonth(month - 1)}
+          style={stepStyle}
         />
         <Text
           accessibilityLiveRegion="polite"
@@ -132,11 +107,12 @@ export function MonthCalendar({
         >
           {monthNames[dayParts(first).month]} {dayParts(first).year}
         </Text>
-        <MonthStep
+        <StepButton
           label="Next month"
           text="›"
           disabled={disabled || last >= range.end - 1}
           onPress={() => setMonth(month + 1)}
+          style={stepStyle}
         />
       </View>
       <View>
