@@ -19,7 +19,8 @@ import type { CardDayNotes } from './card-day-notes';
 import type { ManagedAccount } from '@/lib/accounts';
 import { isCardPayer } from '@/lib/card-payer';
 import { isFavoriteCandidate } from '@/lib/favorite-account';
-import { billSummary, type CardBill } from '@/lib/credit-cards';
+import { billSummary } from '@/lib/bill-summary';
+import type { CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
   convertTo,
@@ -596,9 +597,9 @@ export function CreditCardsSection({
       {cards.map((account, index) => {
         const { bill } = account;
         const { billMinor, owedMinor } = bill;
-        const { amountMinor, status, tone } = billSummary(bill);
+        const { phase, amountMinor, status } = billSummary(bill);
         const isCredit = bill.creditMinor > 0;
-        let primaryColor: string = tone === 'nothing-to-pay' ? colors.muted : colors.negative;
+        let primaryColor: string = phase === 'open' ? colors.negative : colors.muted;
         if (isCredit) primaryColor = colors.accent;
         return (
           <AccountListRow
@@ -611,7 +612,9 @@ export function CreditCardsSection({
             trailing={
               <View style={styles.rowRight}>
                 <Text selectable style={[styles.rowAmount, { color: primaryColor }]}>
-                  {isCredit || !status ? formatBalance(amountMinor, account.currencyCode) : status}
+                  {isCredit || phase === 'open'
+                    ? formatBalance(amountMinor, account.currencyCode)
+                    : status}
                 </Text>
                 {!isCredit && owedMinor > billMinor && (
                   <Text style={styles.rowSub}>

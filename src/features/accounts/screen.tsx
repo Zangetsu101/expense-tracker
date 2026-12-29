@@ -13,7 +13,7 @@ import {
 } from '@/lib/accounts';
 import { isCreditCardAccount, isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { activeCurrencySummary } from '@/lib/currency';
-import { settlementLink } from '@/lib/credit-cards';
+import { settlementLink } from '@/lib/bill-summary';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { useWrite } from '@/lib/use-write';

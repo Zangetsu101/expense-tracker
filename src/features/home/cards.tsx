@@ -20,9 +20,9 @@ import {
   dateAtSentenceStart,
   dateInSentence,
   mostUrgentDueDate,
-  type BillSummary,
-  type CardBill,
-} from '@/lib/credit-cards';
+  type LabelledDate,
+} from '@/lib/bill-summary';
+import type { CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
@@ -251,7 +251,7 @@ function BillRow({
 
 const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['tabular-nums'] };
 
-function DueDate({ date }: { date: NonNullable<BillSummary['date']> }) {
+function DueDate({ date }: { date: LabelledDate }) {
   if (!date.overdue) return dateAtSentenceStart(date);
   return <Text style={{ color: c.warning, fontWeight: '700' }}>{dateAtSentenceStart(date)}</Text>;
 }
@@ -281,7 +281,7 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
     <BillRow
       label={label}
       value={
-        <Text style={[rowAmount, bill.overdue && { color: c.warning }]}>
+        <Text style={[rowAmount, date?.overdue && { color: c.warning }]}>
           {money(bill.billMinor)}
         </Text>
       }

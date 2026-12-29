@@ -5,10 +5,9 @@ import { AppSheet } from '@/components/app-sheet';
 import { FormButton, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { dateInSentence, labelledDueDate } from '@/lib/bill-summary';
 import {
   billWithDates,
-  dateInSentence,
-  labelledDueDate,
   saveStatement,
   saveStatementReset,
   type CardHistory,

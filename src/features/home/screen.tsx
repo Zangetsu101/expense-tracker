@@ -18,7 +18,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { billSummary, settlementLink } from '@/lib/credit-cards';
+import { billSummary, settlementLink } from '@/lib/bill-summary';
 import { accountParams } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { FormButton } from '@/components/form-controls';
-import { billSummary, dateInSentence, type BillSummary } from '@/lib/credit-cards';
+import { billSummary, dateInSentence } from '@/lib/bill-summary';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { isCreditCardAccount } from '@/lib/account-kind';
@@ -42,10 +42,8 @@ function SettleList({
   );
 }
 
-const toneWeight = (tone: BillSummary['tone']) => (tone === 'overdue' ? '700' : '400');
-
 function BillToSettle({ card: { name, currencyCode, bill } }: { card: DeckCreditCard }) {
-  const { date, tone } = billSummary(bill);
+  const { date } = billSummary(bill);
   return (
     <>
       <Text style={{ color: theme.colors.text }}>
@@ -54,8 +52,8 @@ function BillToSettle({ card: { name, currencyCode, bill } }: { card: DeckCredit
       {date && (
         <Text
           style={{
-            color: tone === 'overdue' ? theme.colors.warning : theme.colors.muted,
-            fontWeight: toneWeight(tone),
+            color: date.overdue ? theme.colors.warning : theme.colors.muted,
+            fontWeight: date.overdue ? '700' : '400',
           }}
         >
           {date.label} {shortDay(date.day)}
@@ -85,7 +83,7 @@ export function Bills({
 }
 
 function BillLine({ card: { bill, currencyCode } }: { card: DeckCreditCard }) {
-  const { phase, status, statementDate, date, tone } = billSummary(bill);
+  const { phase, status, statementDate, date } = billSummary(bill);
   let text = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
   if (phase === 'none-yet') text = 'No Bill yet';
   else if (phase === 'settled') text = `Bill ${shortDay(statementDate)} ${status.toLowerCase()} ✓`;
@@ -93,8 +91,8 @@ function BillLine({ card: { bill, currencyCode } }: { card: DeckCreditCard }) {
   return (
     <Text
       style={{
-        color: tone === 'nothing-to-pay' ? theme.colors.muted : theme.colors.warning,
-        fontWeight: toneWeight(tone),
+        color: phase === 'open' ? theme.colors.warning : theme.colors.muted,
+        fontWeight: date?.overdue ? '700' : '400',
       }}
     >
       {text}
