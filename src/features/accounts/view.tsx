@@ -11,6 +11,7 @@ import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-
 import {
   cardSettings,
   emptyCardSettings,
+  hasValidDays,
   isValidOptionalCardDay,
   type CreditCardSettings,
 } from '@/lib/account-kind';
@@ -1418,10 +1419,7 @@ export function AddAccountSheet({
           <FormButton
             label={submitLabel}
             loading={pending}
-            disabled={
-              !!card &&
-              !(isValidOptionalCardDay(card.statementDay) && isValidOptionalCardDay(card.dueDay))
-            }
+            disabled={!!card && !hasValidDays(card)}
             onPress={onSave}
           />
           {onArchive && (

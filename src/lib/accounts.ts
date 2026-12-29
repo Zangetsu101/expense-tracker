@@ -4,9 +4,9 @@ import {
   isInvestmentAccount,
   isLiquidAccount,
   queryAccounts,
+  hasValidDays,
   type AccountKind,
   type AccountKindName,
-  isValidOptionalCardDay,
   type CreditCardSettings,
 } from './account-kind.ts';
 import type { ArchiveRow } from './account-archive.ts';
@@ -74,7 +74,7 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a three-letter currency code.');
   const openingBalanceMinor = parseOpeningBalance(input.openingBalance);
   const card = cardSettings(input);
-  if (card && !(isValidOptionalCardDay(card.statementDay) && isValidOptionalCardDay(card.dueDay)))
+  if (card && !hasValidDays(card))
     throw new Error('Statement and due days must be between 1 and 31.');
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {

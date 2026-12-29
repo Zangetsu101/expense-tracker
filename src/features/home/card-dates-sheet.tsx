@@ -14,11 +14,13 @@ import {
 import {
   changedDates,
   changeStatement,
+  editableStatements,
   isChanged,
   recentStatements,
   statementDateRange,
   usualDueDateFor,
   type CardStatement,
+  type EditableStatement,
   type StatementDates,
 } from '@/lib/card-dates';
 import { shortDay, type DayRange } from '@/lib/periods';
@@ -29,8 +31,7 @@ import type { DeckCreditCard } from './deck.ts';
 import { MonthCalendar } from './month-calendar.tsx';
 
 const c = theme.colors;
-/** The latest due date that the calendar offers, in days after the statement date. */
-const longestDuePeriod = 60;
+const maxDaysFromStatementToDue = 60;
 
 function SheetTitle({ children }: { children: string }) {
   return (
@@ -128,7 +129,6 @@ function StatementCalendar({
 }: {
   history: CardHistory;
   statement: CardStatement;
-  /** The dates that keep the statement between the ones around it. */
   statementRange: DayRange;
   currencyCode: string;
   today: number;
@@ -168,7 +168,7 @@ function StatementCalendar({
         <MonthCalendar
           key="due"
           selected={dueDate}
-          range={{ start: statementDate + 1, end: statementDate + longestDuePeriod + 1 }}
+          range={{ start: statementDate + 1, end: statementDate + maxDaysFromStatementToDue + 1 }}
           today={today}
           disabled={save.pending}
           onSelect={setChosenDueDate}
@@ -227,9 +227,9 @@ function CardDates({
   onDone: () => void;
 }) {
   const { data: history } = useSuspenseQuery(cardHistoryQuery(card.id, today));
-  const [open, setOpen] = useState<'last' | 'next' | null>(null);
+  const [open, setOpen] = useState<EditableStatement | null>(null);
   const statements = recentStatements(history.card, today);
-  const openStatement = (which: 'last' | 'next' | null) => {
+  const openStatement = (which: EditableStatement | null) => {
     save.reset();
     setOpen(which);
   };
@@ -259,7 +259,7 @@ function CardDates({
       <View
         style={{ borderWidth: 1, borderColor: c.line, borderRadius: 14, backgroundColor: c.root }}
       >
-        {(['last', 'next'] as const).map((which) => (
+        {editableStatements.map((which) => (
           <StatementRow
             key={which}
             title={which === 'last' ? 'Last statement' : 'Next statement'}

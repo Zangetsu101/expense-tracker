@@ -1,9 +1,8 @@
-import { isValidOptionalCardDay, type CreditCardSettings } from '@/lib/account-kind';
-import { changeUsualDays } from '@/lib/card-dates';
-import { billWithDates, type CardHistory } from '@/lib/credit-cards';
-import { shortDay } from '@/lib/periods';
+import { isValidOptionalCardDay, type CreditCardSettings } from '../../lib/account-kind.ts';
+import { changeUsualDays } from '../../lib/card-dates.ts';
+import { billWithDates, type CardHistory } from '../../lib/credit-cards.ts';
+import { shortDay } from '../../lib/periods.ts';
 
-/** What a new statement day and a new due day of a card do. */
 export type CardDayNotes = { statement?: string; due?: string };
 
 export function cardDayNotes(

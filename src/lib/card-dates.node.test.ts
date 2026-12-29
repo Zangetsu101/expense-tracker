@@ -68,6 +68,16 @@ test('a statement that moves into the future is the next one, and one that moves
   ]);
 });
 
+test('the last statement can be one of a later month that already closed', () => {
+  const january = move(usual, '2027-01', '2026-12-29', '2027-01-05');
+  const february = move(january, '2027-02', '2026-12-30', '2027-01-05');
+  assert.deepEqual(shown(february, day('2026-12-30')), [
+    '2026-12-30, 2027-01-05',
+    '2027-03-20, 2027-04-05',
+    '2027-04-20, 2027-05-05',
+  ]);
+});
+
 test('the usual dates of a month are not stored as a change', () => {
   const moved = move(usual, '2026-12', '2026-12-23', '2027-01-05');
   assert.deepEqual(moved.changedStatements, [
@@ -134,6 +144,13 @@ test('a next statement that the user moved stays, and a new day keeps the statem
   ]);
   const early = setDays(moved, 3, 5);
   assert.deepEqual(shown(early, day('2027-02-10')), [
+    '2027-02-05, 2027-03-05',
+    '2027-02-20, 2027-03-05',
+    '2027-03-03, 2027-03-05',
+  ]);
+  // Here the moved January statement comes after the next one, which is the December statement.
+  const twoMoved = move(moved, '2026-12', '2026-12-30', '2027-01-05');
+  assert.deepEqual(shown(setDays(twoMoved, 3, 5), day('2027-02-10')), [
     '2027-02-05, 2027-03-05',
     '2027-02-20, 2027-03-05',
     '2027-03-03, 2027-03-05',

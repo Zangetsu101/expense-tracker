@@ -138,7 +138,6 @@ export async function cardHistory(accountId: number, today: number): Promise<Car
   return history;
 }
 
-/** The Bill of a card as it is with other dates. */
 export const billWithDates = (
   { card, openingBalanceMinor, movements }: CardHistory,
   dates: CardDates,
