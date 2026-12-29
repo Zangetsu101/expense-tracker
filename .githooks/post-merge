@@ -1,5 +1,0 @@
-#!/bin/sh
-# Settle the T3 Code threads of merged branches. The script is not part of this repo.
-script="${T3CODE_HOME:-$HOME/.t3}/tools/thread-lifecycle/settle-merged-threads.mjs"
-[ -f "$script" ] || exit 0
-exec node "$script" "$@"
