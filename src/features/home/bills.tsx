@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { FormButton } from '@/components/form-controls';
-import { billSummary } from '@/lib/credit-cards';
+import { billSummary, datePhrase } from '@/lib/credit-cards';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { isCreditCardAccount } from '@/lib/account-kind';
@@ -42,6 +42,27 @@ function SettleList({
   );
 }
 
+function BillToSettle({ card: { name, currencyCode, bill } }: { card: DeckCreditCard }) {
+  const { date, tone } = billSummary(bill);
+  return (
+    <>
+      <Text style={{ color: theme.colors.text }}>
+        {name} · {formatBalance(bill.billMinor, currencyCode)}
+      </Text>
+      {date && (
+        <Text
+          style={{
+            color: tone === 'overdue' ? theme.colors.warning : theme.colors.muted,
+            fontWeight: tone === 'overdue' ? '700' : '400',
+          }}
+        >
+          {date.label} {shortDay(date.day)}
+        </Text>
+      )}
+    </>
+  );
+}
+
 export function Bills({
   accounts,
   onSettle,
@@ -56,40 +77,21 @@ export function Bills({
       title="Bills to settle"
       cards={cards}
       onSettle={onSettle}
-      row={({ name, currencyCode, bill }) => {
-        const { date, tone } = billSummary(bill);
-        return (
-          <>
-            <Text style={{ color: theme.colors.text }}>
-              {name} · {formatBalance(bill.billMinor, currencyCode)}
-            </Text>
-            {date && (
-              <Text
-                style={{
-                  color: tone === 'overdue' ? theme.colors.warning : theme.colors.muted,
-                  fontWeight: tone === 'overdue' ? '700' : '400',
-                }}
-              >
-                {date.label} {shortDay(date.day)}
-              </Text>
-            )}
-          </>
-        );
-      }}
+      row={(card) => <BillToSettle card={card} />}
     />
   );
 }
 
 function BillLine({ card: { bill, currencyCode } }: { card: DeckCreditCard }) {
-  const { phase, statementDate, date, tone } = billSummary(bill);
+  const { phase, status, statementDate, date, tone } = billSummary(bill);
   let text = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
   if (phase === 'none-yet') text = 'No Bill yet';
-  else if (phase === 'settled') text = `Bill ${shortDay(statementDate)} settled ✓`;
-  else if (date) text += ` ${date.longLabel.toLowerCase()} ${shortDay(date.day)}`;
+  else if (phase === 'settled') text = `Bill ${shortDay(statementDate)} ${status.toLowerCase()} ✓`;
+  else if (date) text += ` ${datePhrase(date)}`;
   return (
     <Text
       style={{
-        color: tone === 'quiet' ? theme.colors.muted : theme.colors.warning,
+        color: tone === 'nothing-to-pay' ? theme.colors.muted : theme.colors.warning,
         fontWeight: tone === 'overdue' ? '700' : '400',
       }}
     >

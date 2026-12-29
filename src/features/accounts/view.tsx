@@ -480,10 +480,11 @@ function FavoriteBadge() {
 
 function cardSubtitle(bill: CardBill, currency: string) {
   const { label, amountMinor, phase, status, date } = billSummary(bill);
-  if (label === 'Credit') return `${label} · ${formatBalance(amountMinor, currency)}`;
+  if (bill.creditMinor > 0) return `${label} · ${formatBalance(amountMinor, currency)}`;
   const parts: string[] = [];
-  if (date) parts.push(`${date.label} ${formatActivityDay(date.day)}`);
-  else if (phase === 'settled') parts.push(status);
+  if (phase === 'settled') parts.push(status);
+  else if (date && phase !== 'nothing-owed')
+    parts.push(`${date.label} ${formatActivityDay(date.day)}`);
   if (bill.unbilledMinor > 0) {
     parts.push(`Unbilled ${formatBalance(bill.unbilledMinor, currency)}`);
   }
@@ -595,9 +596,9 @@ export function CreditCardsSection({
       {cards.map((account, index) => {
         const { bill } = account;
         const { billMinor, owedMinor } = bill;
-        const { label, amountMinor, status, tone } = billSummary(bill);
-        const isCredit = label === 'Credit';
-        let primaryColor: string = tone === 'quiet' ? colors.muted : colors.negative;
+        const { amountMinor, status, tone } = billSummary(bill);
+        const isCredit = bill.creditMinor > 0;
+        let primaryColor: string = tone === 'nothing-to-pay' ? colors.muted : colors.negative;
         if (isCredit) primaryColor = colors.accent;
         return (
           <AccountListRow

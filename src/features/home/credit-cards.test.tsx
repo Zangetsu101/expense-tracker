@@ -182,6 +182,7 @@ test('without a due day the Bill says so', async () => {
       'No due day set · ৳20.00 paid of ৳90.00',
     ),
   ).toBeOnTheScreen();
+  expect(within(screen.getByLabelText('Bank')).getByText('−৳70.00 billed')).toBeOnTheScreen();
 });
 
 test('without a statement day all owed is the Bill and nothing is waiting to be billed', async () => {
@@ -197,6 +198,7 @@ test('without a statement day all owed is the Bill and nothing is waiting to be 
 });
 
 test('shows overpayment as credit, excludes it from cash and offers no settlement', async () => {
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const bank = await addBank(14000);
   const [visa] = await addAccounts(creditCard('Visa', bank, '-90', billed));
   await pay(bank, visa, 14000);
@@ -208,6 +210,8 @@ test('shows overpayment as credit, excludes it from cash and offers no settlemen
   expect(within(card).getByText('Credit')).toBeOnTheScreen();
   expect(within(card).getByLabelText('৳50.00')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Settle Visa' })).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'All accounts, choose account' }));
+  expect(await screen.findByText('Credit · ৳50.00')).toBeOnTheScreen();
 });
 
 test('the parent and All accounts show what is left after cards, also with nothing billed yet', async () => {
@@ -225,7 +229,7 @@ test('the parent and All accounts show what is left after cards, also with nothi
   expect(within(screen.getByLabelText('Cash')).queryByText(/after cards/)).not.toBeOnTheScreen();
 });
 
-test('the after-cards line shows the Bill that is due apart from spending not billed yet', async () => {
+test('the after-cards line and Bills to settle show the Bill that is due apart from spending not billed yet', async () => {
   await addVisa(await addBank(visaPayment));
   await renderHome();
   const parent = await screen.findByLabelText('Bank');
@@ -233,6 +237,9 @@ test('the after-cards line shows the Bill that is due apart from spending not bi
   expect(
     within(parent).getByText('−৳70.00 overdue since 9 Nov · −৳40.00 not billed'),
   ).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Bills to settle' })).toBeOnTheScreen();
+  expect(screen.getByText('Visa · ৳70.00')).toBeOnTheScreen();
+  expect(screen.getByText('Overdue 9 Nov')).toBeOnTheScreen();
 });
 
 test('with one card, a tap on the after-cards line moves Home to that card', async () => {
@@ -279,6 +286,23 @@ test('sums cards once per Currency without a Display Rate, and lists two cards i
       },
     }),
   );
+});
+
+test('the cards list shows a settled Bill, and a Bill without a due day has no date', async () => {
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  const bank = await addBank(9000);
+  const [visa] = await addAccounts(
+    creditCard('Visa', bank, '-90', billed),
+    creditCard('Amex', bank, '-50', { ...billed, dueDay: null }),
+  );
+  await pay(bank, visa, 9000);
+  await addExpense(visa, 4000, afterStatement);
+  await renderHome();
+  const parent = await screen.findByLabelText('Bank');
+  await user.press(within(parent).getByRole('button', { name: '৳210.00 after cards' }));
+  const sheet = await screen.findByLabelText('Cards list');
+  expect(within(sheet).getByText('Bill 24 Oct settled ✓')).toBeOnTheScreen();
+  expect(within(sheet).getByText('Bill ৳50.00')).toBeOnTheScreen();
 });
 
 test('converts what is owed on foreign-currency cards using Display Rate', async () => {

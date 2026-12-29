@@ -7,7 +7,8 @@ import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import {
   billWithDates,
-  dueDateWords,
+  datePhrase,
+  labelledDueDate,
   saveStatement,
   saveStatementReset,
   type CardHistory,
@@ -197,7 +198,7 @@ function StatementCalendar({
         {dueDate !== null && ' · '}
         {dueDate !== null && (
           <Text style={overdue && { color: c.warning, fontWeight: '700' }}>
-            {dueDateWords(dueDate, overdue).longLabel.toLowerCase()} {shortDay(dueDate)}
+            {datePhrase(labelledDueDate(dueDate, overdue))}
           </Text>
         )}
       </Text>

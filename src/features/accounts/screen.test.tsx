@@ -543,6 +543,41 @@ test('a card with spending only after its last statement date shows None yet and
   expect(within(row).getByText('First statement 2026-04-10 · Unbilled $7.00')).toBeOnTheScreen();
 });
 
+test('card rows show an overdue Bill, a settled Bill and a credit', async () => {
+  const days = { statementDay: 10, dueDay: 15 };
+  const [visa, amex] = await replaceAccounts(
+    creditCard('Visa', null, '-70', days),
+    creditCard('Amex', null, '5', days),
+    creditCard('Mastercard', null, '3', days),
+  );
+  const afterStatement = new Date(2026, 2, 12, 12);
+  await addExpense(visa, 4000, afterStatement);
+  await addExpense(amex, 800, afterStatement);
+  await renderWithQueries(
+    <QueryTimeContext value={new Date(2026, 2, 20, 12)}>
+      <AccountsScreen />
+    </QueryTimeContext>,
+  );
+  const overdue = within(await screen.findByRole('button', { name: 'Visa' }));
+  expect(overdue.getByText('$70.00')).toBeOnTheScreen();
+  expect(overdue.getByText('Total $110.00')).toBeOnTheScreen();
+  expect(overdue.getByText('Overdue 2026-03-15 · Unbilled $40.00')).toBeOnTheScreen();
+  const settled = within(screen.getByRole('button', { name: 'Amex' }));
+  expect(settled.getByText('Settled')).toBeOnTheScreen();
+  expect(settled.getByText('Settled · Unbilled $3.00')).toBeOnTheScreen();
+  const credit = within(screen.getByRole('button', { name: 'Mastercard' }));
+  expect(credit.getByText('$3.00')).toBeOnTheScreen();
+  expect(credit.getByText('Credit · $3.00')).toBeOnTheScreen();
+});
+
+test('a card with no statement day and nothing owed shows Settled and only its Currency', async () => {
+  await replaceAccounts(creditCard('Visa', null, '0', { dueDay: 15 }));
+  await renderWithQueries(<AccountsScreen />);
+  const row = within(await screen.findByRole('button', { name: 'Visa' }));
+  expect(row.getByText('Settled')).toBeOnTheScreen();
+  expect(row.getByText('USD')).toBeOnTheScreen();
+});
+
 test('creating an Investment frames it as a pooled bucket with an Already invested balance', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
