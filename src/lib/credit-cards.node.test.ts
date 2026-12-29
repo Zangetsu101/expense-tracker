@@ -16,7 +16,8 @@ registerHooks({
     return next(url, context);
   },
 });
-const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
+const { billSummary, calculateCardBill, firstBillDate, settlementLink } =
+  await import('./credit-cards.ts');
 const day = (text: string) => Date.parse(text) / 86400000;
 const card = {
   accountId: 2,
@@ -144,40 +145,156 @@ test('a card with no opening amount has a statement once it has spending on or b
   assert.equal(bill.statementMinor, 800);
 });
 
-test('the phase of the Bill is open while a Bill is left or without a statement day, none-yet before the first statement, and settled otherwise', () => {
-  const open = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
-  const unscheduled = calculateCardBill(
-    { ...card, statementDay: null },
-    0,
-    [movement('2026-10-19', -800)],
-    day('2026-11-01'),
+const unscheduledCard = { ...card, statementDay: null, dueDay: null };
+const today = day('2026-11-01');
+const oldPurchase = movement('2026-10-19', -800);
+const newPurchase = movement('2026-10-29', -300);
+
+test('an open Bill shows its amount and its due date, and is overdue the day after that date', () => {
+  const movements = [oldPurchase, newPurchase];
+  const summary = {
+    phase: 'open',
+    label: 'Bill',
+    amountMinor: 800,
+    status: null,
+    statementDate: day('2026-10-20'),
+  };
+  assert.deepEqual(billSummary(calculateCardBill(card, 0, movements, day('2026-11-05'))), {
+    ...summary,
+    date: { day: day('2026-11-05'), overdue: false, label: 'Due', longLabel: 'Due' },
+    tone: 'due',
+  });
+  assert.deepEqual(billSummary(calculateCardBill(card, 0, movements, day('2026-11-06'))), {
+    ...summary,
+    date: { day: day('2026-11-05'), overdue: true, label: 'Overdue', longLabel: 'Overdue since' },
+    tone: 'overdue',
+  });
+});
+
+test('an open Bill without a due day has no date', () => {
+  const bill = calculateCardBill({ ...card, dueDay: null }, 0, [oldPurchase], today);
+  const { phase, amountMinor, date, tone } = billSummary(bill);
+  assert.deepEqual(
+    { phase, amountMinor, date, tone },
+    { phase: 'open', amountMinor: 800, date: null, tone: 'due' },
   );
-  const noBillYet = calculateCardBill(card, 0, [movement('2026-10-29', -800)], day('2026-11-01'));
-  const nothingOwedOnStatement = calculateCardBill(
-    card,
-    -800,
-    [movement('2026-10-01', 800)],
-    day('2026-11-01'),
-  );
-  const openedWithCredit = calculateCardBill(
-    card,
-    500,
-    [movement('2026-10-25', -800)],
-    day('2026-11-01'),
-  );
-  assert.deepEqual(billPhase(open), { phase: 'open' });
-  assert.deepEqual(billPhase(unscheduled), { phase: 'open' });
-  assert.deepEqual(billPhase({ ...unscheduled, billMinor: 0, owedMinor: 0 }), { phase: 'open' });
-  assert.deepEqual(billPhase(noBillYet), {
+});
+
+test('before the first statement there is no Bill yet, and the date is that of the first statement', () => {
+  assert.deepEqual(billSummary(calculateCardBill(card, 0, [newPurchase], today)), {
     phase: 'none-yet',
-    firstStatementDate: day('2026-11-20'),
+    label: 'Bill',
+    amountMinor: 0,
+    status: 'None yet',
+    statementDate: null,
+    date: {
+      day: day('2026-11-20'),
+      overdue: false,
+      label: 'First statement',
+      longLabel: 'First statement',
+    },
+    tone: 'quiet',
   });
-  assert.deepEqual(billPhase(nothingOwedOnStatement), {
+});
+
+test('a paid Bill and a statement with nothing to pay are settled, with no date', () => {
+  const settled = {
     phase: 'settled',
+    label: 'Bill',
+    amountMinor: 0,
+    status: 'Settled',
     statementDate: day('2026-10-20'),
+    date: null,
+    tone: 'quiet',
+  };
+  const paid = [oldPurchase, movement('2026-10-25', 800), newPurchase];
+  assert.deepEqual(billSummary(calculateCardBill(card, 0, paid, today)), settled);
+  const nothingOnStatement = [movement('2026-10-01', 800), newPurchase];
+  assert.deepEqual(billSummary(calculateCardBill(card, -800, nothingOnStatement, today)), settled);
+});
+
+test('without a statement day, all that is owed is an open Bill, which is settled when nothing is owed', () => {
+  const withDueDay = { ...unscheduledCard, dueDay: 5 };
+  assert.deepEqual(billSummary(calculateCardBill(withDueDay, -800, [], today)), {
+    phase: 'open',
+    label: 'Bill',
+    amountMinor: 800,
+    status: null,
+    statementDate: null,
+    date: { day: day('2026-11-05'), overdue: false, label: 'Due', longLabel: 'Due' },
+    tone: 'due',
   });
-  assert.deepEqual(billPhase(openedWithCredit), {
-    phase: 'settled',
-    statementDate: day('2026-10-20'),
+  assert.deepEqual(billSummary(calculateCardBill(withDueDay, 0, [], today)), {
+    phase: 'open',
+    label: 'Bill',
+    amountMinor: 0,
+    status: 'Settled',
+    statementDate: null,
+    date: null,
+    tone: 'quiet',
   });
+});
+
+test('a card with too much paid shows its credit in place of the Bill', () => {
+  const bill = calculateCardBill(card, 0, [oldPurchase, movement('2026-10-25', 1000)], today);
+  const { label, amountMinor, tone } = billSummary(bill);
+  assert.deepEqual(
+    { label, amountMinor, tone },
+    { label: 'Credit', amountMinor: 200, tone: 'quiet' },
+  );
+});
+
+test('the date of more than one Bill is the first overdue date, or else the first due date', () => {
+  const billDue = (dueDay: number | null, movements = [oldPurchase]) =>
+    calculateCardBill({ ...card, dueDay }, 0, movements, day('2026-11-06'));
+  const firstDate = (...bills: ReturnType<typeof billDue>[]) => {
+    const date = firstBillDate(bills);
+    return date && `${date.longLabel} ${new Date(date.day * 86400000).toISOString().slice(0, 10)}`;
+  };
+  assert.equal(firstDate(billDue(9), billDue(8), billDue(null)), 'Due 2026-11-08');
+  assert.equal(firstDate(billDue(8), billDue(5), billDue(3)), 'Overdue since 2026-11-03');
+  // A card with no Bill to pay does not give a date.
+  assert.equal(firstDate(billDue(7, [newPurchase]), billDue(8)), 'Due 2026-11-08');
+  assert.equal(firstDate(billDue(null)), null);
+  assert.equal(firstDate(), null);
+});
+
+const account = (id: number, name: string, kind: 'LIQUID' | 'INVESTMENT' = 'LIQUID') => ({
+  id,
+  name,
+  kind,
+  archived: false,
+});
+
+test('Settle pays the Bill from the saved payer, or all that is owed when there is no Bill', () => {
+  const accounts = [account(3, 'Cash'), account(1, 'Savings')];
+  const link = (movements: ReturnType<typeof movement>[]) =>
+    settlementLink(calculateCardBill(card, 0, movements, today), accounts);
+  assert.deepEqual(link([oldPurchase, newPurchase]), {
+    pathname: '/quick-add',
+    params: { mode: 'TRANSFER', accountId: '1', toId: '2', amountMinor: '800' },
+  });
+  assert.equal(link([newPurchase]).params.amountMinor, '300');
+  assert.equal(link([]).params.amountMinor, '');
+});
+
+test('without a saved payer, Settle pays from the first Account by name that can pay a card', () => {
+  const bill = calculateCardBill({ ...card, parentAccountId: null }, 0, [oldPurchase], today);
+  const payer = (...accounts: Parameters<typeof settlementLink>[1]) =>
+    settlementLink(bill, accounts).params.accountId;
+  const creditCard = { ...account(2, 'Amex'), kind: 'CREDIT_CARD' as const, card };
+  const archived = { ...account(4, 'Bank'), archived: true };
+  const fund = account(5, 'Fund', 'INVESTMENT');
+  assert.equal(
+    payer(
+      creditCard,
+      archived,
+      fund,
+      account(8, 'Wallet'),
+      account(7, 'Savings'),
+      account(6, 'Savings'),
+    ),
+    '6',
+  );
+  assert.equal(payer(creditCard, archived, fund), '');
 });

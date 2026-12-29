@@ -13,6 +13,7 @@ import {
 } from '@/lib/accounts';
 import { isCreditCardAccount, isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { activeCurrencySummary } from '@/lib/currency';
+import { settlementLink } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { useWrite } from '@/lib/use-write';
@@ -162,16 +163,7 @@ function AccountsSheetHost({
           settleCard
             ? () => {
                 onChangeSheet(null);
-                router.push({
-                  pathname: '/quick-add',
-                  params: {
-                    mode: 'TRANSFER',
-                    toId: String(settleCard.id),
-                    ...(settleCard.card.parentAccountId != null && {
-                      accountId: String(settleCard.card.parentAccountId),
-                    }),
-                  },
-                });
+                router.push(settlementLink(settleCard.bill, overview?.active ?? []));
               }
             : undefined
         }

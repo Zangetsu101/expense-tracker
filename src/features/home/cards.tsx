@@ -15,7 +15,7 @@ import { ErrorBoundary } from '@/components/query-error-boundary';
 import { Skeleton } from '@/components/loading';
 import { RollingNumber } from '@/components/motion';
 import { currencySymbol } from '@/lib/currency';
-import { billPhase, type CardBill } from '@/lib/credit-cards';
+import { billSummary, dueDateWords, firstBillDate, type CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
 import { convertTo, rowsInCurrency, validDisplayRate, type DisplayRate } from '@/lib/display-rate';
@@ -84,7 +84,7 @@ export type CardContext = {
   width: number;
   reset: () => void;
   onOpenPeriod: () => void;
-  onSettle: (account: DeckAccount) => void;
+  onSettle: (card: DeckCreditCard) => void;
   onEditDates: (card: DeckCreditCard) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: DeckCreditCard[]) => void;
@@ -250,12 +250,12 @@ function BillDue({ bill }: { bill: CardBill }) {
   if (bill.dueDate === null)
     return noStatementDay ? 'All owed is billed · no statement day set' : 'No due day set';
   const after = noStatementDay ? ' · no statement day set' : '';
-  if (!bill.overdue) return `Due ${shortDay(bill.dueDate)}${after}`;
+  const { longLabel, day } = dueDateWords(bill.dueDate, bill.overdue);
+  const text = `${longLabel} ${shortDay(day)}`;
+  if (!bill.overdue) return `${text}${after}`;
   return (
     <>
-      <Text style={{ color: c.warning, fontWeight: '700' }}>
-        Overdue since {shortDay(bill.dueDate)}
-      </Text>
+      <Text style={{ color: c.warning, fontWeight: '700' }}>{text}</Text>
       {after}
     </>
   );
@@ -263,21 +263,21 @@ function BillDue({ bill }: { bill: CardBill }) {
 
 function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: DeckCreditCard }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
-  const phase = billPhase(bill);
-  if (phase.phase === 'none-yet')
-    return (
-      <BillRow
-        label="Bill"
-        value={<Text style={{ color: c.muted }}>None yet</Text>}
-        detail={`First statement ${shortDay(phase.firstStatementDate)}`}
-      />
-    );
-  const label = bill.statements ? `Bill ${shortDay(bill.statements.last.statementDate)}` : 'Bill';
-  if (phase.phase === 'settled')
+  const { phase, status, statementDate, date } = billSummary(bill);
+  const label = statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`;
+  if (phase === 'none-yet')
     return (
       <BillRow
         label={label}
-        value={<Text style={{ color: c.accent, fontWeight: '700' }}>Settled ✓</Text>}
+        value={<Text style={{ color: c.muted }}>{status}</Text>}
+        detail={`${date.longLabel} ${shortDay(date.day)}`}
+      />
+    );
+  if (phase === 'settled')
+    return (
+      <BillRow
+        label={label}
+        value={<Text style={{ color: c.accent, fontWeight: '700' }}>{status} ✓</Text>}
       />
     );
   const paid = bill.statementMinor - bill.billMinor;
@@ -411,14 +411,8 @@ function AfterCards({
     )
       .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
       .join(' · ')} on cards`;
-  const overdue = owing.some((creditCard) => creditCard.bill.overdue);
-  const due = owing
-    .map((creditCard) => creditCard.bill)
-    .filter((bill) => bill.billMinor > 0 && (!overdue || bill.overdue))
-    .flatMap((bill) => (bill.dueDate === null ? [] : [bill.dueDate]))
-    .sort((a, b) => a - b)[0];
-  let dueText = 'billed';
-  if (due !== undefined) dueText = `${overdue ? 'overdue since' : 'due'} ${shortDay(due)}`;
+  const due = firstBillDate(owing.map((creditCard) => creditCard.bill));
+  const dueText = due ? `${due.longLabel.toLowerCase()} ${shortDay(due.day)}` : 'billed';
   return (
     <Pressable
       accessibilityRole="button"
@@ -432,7 +426,7 @@ function AfterCards({
       {billed !== null && unbilled !== null && (
         <Text style={{ color: c.muted, fontSize: 12 }}>
           {billed > 0 && (
-            <Text style={{ color: c.warning, fontWeight: overdue ? '700' : '400' }}>
+            <Text style={{ color: c.warning, fontWeight: due?.overdue ? '700' : '400' }}>
               −{formatBalance(billed, currency)} {dueText}
             </Text>
           )}

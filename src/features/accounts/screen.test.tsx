@@ -7,7 +7,14 @@ import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { TabFocusProvider } from '@/lib/screen-focus';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
-import { addAccounts, creditCard, liquid, replaceAccounts, storedAccount } from '@/test/app-data';
+import {
+  addAccounts,
+  addExpense,
+  creditCard,
+  liquid,
+  replaceAccounts,
+  storedAccount,
+} from '@/test/app-data';
 import {
   failQueries,
   failReadsAfterNextCommit,
@@ -507,7 +514,7 @@ test('separates Credit cards from Cash & banks and offers Settle bill in Actions
   const user = userEvent.setup();
   const [cash] = await replaceAccounts(liquid('Cash', '15'));
   await setFavoriteAccount(cash);
-  const [card] = await addAccounts(creditCard('Bank', cash, '-7'));
+  const [card] = await addAccounts(creditCard('Bank', null, '-7'));
   await renderWithQueries(<AccountsScreen />);
   expect(await screen.findByText('Credit cards')).toBeOnTheScreen();
   expect(screen.getByText('$7.00 billed')).toBeOnTheScreen();
@@ -517,8 +524,23 @@ test('separates Credit cards from Cash & banks and offers Settle bill in Actions
   await user.press(screen.getByRole('button', { name: 'Settle bill ($7.00)' }));
   expect(mockPush).toHaveBeenCalledWith({
     pathname: '/quick-add',
-    params: { mode: 'TRANSFER', toId: String(card), accountId: String(cash) },
+    params: { mode: 'TRANSFER', accountId: String(cash), toId: String(card), amountMinor: '700' },
   });
+});
+
+test('a card with spending only after its last statement date shows None yet and its first statement', async () => {
+  const [card] = await replaceAccounts(
+    creditCard('Visa', null, '0', { statementDay: 10, dueDay: 5 }),
+  );
+  await addExpense(card, 700, new Date(2026, 2, 15, 12));
+  await renderWithQueries(
+    <QueryTimeContext value={new Date(2026, 2, 20, 12)}>
+      <AccountsScreen />
+    </QueryTimeContext>,
+  );
+  const row = await screen.findByRole('button', { name: 'Visa' });
+  expect(within(row).getByText('None yet')).toBeOnTheScreen();
+  expect(within(row).getByText('First statement 2026-04-10 · Unbilled $7.00')).toBeOnTheScreen();
 });
 
 test('creating an Investment frames it as a pooled bucket with an Already invested balance', async () => {
