@@ -1,6 +1,6 @@
-// Restore inserts the rows of v2 and v3 backups directly into the legs schema.
+// Restore inserts the rows of v2, v3 and v4 backups directly into the legs schema.
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { backupV3Tables, type BackupV2, type BackupV3 } from './backup-v2.ts';
+import { backupV4Tables, type BackupV2, type LegsBackup } from './backup-v2.ts';
 import { cardPayerSql } from './card-payer.ts';
 import { saveFavorite } from './favorite-account.ts';
 
@@ -123,24 +123,29 @@ async function insertCreditCards(tx: Writer, rows: BackupV2['creditCards']) {
 }
 
 /**
- * Replaces all data with the rows of a backup that stores Legs (ADR 0014 and ADR 0015).
+ * Replaces all data with the rows of a backup that stores Legs (ADR 0014, ADR 0015 and ADR 0016).
  * Call it inside a transaction and roll back if it throws. Device-local settings stay.
  * Restore inserts the rows directly into the
  * tables. The CHECK constraints and the triggers check each row, and checkLedger() checks
  * the rules that span rows. So a file with a missing parent row or a wrong set of Legs
  * changes nothing.
  */
-export async function restoreLegsRows(tx: Writer, data: BackupV2 | BackupV3) {
+export async function restoreLegsRows(tx: Writer, data: LegsBackup) {
   await deferForeignKeys(tx);
   await tx.execAsync(clearLedger);
-  const rows =
-    data.schemaVersion === 3 ? data : { ...data, investments: [], investmentDividends: [] };
-  for (const name of Object.keys(backupV3Tables) as (keyof typeof backupV3Tables)[]) {
+  const rows = {
+    investments: [],
+    investmentDividends: [],
+    cardEarlierDays: [],
+    cardChangedStatements: [],
+    ...data,
+  };
+  for (const name of Object.keys(backupV4Tables) as (keyof typeof backupV4Tables)[]) {
     if (name === 'creditCards') {
       await insertCreditCards(tx, rows.creditCards);
       continue;
     }
-    const tableDef = backupV3Tables[name];
+    const tableDef = backupV4Tables[name];
     const optionalFields = 'optional' in tableDef ? Object.keys(tableDef.optional) : [];
     const columns = [...Object.keys(tableDef.fields), ...optionalFields];
     const tableRows = optionalFields.length

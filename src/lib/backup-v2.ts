@@ -142,6 +142,52 @@ export const backupV3Tables = {
   },
 } as const;
 
+/** v4 adds the statement dates of Credit Cards (ADR 0016). */
+export const backupV4Tables = {
+  ...backupV3Tables,
+  cardEarlierDays: {
+    table: 'card_earlier_days',
+    uniqueKey: ['accountId', 'beforeMonth'],
+    fields: {
+      accountId: integer,
+      beforeMonth: integer,
+      statementDay: integer,
+      dueDay: orNull(integer),
+    },
+  },
+  cardChangedStatements: {
+    table: 'card_changed_statements',
+    uniqueKey: ['accountId', 'month'],
+    fields: {
+      accountId: integer,
+      month: integer,
+      statementDate: orNull(integer),
+      dueDate: orNull(integer),
+    },
+  },
+} as const;
+
+export type BackupV4 = Omit<BackupV3, 'schemaVersion'> & {
+  schemaVersion: 4;
+  cardEarlierDays: {
+    accountId: number;
+    beforeMonth: number;
+    statementDay: number;
+    dueDay: number | null;
+  }[];
+  cardChangedStatements: {
+    accountId: number;
+    month: number;
+    statementDate: number | null;
+    dueDate: number | null;
+  }[];
+};
+
+/** A backup that stores Legs. */
+export type LegsBackup = BackupV2 | BackupV3 | BackupV4;
+
+const tablesByVersion = { 2: backupV2Tables, 3: backupV3Tables, 4: backupV4Tables };
+
 export type BackupV3 = Omit<BackupV2, 'schemaVersion' | 'accounts'> & {
   schemaVersion: 3;
   accounts: (BackupV2['accounts'][number] & { archived?: boolean })[];
@@ -242,14 +288,15 @@ function checkSettings(settings: unknown) {
 }
 
 /** Checks the shape of a backup that stores Legs. */
-export function readLegsBackup(data: Record<string, unknown>): BackupV2 | BackupV3 {
-  if (data.schemaVersion !== 2 && data.schemaVersion !== 3)
+export function readLegsBackup(data: Record<string, unknown>): LegsBackup {
+  const { schemaVersion } = data;
+  if (schemaVersion !== 2 && schemaVersion !== 3 && schemaVersion !== 4)
     throw new Error('Unsupported backup schema version');
-  const tables = data.schemaVersion === 3 ? backupV3Tables : backupV2Tables;
+  const tables = tablesByVersion[schemaVersion];
   for (const field of Object.keys(data))
     if (field !== 'schemaVersion' && field !== 'settings' && !Object.hasOwn(tables, field))
       throw new Error(`Unknown backup field ${field}`);
   for (const [name, table] of Object.entries(tables)) checkTable(name, data[name], table);
   checkSettings(data.settings);
-  return data as unknown as BackupV2 | BackupV3;
+  return data as unknown as LegsBackup;
 }

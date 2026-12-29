@@ -85,6 +85,7 @@ export type CardContext = {
   reset: () => void;
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
+  onEditDates: (card: DeckCreditCard) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: DeckCreditCard[]) => void;
   allCurrencies: string[];
@@ -187,7 +188,11 @@ function HomeCard({
       )}
       {amount}
       {creditCard ? (
-        <CreditCardBody creditCard={creditCard} onSettle={() => context.onSettle(creditCard)} />
+        <CreditCardBody
+          creditCard={creditCard}
+          onSettle={() => context.onSettle(creditCard)}
+          onEditDates={() => context.onEditDates(creditCard)}
+        />
       ) : (
         <>
           <AfterCards
@@ -295,12 +300,35 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
   );
 }
 
+function CardAction({
+  label,
+  text,
+  onPress,
+}: {
+  label: string;
+  text: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{ minHeight: 40, justifyContent: 'center' }}
+    >
+      <Text style={{ color: c.accent, fontWeight: '700' }}>{text}</Text>
+    </Pressable>
+  );
+}
+
 function CreditCardBody({
   creditCard,
   onSettle,
+  onEditDates,
 }: {
   creditCard: DeckCreditCard;
   onSettle: () => void;
+  onEditDates: () => void;
 }) {
   const { bill } = creditCard;
   return (
@@ -322,16 +350,18 @@ function CreditCardBody({
           />
         </>
       )}
-      {bill.owedMinor > 0 && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Settle ${creditCard.name}`}
-          onPress={onSettle}
-          style={{ minHeight: 40, justifyContent: 'center' }}
-        >
-          <Text style={{ color: c.accent, fontWeight: '700' }}>Settle</Text>
-        </Pressable>
-      )}
+      <View style={{ flexDirection: 'row', gap: 24 }}>
+        {bill.owedMinor > 0 && (
+          <CardAction label={`Settle ${creditCard.name}`} text="Settle" onPress={onSettle} />
+        )}
+        {bill.statements && (
+          <CardAction
+            label={`Edit dates of ${creditCard.name}`}
+            text="Edit dates"
+            onPress={onEditDates}
+          />
+        )}
+      </View>
     </View>
   );
 }

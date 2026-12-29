@@ -4,13 +4,7 @@ import { useScreenFocused } from '@/lib/screen-focus';
 import { router, Stack } from 'expo-router';
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import {
-  archiveAccount,
-  deleteAccount,
-  restoreAccount,
-  setFavoriteAccount,
-  type ManagedAccount,
-} from '@/lib/accounts';
+import { archiveAccount, deleteAccount, restoreAccount, setFavoriteAccount } from '@/lib/accounts';
 import { isCreditCardAccount, isInvestmentAccount, isLiquidAccount } from '@/lib/account-kind';
 import { activeCurrencySummary } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
@@ -120,7 +114,7 @@ function AccountsSheetHost({
   pending: boolean;
   error?: string;
   onRunAction: (action: () => Promise<void>) => void;
-  onEdit: (account: ManagedAccount) => void;
+  onEdit: (account: OverviewAccount) => void;
   onChangeSheet: (sheet: ActiveSheet) => void;
 }) {
   if (editorSheet) return editorSheet;

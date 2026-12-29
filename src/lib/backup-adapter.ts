@@ -6,7 +6,15 @@ import * as Sharing from 'expo-sharing';
 import { database, favoriteAccountIdSql } from '@/lib/database';
 import { restoreLegsRows } from '@/lib/backup-restore';
 import { restoreLegacyRows } from '@/lib/backup-v1-restore';
-import { backupV2Tables, backupV3Tables, type BackupV2, type BackupV3 } from '@/lib/backup-v2';
+import {
+  backupV2Tables,
+  backupV3Tables,
+  backupV4Tables,
+  type BackupV2,
+  type BackupV3,
+  type BackupV4,
+  type LegsBackup,
+} from '@/lib/backup-v2';
 import { legOrder } from '@/lib/ledger-store';
 import { readAll } from '@/lib/read-all';
 import type { BackupDocuments, BackupStore } from '@/lib/backup';
@@ -33,12 +41,16 @@ function selectBackupRows({
 export const backupStore: BackupStore = {
   async snapshot() {
     const db = await database();
-    let snapshot!: BackupV2 | BackupV3;
+    let snapshot!: LegsBackup;
     await db.withExclusiveTransactionAsync(async (tx) => {
       const hasV3 =
         !!(await tx.getFirstAsync('SELECT 1 FROM investments LIMIT 1')) ||
         !!(await tx.getFirstAsync('SELECT 1 FROM accounts WHERE archived = 1 LIMIT 1'));
-      const backupTables = hasV3 ? backupV3Tables : backupV2Tables;
+      const hasV4 = !!(await tx.getFirstAsync(
+        `SELECT 1 FROM card_earlier_days UNION ALL SELECT 1 FROM card_changed_statements LIMIT 1`,
+      ));
+      const v3OrV2Tables = hasV3 ? backupV3Tables : backupV2Tables;
+      const backupTables = hasV4 ? backupV4Tables : v3OrV2Tables;
       const { favorite, displayRate, tables } = await readAll({
         favorite: tx.getFirstAsync<{ id: number | null }>(`SELECT ${favoriteAccountIdSql} AS id`),
         displayRate: tx.getFirstAsync<{ value: string }>(
@@ -65,6 +77,11 @@ export const backupStore: BackupStore = {
         favoriteAccountId: favorite?.id ?? null,
         displayRate: displayRate ? JSON.parse(displayRate.value) : null,
       };
+      if (hasV4) {
+        const v4Rows = rows as Omit<BackupV4, 'schemaVersion' | 'settings'>;
+        snapshot = { schemaVersion: 4, ...v4Rows, accounts: accountRows, transactions, settings };
+        return;
+      }
       snapshot = hasV3
         ? { schemaVersion: 3, ...rows, accounts: accountRows, transactions, settings }
         : {

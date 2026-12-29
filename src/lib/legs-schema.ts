@@ -58,6 +58,26 @@ CREATE TABLE IF NOT EXISTS credit_cards (
   CHECK(accountId != parentAccountId)
 );
 
+-- The statement dates of a Credit Card (ADR 0016). A month is year * 12 + zero-based month.
+-- The usual days that a card had in the months before beforeMonth.
+CREATE TABLE IF NOT EXISTS card_earlier_days (
+  accountId INTEGER NOT NULL REFERENCES credit_cards(accountId) ON DELETE CASCADE,
+  beforeMonth INTEGER NOT NULL,
+  statementDay INTEGER NOT NULL CHECK(statementDay BETWEEN 1 AND 31),
+  dueDay INTEGER CHECK(dueDay BETWEEN 1 AND 31),
+  PRIMARY KEY(accountId, beforeMonth)
+);
+-- The dates that the user changed for the statement of one month. Null is the usual date.
+CREATE TABLE IF NOT EXISTS card_changed_statements (
+  accountId INTEGER NOT NULL REFERENCES credit_cards(accountId) ON DELETE CASCADE,
+  month INTEGER NOT NULL,
+  statementDate INTEGER,
+  dueDate INTEGER,
+  PRIMARY KEY(accountId, month),
+  CHECK(statementDate IS NOT NULL OR dueDate IS NOT NULL),
+  CHECK(dueDate > statementDate)
+);
+
 CREATE TABLE IF NOT EXISTS investments (
   accountId INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
 );
@@ -191,6 +211,10 @@ CREATE TRIGGER IF NOT EXISTS keep_used_account BEFORE DELETE ON accounts
   BEGIN SELECT RAISE(ABORT, 'This account is still used.'); END;
 CREATE TRIGGER IF NOT EXISTS delete_card_settings AFTER DELETE ON accounts BEGIN
   DELETE FROM credit_cards WHERE accountId = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS delete_card_dates AFTER DELETE ON credit_cards BEGIN
+  DELETE FROM card_earlier_days WHERE accountId = OLD.accountId;
+  DELETE FROM card_changed_statements WHERE accountId = OLD.accountId;
 END;
 CREATE TRIGGER IF NOT EXISTS keep_used_person BEFORE DELETE ON people
   WHEN EXISTS (SELECT 1 FROM legs WHERE personId = OLD.id)

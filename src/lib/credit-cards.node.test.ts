@@ -18,7 +18,14 @@ registerHooks({
 });
 const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
 const day = (text: string) => Date.parse(text) / 86400000;
-const card = { accountId: 2, parentAccountId: 1, statementDay: 20, dueDay: 5 };
+const card = {
+  accountId: 2,
+  parentAccountId: 1,
+  statementDay: 20,
+  dueDay: 5,
+  earlierDays: [],
+  changedStatements: [],
+};
 const movement = (date: string, changeMinor: number) => ({ date: day(date), changeMinor });
 test('statement-day purchases are billed; newer spending is separate and partial settlement pays the bill', () => {
   const bill = calculateCardBill(
@@ -95,6 +102,13 @@ test('a due day later than the statement day stays in the statement month', () =
   const afterDue = calculateCardBill(sameMonth, -1000, [], day('2026-11-03'));
   assert.equal(afterDue.dueDate, day('2026-10-25'));
   assert.equal(afterDue.overdue, true);
+});
+
+test('without a statement day, the Bill is due on the due day of this month', () => {
+  const settings = { ...card, statementDay: null, dueDay: 31 };
+  const bill = calculateCardBill(settings, -1000, [], day('2026-11-10'));
+  assert.equal(bill.dueDate, day('2026-11-30'));
+  assert.equal(bill.overdue, false);
 });
 
 test('settling the statement leaves newer purchases unbilled and is not overdue', () => {

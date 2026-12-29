@@ -11,10 +11,16 @@
 // clears the link when it archives or deletes that Account.
 import * as fc from 'fast-check';
 import type { AccountKind, AccountKindName } from '@/lib/account-kind';
-import { archiveAccount, listManagedAccounts, setFavoriteAccount } from '@/lib/accounts';
+import {
+  archiveAccount,
+  listManagedAccounts,
+  setFavoriteAccount,
+  updateAccount,
+} from '@/lib/accounts';
 import { restoreBackup } from '@/lib/backup';
 import { backupStore } from '@/lib/backup-adapter';
 import type { BackupV2 } from '@/lib/backup-v2';
+import { creditCardBills, saveStatement } from '@/lib/credit-cards';
 import { dateFromEpochDay } from '@/lib/database';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { recordValuation } from '@/lib/investments';
@@ -78,6 +84,12 @@ const account = fc.record({
   payer: orNull(index),
   statementDay: dayOfMonth,
   dueDay: dayOfMonth,
+  /** New usual days for a Credit Card, which can leave its earlier days in the ledger. */
+  newDays: orNull(fc.record({ statementDay: dayOfMonth, dueDay: dayOfMonth })),
+  /** Moves the last statement of a Credit Card, and its due date, by these days. */
+  movedStatement: orNull(
+    fc.record({ statement: fc.integer({ min: 0, max: 5 }), due: fc.integer({ min: 0, max: 5 }) }),
+  ),
 });
 const category = fc.record({
   name,
@@ -211,6 +223,19 @@ async function startNearSafeLimit() {
 
 type SavedAccount = { id: number; kind: AccountKindName; currencyCode: string };
 
+async function moveLastStatement(accountId: number, by: { statement: number; due: number }) {
+  const bill = (await creditCardBills()).find((card) => card.accountId === accountId);
+  const statements = bill?.statements;
+  if (!statements) return;
+  const { month, statementDate, dueDate } = statements.last;
+  const movedDate = Math.min(statementDate + by.statement, statements.next.statementDate - 1);
+  await saveStatement(accountId, {
+    month,
+    statementDate: movedDate,
+    dueDate: dueDate === null ? null : Math.max(dueDate, movedDate + 1) + by.due,
+  });
+}
+
 async function saveAccounts(plans: Ledger['accounts']) {
   const saved: SavedAccount[] = await listManagedAccounts();
   for (const plan of plans) {
@@ -236,6 +261,16 @@ async function saveAccounts(plans: Ledger['accounts']) {
       ...kind,
     });
     saved.push({ id, kind: plan.kind, currencyCode: plan.currency });
+    if (kind.kind !== 'CREDIT_CARD') continue;
+    if (plan.newDays)
+      await updateAccount(id, {
+        name: plan.name,
+        currencyCode: plan.currency,
+        openingBalance: decimalText(openingMinor),
+        ...kind,
+        card: { ...kind.card, ...plan.newDays },
+      });
+    if (plan.movedStatement) await moveLastStatement(id, plan.movedStatement);
   }
   return saved;
 }

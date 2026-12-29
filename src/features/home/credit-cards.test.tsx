@@ -5,6 +5,7 @@ import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { addTransfer } from '@/lib/transfers';
 import { addAccounts, addExpense, creditCard, liquid, replaceAccounts } from '@/test/app-data';
+import { failCommits, failQueries, resetQueryFaults } from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import HomeScreen from './screen';
@@ -315,4 +316,124 @@ test('without one total for the Accounts, All accounts converts what is owed on 
   expect(
     within(all).getByText('−৳70.00 overdue since 9 Nov · −৳1,240.00 not billed'),
   ).toBeOnTheScreen();
+});
+
+const editDates = async () => {
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  await renderHome();
+  await user.press(await screen.findByRole('button', { name: 'Edit dates of Visa' }));
+  const row = async (name: string) =>
+    user.press(await screen.findByRole('button', { name: `${name} statement, change dates` }));
+  const press = (name: string) => user.press(screen.getByRole('button', { name }));
+  return { user, row, press };
+};
+
+test('Edit dates changes both dates of the last statement and its Bill, and Reset puts them back', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { user, row, press } = await editDates();
+  await row('Last');
+  expect(screen.getByRole('button', { name: '24 October 2026' })).toBeSelected();
+  expect(screen.getByText('Bill ৳70.00 · overdue since 9 Nov')).toBeOnTheScreen();
+  await press('Next month');
+  await press('2 November 2026');
+  // The payment and the purchase of 1 November are now in the statement.
+  expect(screen.getByText('Bill ৳110.00 · overdue since 9 Nov')).toBeOnTheScreen();
+  await user.press(screen.getByRole('radio', { name: 'Due 9 Nov' }));
+  await press('17 November 2026');
+  expect(screen.getByText('Bill ৳110.00 · due 17 Nov')).toBeOnTheScreen();
+  await press('Save');
+  expect(await screen.findByText('Closes 2 Nov · usually 24 Oct')).toBeOnTheScreen();
+  expect(screen.getByText('Due 17 Nov · usually 9 Nov')).toBeOnTheScreen();
+  const card = screen.getByLabelText('Visa');
+  expect(await within(card).findByText('Bill 2 Nov')).toBeOnTheScreen();
+  expect(within(card).getByText('Due 17 Nov')).toBeOnTheScreen();
+  await press('Reset the dates of the last statement');
+  expect(await screen.findByText('Closes 24 Oct')).toBeOnTheScreen();
+  expect(await within(card).findByText('Bill 24 Oct')).toBeOnTheScreen();
+  expect(
+    screen.queryByRole('button', { name: 'Reset the dates of the last statement' }),
+  ).not.toBeOnTheScreen();
+  await press('Done');
+  expect(screen.queryByLabelText('Statement dates of Visa')).not.toBeOnTheScreen();
+});
+
+test('the next statement moves only between the statements around it', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { row, press } = await editDates();
+  await row('Next');
+  expect(screen.getByText('Statement closes 24 Nov · due 9 Dec')).toBeOnTheScreen();
+  await press('Next month');
+  expect(screen.getByRole('button', { name: '23 December 2026' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '24 December 2026' })).toBeDisabled();
+  await press('Previous month');
+  await press('Previous month');
+  expect(screen.getByRole('button', { name: '24 October 2026' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '25 October 2026' })).toBeEnabled();
+  await press('Next month');
+  await press('27 November 2026');
+  await press('Save');
+  const card = screen.getByLabelText('Visa');
+  expect(await within(card).findByText('Statement 27 Nov')).toBeOnTheScreen();
+  expect(within(card).getByText('Bill 24 Oct')).toBeOnTheScreen();
+});
+
+test('a due date comes after its statement, and a later statement takes the usual due date again', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { user, row, press } = await editDates();
+  await row('Last');
+  await user.press(screen.getByRole('radio', { name: 'Due 9 Nov' }));
+  await press('Previous month');
+  expect(screen.getByRole('button', { name: '24 October 2026' })).toBeDisabled();
+  await press('25 October 2026');
+  await user.press(screen.getByRole('radio', { name: 'Statement 24 Oct' }));
+  await press('25 October 2026');
+  expect(screen.getByRole('radio', { name: 'Due 9 Nov' })).toBeOnTheScreen();
+  await press('Cancel');
+  expect(screen.getByText('Closes 24 Oct')).toBeOnTheScreen();
+});
+
+test('without a due day, Edit dates changes only the statement date', async () => {
+  const bank = await addBank();
+  await addAccounts(creditCard('Visa', bank, '-90', { ...billed, dueDay: null }));
+  const { row } = await editDates();
+  await row('Last');
+  expect(screen.getByText('Statement date')).toBeOnTheScreen();
+  expect(screen.getByText('Bill ৳90.00')).toBeOnTheScreen();
+  expect(screen.queryByRole('radio', { name: /^Due/ })).not.toBeOnTheScreen();
+});
+
+test('without a statement day the card has no Edit dates', async () => {
+  const bank = await addBank();
+  await addAccounts(creditCard('Visa', bank, '-90', { ...billed, statementDay: null }));
+  await renderHome();
+  await screen.findByLabelText('Visa');
+  expect(screen.queryByRole('button', { name: 'Edit dates of Visa' })).not.toBeOnTheScreen();
+});
+
+test('a failed save keeps the calendar and its dates, and the user can save again', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { row, press } = await editDates();
+  await row('Next');
+  await press('27 November 2026');
+  failCommits(new Error('Disk full'));
+  await press('Save');
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '27 November 2026' })).toBeSelected();
+  resetQueryFaults();
+  await press('Save');
+  expect(await screen.findByText('Closes 27 Nov · usually 24 Nov')).toBeOnTheScreen();
+});
+
+test('a failed read of the dates offers Retry', async () => {
+  await addVisa(await addBank(visaPayment));
+  const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  await renderHome();
+  const open = await screen.findByRole('button', { name: 'Edit dates of Visa' });
+  failQueries(new Error('Disk error'), { table: 'credit_cards' });
+  await user.press(open);
+  expect(await screen.findByText('Couldn’t load the statement dates')).toBeOnTheScreen();
+  resetQueryFaults();
+  const sheet = screen.getByLabelText('Statement dates of Visa');
+  await user.press(within(sheet).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Last statement')).toBeOnTheScreen();
 });

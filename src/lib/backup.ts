@@ -1,8 +1,6 @@
 import { readBackupV1, type BackupV1 } from './backup-v1.ts';
-import { readLegsBackup, type BackupV2, type BackupV3 } from './backup-v2.ts';
+import { readLegsBackup, type LegsBackup } from './backup-v2.ts';
 
-/** A backup that stores Legs. The export writes this shape. */
-export type LegsBackup = BackupV2 | BackupV3;
 export type Backup = BackupV1 | LegsBackup;
 
 // Scan numeric tokens before JSON.parse rounds large integers. A quantity or a Display Rate can
@@ -46,7 +44,8 @@ function parseJson(json: string): Record<string, unknown> {
 /** Reads a backup file. A v1 file can have references that the restore repairs or reports. */
 export function decodeBackup(json: string): Backup {
   const data = parseJson(json);
-  return data.schemaVersion === 2 || data.schemaVersion === 3
+  const { schemaVersion } = data;
+  return schemaVersion === 2 || schemaVersion === 3 || schemaVersion === 4
     ? readLegsBackup(data)
     : readBackupV1(data);
 }

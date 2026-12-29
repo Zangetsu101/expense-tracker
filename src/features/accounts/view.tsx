@@ -1225,8 +1225,18 @@ export function ArchivedAccountSheet({
   );
 }
 
+function DayNote({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <Text accessibilityLiveRegion="polite" style={{ color: colors.muted }}>
+      {text}
+    </Text>
+  );
+}
+
 export function AddAccountSheet({
   form,
+  dayNotes,
   onChange,
   pending,
   error,
@@ -1238,6 +1248,8 @@ export function AddAccountSheet({
 }: {
   accounts: ManagedAccount[];
   form: AccountForm;
+  /** What a new statement day or due day does. */
+  dayNotes?: { statement?: string; due?: string };
   onChange: (form: AccountForm) => void;
   pending: boolean;
   error?: string;
@@ -1376,6 +1388,7 @@ export function AddAccountSheet({
                 editable={!pending}
                 onChangeText={(value) => changeCard({ statementDay: value ? Number(value) : null })}
               />
+              <DayNote text={dayNotes?.statement} />
               <FormInput
                 accessibilityLabel="Due day"
                 placeholder="Due day · optional (1–31)"
@@ -1384,6 +1397,7 @@ export function AddAccountSheet({
                 editable={!pending}
                 onChangeText={(value) => changeCard({ dueDay: value ? Number(value) : null })}
               />
+              <DayNote text={dayNotes?.due} />
             </>
           )}
           {helperText && <Text style={{ color: colors.muted }}>{helperText}</Text>}

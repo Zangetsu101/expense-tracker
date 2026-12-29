@@ -10,8 +10,8 @@ import { resolveSource } from '../test/node-source-resolve.ts';
 import { type AccountKind, emptyCardSettings } from './account-kind.ts';
 import type { AccountInput } from './accounts.ts';
 import type { BackupV1 } from './backup-v1.ts';
-import type { BackupV2 } from './backup-v2.ts';
-import type { Backup, LegsBackup } from './backup.ts';
+import type { BackupV2, LegsBackup } from './backup-v2.ts';
+import type { Backup } from './backup.ts';
 
 const sql = new DatabaseSync(':memory:');
 const adapter = expoConnection(sql);
@@ -1073,5 +1073,31 @@ test('a v3 backup clears a Credit Card parent that fails the card payer rule', a
       (await backupStore.snapshot()).creditCards.find((c) => c.accountId === 2),
     );
     assert.equal(restoredCard.parentAccountId, null, label);
+  }
+});
+
+test('a backup with changed statement dates is v4 and restores them', async () => {
+  await restoreText(v2File());
+  assert.equal((await backupStore.snapshot()).schemaVersion, 2);
+  const cardDates = [
+    [
+      'INSERT INTO card_changed_statements VALUES (2, 24323, 20810, NULL)',
+      { accountId: 2, month: 24323, statementDate: 20810, dueDate: null },
+    ],
+    [
+      'INSERT INTO card_earlier_days VALUES (2, 24320, 20, 5)',
+      { accountId: 2, beforeMonth: 24320, statementDay: 20, dueDay: 5 },
+    ],
+  ] as const;
+  for (const [insertDates, row] of cardDates) {
+    await restoreText(v2File());
+    sql.exec(insertDates);
+    const backup = await backupStore.snapshot();
+    assert.equal(backup.schemaVersion, 4);
+    assert.deepEqual([...backup.cardChangedStatements, ...backup.cardEarlierDays], [row]);
+    await restoreText(v2File());
+    assert.equal((await backupStore.snapshot()).schemaVersion, 2);
+    await restoreText(encodeBackup(backup));
+    assert.deepEqual(await backupStore.snapshot(), backup);
   }
 });

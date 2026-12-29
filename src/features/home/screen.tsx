@@ -1,6 +1,7 @@
 import { DisplayRateSheet } from '@/components/display-rate-sheet';
 import { AppSheet } from '@/components/app-sheet';
 import { Bills, CardsList } from './bills.tsx';
+import { CardDatesSheet } from './card-dates-sheet.tsx';
 import { isCreditCardAccount, isInvestmentAccount } from '@/lib/account-kind';
 import { accountsQuery } from '@/lib/account-queries';
 import { categoriesQuery, usePrefetchCategoryEvidence } from '@/features/transaction-form/queries';
@@ -120,6 +121,8 @@ function Home({ reset }: { reset: () => void }) {
       pathname: '/quick-add',
       params: accountParams(quickAddAccountId),
     });
+  const [datesCardId, setDatesCardId] = useState<number | null>(null);
+  const datesCard = deck.accounts.filter(isCreditCardAccount).find(({ id }) => id === datesCardId);
   const [sheetCards, setSheetCards] = useState<DeckCreditCard[]>([]);
   const settle = (account: DeckAccount) => {
     setSheet(null);
@@ -149,6 +152,7 @@ function Home({ reset }: { reset: () => void }) {
     width: width - pageGutter - cardPeek,
     reset,
     onSettle: settle,
+    onEditDates: (card) => setDatesCardId(card.id),
     onShowAccount: showAccount,
     onCards: (accounts) => {
       setSheetCards(accounts);
@@ -193,6 +197,9 @@ function Home({ reset }: { reset: () => void }) {
           </View>
         }
       />
+      {datesCard && (
+        <CardDatesSheet card={datesCard} today={today} onDismiss={() => setDatesCardId(null)} />
+      )}
       {sheet === 'cards' && (
         <AppSheet pending={false} onDismiss={() => setSheet(null)}>
           <ScrollView accessibilityLabel="Cards list" style={{ width, maxHeight: 500 }}>

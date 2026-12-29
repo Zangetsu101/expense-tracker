@@ -6,11 +6,14 @@ import {
   queryAccounts,
   type AccountKind,
   type AccountKindName,
+  type CreditCardSettings,
 } from './account-kind.ts';
 import type { ArchiveRow } from './account-archive.ts';
+import { changeUsualDays } from './card-dates.ts';
+import { readCardDates, saveCardDates } from './card-dates-store.ts';
 import { cardPayerSql } from './card-payer.ts';
 import { notifyDataChanged } from './data-changes.ts';
-import { database, isFavoriteSql, setFavoriteAccount } from './database';
+import { database, epochDay, isFavoriteSql, setFavoriteAccount } from './database';
 import { favoriteCandidateSql, saveFavoriteIfNone } from './favorite-account.ts';
 
 export type ManagedAccount = {
@@ -121,16 +124,32 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
     }
     if (!isInvestmentAccount(input))
       await tx.runAsync('DELETE FROM investments WHERE accountId = ?', [accountId]);
-    if (card)
-      await tx.runAsync(
-        'INSERT OR REPLACE INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
-        [accountId, card.parentAccountId, card.statementDay, card.dueDay],
-      );
+    if (card) await saveCard(tx, accountId, card);
     else await tx.runAsync('DELETE FROM credit_cards WHERE accountId = ?', [accountId]);
     if (isInvestmentAccount(input))
       await tx.runAsync('INSERT OR IGNORE INTO investments (accountId) VALUES (?)', [accountId]);
   });
   notifyDataChanged();
+}
+
+async function saveCard(tx: SqlTransaction, accountId: number, card: CreditCardSettings) {
+  const stored = await tx.getFirstAsync<CreditCardSettings & { accountId: number }>(
+    'SELECT * FROM credit_cards WHERE accountId = ?',
+    [accountId],
+  );
+  if (!stored) {
+    await tx.runAsync(
+      'INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
+      [accountId, card.parentAccountId, card.statementDay, card.dueDay],
+    );
+    return;
+  }
+  await tx.runAsync('UPDATE credit_cards SET parentAccountId = ? WHERE accountId = ?', [
+    card.parentAccountId,
+    accountId,
+  ]);
+  const dates = (await readCardDates(tx))(stored);
+  await saveCardDates(tx, accountId, changeUsualDays(dates, card, epochDay(new Date())));
 }
 
 type SqlTransaction = Parameters<
