@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing';
 import { database, favoriteAccountIdSql } from '@/lib/database';
 import { restoreLegsRows } from '@/lib/backup-restore';
 import { restoreLegacyRows } from '@/lib/backup-v1-restore';
-import { backupV2Tables, backupV3Tables, type BackupV2, type BackupV3 } from '@/lib/backup-v2';
+import { tablesByVersion, type BackupV4, type LegsBackup } from '@/lib/backup-v2';
 import { legOrder } from '@/lib/ledger-store';
 import { readAll } from '@/lib/read-all';
 import type { BackupDocuments, BackupStore } from '@/lib/backup';
@@ -33,12 +33,20 @@ function selectBackupRows({
 export const backupStore: BackupStore = {
   async snapshot() {
     const db = await database();
-    let snapshot!: BackupV2 | BackupV3;
+    let snapshot!: LegsBackup;
     await db.withExclusiveTransactionAsync(async (tx) => {
-      const hasV3 =
-        !!(await tx.getFirstAsync('SELECT 1 FROM investments LIMIT 1')) ||
-        !!(await tx.getFirstAsync('SELECT 1 FROM accounts WHERE archived = 1 LIMIT 1'));
-      const backupTables = hasV3 ? backupV3Tables : backupV2Tables;
+      const { v3Row, v4Row } = await readAll({
+        v3Row: tx.getFirstAsync(
+          `SELECT 1 FROM investments
+          UNION ALL SELECT 1 FROM accounts WHERE archived = 1 LIMIT 1`,
+        ),
+        v4Row: tx.getFirstAsync(
+          `SELECT 1 FROM card_earlier_days
+          UNION ALL SELECT 1 FROM card_changed_statements LIMIT 1`,
+        ),
+      });
+      const v3OrV2 = v3Row ? 3 : 2;
+      const schemaVersion = v4Row ? 4 : v3OrV2;
       const { favorite, displayRate, tables } = await readAll({
         favorite: tx.getFirstAsync<{ id: number | null }>(`SELECT ${favoriteAccountIdSql} AS id`),
         displayRate: tx.getFirstAsync<{ value: string }>(
@@ -46,14 +54,14 @@ export const backupStore: BackupStore = {
         ),
         tables: readAll(
           Object.fromEntries(
-            Object.entries(backupTables).map(([name, table]) => [
+            Object.entries(tablesByVersion[schemaVersion]).map(([name, table]) => [
               name,
               tx.getAllAsync(selectBackupRows(table)),
             ]),
           ),
         ),
       });
-      const rows = tables as Omit<BackupV3, 'schemaVersion' | 'settings'>;
+      const rows = tables as Omit<BackupV4, 'schemaVersion' | 'settings'>;
       const accountRows = rows.accounts.map(({ archived, ...rest }) =>
         archived ? { ...rest, archived: true } : rest,
       );
@@ -65,15 +73,13 @@ export const backupStore: BackupStore = {
         favoriteAccountId: favorite?.id ?? null,
         displayRate: displayRate ? JSON.parse(displayRate.value) : null,
       };
-      snapshot = hasV3
-        ? { schemaVersion: 3, ...rows, accounts: accountRows, transactions, settings }
-        : {
-            schemaVersion: 2,
-            ...(rows as unknown as Omit<BackupV2, 'schemaVersion' | 'settings'>),
-            accounts: accountRows,
-            transactions,
-            settings,
-          };
+      snapshot = {
+        schemaVersion,
+        ...rows,
+        accounts: accountRows,
+        transactions,
+        settings,
+      } as LegsBackup;
     });
     return snapshot;
   },

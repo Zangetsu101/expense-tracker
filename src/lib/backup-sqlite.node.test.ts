@@ -10,8 +10,8 @@ import { resolveSource } from '../test/node-source-resolve.ts';
 import { type AccountKind, emptyCardSettings } from './account-kind.ts';
 import type { AccountInput } from './accounts.ts';
 import type { BackupV1 } from './backup-v1.ts';
-import type { BackupV2 } from './backup-v2.ts';
-import type { Backup, LegsBackup } from './backup.ts';
+import type { BackupV2, LegsBackup } from './backup-v2.ts';
+import type { Backup } from './backup.ts';
 
 const sql = new DatabaseSync(':memory:');
 const adapter = expoConnection(sql);
@@ -1073,5 +1073,55 @@ test('a v3 backup clears a Credit Card parent that fails the card payer rule', a
       (await backupStore.snapshot()).creditCards.find((c) => c.accountId === 2),
     );
     assert.equal(restoredCard.parentAccountId, null, label);
+  }
+});
+
+test('a backup with changed statement dates is v4 and restores them', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 29, 12) });
+  const { createAccount, listManagedAccounts, updateAccount } = await import('./accounts.ts');
+  const { saveStatement } = await import('./credit-cards.ts');
+  const day = (text: string) => Date.parse(text) / 86400000;
+  const december = 2026 * 12 + 11;
+  const visa = (statementDay: number): AccountInput => ({
+    name: 'Dates Visa',
+    currencyCode: 'BDT',
+    openingBalance: '0',
+    kind: 'CREDIT_CARD',
+    card: { parentAccountId: null, statementDay, dueDay: 5 },
+  });
+  const addVisa = async () => {
+    await restoreText(v2File());
+    await createAccount(visa(20));
+    assert.equal((await backupStore.snapshot()).schemaVersion, 2);
+    return required((await listManagedAccounts()).find(({ name }) => name === 'Dates Visa')).id;
+  };
+  const cases = [
+    {
+      change: (id: number) =>
+        saveStatement(id, {
+          month: december,
+          statementDate: day('2026-12-23'),
+          dueDate: day('2027-01-05'),
+        }),
+      row: { month: december, statementDate: day('2026-12-23'), dueDate: null },
+    },
+    {
+      change: (id: number) => updateAccount(id, visa(28)),
+      row: { beforeMonth: december + 1, statementDay: 20, dueDay: 5 },
+    },
+  ];
+  for (const { change, row } of cases) {
+    const accountId = await addVisa();
+    await change(accountId);
+    const backup = await backupStore.snapshot();
+    assert.equal(backup.schemaVersion, 4);
+    assert.deepEqual(
+      [...backup.cardChangedStatements, ...backup.cardEarlierDays],
+      [{ accountId, ...row }],
+    );
+    await restoreText(v2File());
+    assert.equal((await backupStore.snapshot()).schemaVersion, 2);
+    await restoreText(encodeBackup(backup));
+    assert.deepEqual(await backupStore.snapshot(), backup);
   }
 });

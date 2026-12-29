@@ -85,6 +85,7 @@ export type CardContext = {
   reset: () => void;
   onOpenPeriod: () => void;
   onSettle: (account: DeckAccount) => void;
+  onEditDates: (card: DeckCreditCard) => void;
   onShowAccount: (accountId: number) => void;
   onCards: (cards: DeckCreditCard[]) => void;
   allCurrencies: string[];
@@ -187,7 +188,11 @@ function HomeCard({
       )}
       {amount}
       {creditCard ? (
-        <CreditCardBody creditCard={creditCard} onSettle={() => context.onSettle(creditCard)} />
+        <CreditCardBody
+          creditCard={creditCard}
+          onSettle={() => context.onSettle(creditCard)}
+          onEditDates={() => context.onEditDates(creditCard)}
+        />
       ) : (
         <>
           <AfterCards
@@ -241,7 +246,7 @@ const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['
 
 /** When the Bill is due. Without a statement day, it also says why nothing waits to be billed. */
 function BillDue({ bill }: { bill: CardBill }) {
-  const noStatementDay = bill.statementDate === null;
+  const noStatementDay = bill.statements === null;
   if (bill.dueDate === null)
     return noStatementDay ? 'All owed is billed · no statement day set' : 'No due day set';
   const after = noStatementDay ? ' · no statement day set' : '';
@@ -258,7 +263,6 @@ function BillDue({ bill }: { bill: CardBill }) {
 
 function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: DeckCreditCard }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
-  const { statementDate } = bill;
   const phase = billPhase(bill);
   if (phase.phase === 'none-yet')
     return (
@@ -268,7 +272,7 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
         detail={`First statement ${shortDay(phase.firstStatementDate)}`}
       />
     );
-  const label = statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`;
+  const label = bill.statements ? `Bill ${shortDay(bill.statements.last.statementDate)}` : 'Bill';
   if (phase.phase === 'settled')
     return (
       <BillRow
@@ -295,18 +299,41 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
   );
 }
 
+function CardAction({
+  label,
+  text,
+  onPress,
+}: {
+  label: string;
+  text: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{ minHeight: 40, justifyContent: 'center' }}
+    >
+      <Text style={{ color: c.accent, fontWeight: '700' }}>{text}</Text>
+    </Pressable>
+  );
+}
+
 function CreditCardBody({
   creditCard,
   onSettle,
+  onEditDates,
 }: {
   creditCard: DeckCreditCard;
   onSettle: () => void;
+  onEditDates: () => void;
 }) {
   const { bill } = creditCard;
   return (
     <View style={{ gap: 8 }}>
       <BillPhaseRow creditCard={creditCard} />
-      {bill.nextStatementDate !== null && (
+      {bill.statements && (
         <>
           <View
             style={{ height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' }}
@@ -318,20 +345,22 @@ function CreditCardBody({
                 {formatBalance(bill.unbilledMinor, creditCard.currencyCode)}
               </Text>
             }
-            detail={`Statement ${shortDay(bill.nextStatementDate)}`}
+            detail={`Statement ${shortDay(bill.statements.next.statementDate)}`}
           />
         </>
       )}
-      {bill.owedMinor > 0 && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Settle ${creditCard.name}`}
-          onPress={onSettle}
-          style={{ minHeight: 40, justifyContent: 'center' }}
-        >
-          <Text style={{ color: c.accent, fontWeight: '700' }}>Settle</Text>
-        </Pressable>
-      )}
+      <View style={{ flexDirection: 'row', gap: 24 }}>
+        {bill.owedMinor > 0 && (
+          <CardAction label={`Settle ${creditCard.name}`} text="Settle" onPress={onSettle} />
+        )}
+        {bill.statements && (
+          <CardAction
+            label={`Edit dates of ${creditCard.name}`}
+            text="Edit dates"
+            onPress={onEditDates}
+          />
+        )}
+      </View>
     </View>
   );
 }

@@ -112,10 +112,10 @@ export function CardsList({
           >
             {billLine(card)}
           </Text>
-          {card.bill.nextStatementDate !== null && (
+          {card.bill.statements && (
             <Text style={{ color: theme.colors.muted }}>
               {formatBalance(card.bill.unbilledMinor, card.currencyCode)} not billed yet · statement{' '}
-              {shortDay(card.bill.nextStatementDate)}
+              {shortDay(card.bill.statements.next.statementDate)}
             </Text>
           )}
         </>

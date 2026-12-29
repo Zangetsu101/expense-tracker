@@ -14,6 +14,12 @@ export const emptyCardSettings: CreditCardSettings = {
   dueDay: null,
 };
 
+export const isValidOptionalCardDay = (day: number | null) =>
+  day === null || (Number.isInteger(day) && day >= 1 && day <= 31);
+
+export const hasValidDays = ({ statementDay, dueDay }: CreditCardSettings) =>
+  isValidOptionalCardDay(statementDay) && isValidOptionalCardDay(dueDay);
+
 export type AccountKind =
   { kind: 'LIQUID' } | { kind: 'CREDIT_CARD'; card: CreditCardSettings } | { kind: 'INVESTMENT' };
 

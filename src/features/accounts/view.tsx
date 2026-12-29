@@ -8,7 +8,14 @@ import { FormButton, FormInput, JoinedChoice } from '@/components/form-controls'
 import { Skeleton } from '@/components/loading';
 import { SectionFrame } from '@/components/section-frame';
 import { SheetKeyboardAvoidingView } from '@/components/sheet-keyboard-avoiding-view';
-import { cardSettings, emptyCardSettings, type CreditCardSettings } from '@/lib/account-kind';
+import {
+  cardSettings,
+  emptyCardSettings,
+  hasValidDays,
+  isValidOptionalCardDay,
+  type CreditCardSettings,
+} from '@/lib/account-kind';
+import type { CardDayNotes } from './card-day-notes';
 import type { ManagedAccount } from '@/lib/accounts';
 import { isCardPayer } from '@/lib/card-payer';
 import { isFavoriteCandidate } from '@/lib/favorite-account';
@@ -1225,8 +1232,22 @@ export function ArchivedAccountSheet({
   );
 }
 
+function DayNote({ day, note }: { day: number | null; note?: string }) {
+  const valid = isValidOptionalCardDay(day);
+  if (valid && !note) return null;
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={{ color: valid ? colors.muted : colors.negative }}
+    >
+      {valid ? note : 'Enter a day from 1 to 31.'}
+    </Text>
+  );
+}
+
 export function AddAccountSheet({
   form,
+  dayNotes,
   onChange,
   pending,
   error,
@@ -1238,6 +1259,7 @@ export function AddAccountSheet({
 }: {
   accounts: ManagedAccount[];
   form: AccountForm;
+  dayNotes?: CardDayNotes;
   onChange: (form: AccountForm) => void;
   pending: boolean;
   error?: string;
@@ -1376,6 +1398,7 @@ export function AddAccountSheet({
                 editable={!pending}
                 onChangeText={(value) => changeCard({ statementDay: value ? Number(value) : null })}
               />
+              <DayNote day={card.statementDay} note={dayNotes?.statement} />
               <FormInput
                 accessibilityLabel="Due day"
                 placeholder="Due day · optional (1–31)"
@@ -1384,6 +1407,7 @@ export function AddAccountSheet({
                 editable={!pending}
                 onChangeText={(value) => changeCard({ dueDay: value ? Number(value) : null })}
               />
+              <DayNote day={card.dueDay} note={dayNotes?.due} />
             </>
           )}
           {helperText && <Text style={{ color: colors.muted }}>{helperText}</Text>}
@@ -1392,7 +1416,12 @@ export function AddAccountSheet({
               {error}
             </Text>
           )}
-          <FormButton label={submitLabel} loading={pending} onPress={onSave} />
+          <FormButton
+            label={submitLabel}
+            loading={pending}
+            disabled={!!card && !hasValidDays(card)}
+            onPress={onSave}
+          />
           {onArchive && (
             <FormButton
               label={kind === 'INVESTMENT' ? 'Archive investment' : 'Archive account'}

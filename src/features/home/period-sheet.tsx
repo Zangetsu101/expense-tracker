@@ -1,5 +1,6 @@
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { AppSheet } from '@/components/app-sheet';
+import { StepButton } from '@/components/step-button';
 import { theme } from '@/theme';
 import { homeRanges, maxMonthStart, type PeriodSetting } from './period.ts';
 
@@ -133,38 +134,5 @@ export function PeriodSheet({
         )}
       </View>
     </AppSheet>
-  );
-}
-
-function StepButton({
-  label,
-  text,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  text: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: c.raised,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <Text style={{ color: c.text, fontSize: 20 }}>{text}</Text>
-    </Pressable>
   );
 }

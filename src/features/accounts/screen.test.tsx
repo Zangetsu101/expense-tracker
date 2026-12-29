@@ -417,6 +417,41 @@ test('convert an imported Account without changing its signed opening balance an
   });
 });
 
+test('new days of a card show their next statements and Bills, and a day that is not valid cannot be saved', async () => {
+  const user = userEvent.setup();
+  await replaceAccounts(creditCard('Visa', null, '-70', { statementDay: 20, dueDay: 5 }));
+  await renderWithQueries(
+    <QueryTimeContext value={day1}>
+      <AccountsScreen />
+    </QueryTimeContext>,
+  );
+  const type = async (label: string, text: string) => {
+    await user.clear(screen.getByLabelText(label));
+    await user.type(screen.getByLabelText(label), text);
+  };
+  await user.press(await screen.findByRole('button', { name: 'Visa' }));
+  await user.press(screen.getByRole('button', { name: 'Edit details' }));
+  expect(screen.queryByText(/statement stays|Bill is due/)).not.toBeOnTheScreen();
+  await type('Statement day', '28');
+  expect(
+    await screen.findByText('The 20 Oct statement stays. Next statements: 28 Nov, then 28 Dec.'),
+  ).toBeOnTheScreen();
+  await type('Due day', '12');
+  expect(
+    screen.getByText('The 20 Oct Bill stays due 5 Nov. The next Bill is due 12 Dec.'),
+  ).toBeOnTheScreen();
+  await type('Due day', '32');
+  expect(screen.getByText('Enter a day from 1 to 31.')).toBeOnTheScreen();
+  expect(screen.getByText(/statement stays/)).toBeOnTheScreen();
+  expect(screen.queryByText(/Bill is due/)).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Save account' })).toBeDisabled();
+  await type('Due day', '12');
+  await type('Statement day', '0');
+  expect(screen.getByText('Enter a day from 1 to 31.')).toBeOnTheScreen();
+  expect(screen.queryByText(/statement stays|Bill is due/)).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Save account' })).toBeDisabled();
+});
+
 test('editing a Credit Card shows its settings, keeps its days across kind changes, and saves an Account without them', async () => {
   const user = userEvent.setup();
   const [cash] = await replaceAccounts(liquid('Cash', '15'));

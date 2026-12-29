@@ -4,13 +4,17 @@ import {
   isInvestmentAccount,
   isLiquidAccount,
   queryAccounts,
+  hasValidDays,
   type AccountKind,
   type AccountKindName,
+  type CreditCardSettings,
 } from './account-kind.ts';
 import type { ArchiveRow } from './account-archive.ts';
+import { changeUsualDays } from './card-dates.ts';
+import { updateCardDates } from './card-dates-store.ts';
 import { cardPayerSql } from './card-payer.ts';
 import { notifyDataChanged } from './data-changes.ts';
-import { database, isFavoriteSql, setFavoriteAccount } from './database';
+import { database, epochDay, isFavoriteSql, setFavoriteAccount } from './database';
 import { favoriteCandidateSql, saveFavoriteIfNone } from './favorite-account.ts';
 
 export type ManagedAccount = {
@@ -70,9 +74,8 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a three-letter currency code.');
   const openingBalanceMinor = parseOpeningBalance(input.openingBalance);
   const card = cardSettings(input);
-  for (const day of [card?.statementDay, card?.dueDay])
-    if (day != null && (!Number.isInteger(day) || day < 1 || day > 31))
-      throw new Error('Statement and due days must be between 1 and 31.');
+  if (card && !hasValidDays(card))
+    throw new Error('Statement and due days must be between 1 and 31.');
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     if (id !== undefined) {
@@ -121,16 +124,28 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
     }
     if (!isInvestmentAccount(input))
       await tx.runAsync('DELETE FROM investments WHERE accountId = ?', [accountId]);
-    if (card)
-      await tx.runAsync(
-        'INSERT OR REPLACE INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
-        [accountId, card.parentAccountId, card.statementDay, card.dueDay],
-      );
+    if (card) await saveCard(tx, accountId, card);
     else await tx.runAsync('DELETE FROM credit_cards WHERE accountId = ?', [accountId]);
     if (isInvestmentAccount(input))
       await tx.runAsync('INSERT OR IGNORE INTO investments (accountId) VALUES (?)', [accountId]);
   });
   notifyDataChanged();
+}
+
+async function saveCard(tx: SqlTransaction, accountId: number, card: CreditCardSettings) {
+  const { changes } = await tx.runAsync(
+    'UPDATE credit_cards SET parentAccountId = ? WHERE accountId = ?',
+    [card.parentAccountId, accountId],
+  );
+  if (changes === 0) {
+    await tx.runAsync(
+      'INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
+      [accountId, card.parentAccountId, card.statementDay, card.dueDay],
+    );
+    return;
+  }
+  const today = epochDay(new Date());
+  await updateCardDates(tx, accountId, (dates) => changeUsualDays(dates, card, today));
 }
 
 type SqlTransaction = Parameters<

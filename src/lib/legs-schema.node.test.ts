@@ -260,3 +260,18 @@ test('the archive migration adds archived = 0 to v2 databases and clears favorit
     undefined,
   );
 });
+
+test('a start of the new app adds the card date tables to an existing database', async () => {
+  const sql = fixture(true);
+  sql.exec(`DROP TRIGGER delete_card_dates;
+    DROP TABLE card_earlier_days;
+    DROP TABLE card_changed_statements;
+    PRAGMA user_version = ${LEGS_SCHEMA_VERSION}`);
+  await openLedger(expoQueries(sql));
+  sql.exec(`INSERT INTO card_earlier_days VALUES (2, 24324, 20, 5);
+    INSERT INTO card_changed_statements VALUES (2, 24323, 20810, NULL)`);
+  assert.equal(count(sql, 'SELECT COUNT(*) FROM accounts'), 2);
+  sql.exec('DELETE FROM credit_cards WHERE accountId = 2');
+  assert.equal(count(sql, 'SELECT COUNT(*) FROM card_earlier_days'), 0);
+  assert.equal(count(sql, 'SELECT COUNT(*) FROM card_changed_statements'), 0);
+});

@@ -46,6 +46,13 @@ An Income Transaction that a Liquid Account receives from an Investment. The Div
 **Bill**:
 The amount owed at the most recent statement date, reduced by subsequent payments and refunds. Without a statement day, the Bill is all currently owed. Purchases after the statement are not billed yet.
 
+**Statement date**:
+The date on which a Credit Card closes a statement. A Credit Card has one statement for each calendar month. The date comes from the usual statement day, unless the user changed the date of that month.
+_Avoid_: Bill date, cycle date
+
+**Due date**:
+The date by which the user must pay a Bill. It is the first due day after the Statement date, unless the user changed the date of that month.
+
 **Settlement**:
 A Transfer into a Credit Card that reduces what is owed, without adding spending.
 

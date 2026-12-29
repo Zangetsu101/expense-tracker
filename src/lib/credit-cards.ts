@@ -1,9 +1,21 @@
 import type { CreditCardSettings } from './account-kind.ts';
+import {
+  changeStatement,
+  recentStatements,
+  resetStatement,
+  usualDateInMonth,
+  type CardDates,
+  type RecentStatements,
+  type StatementDates,
+} from './card-dates.ts';
+import { readCardDatesLookup, updateCardDates } from './card-dates-store.ts';
+import { notifyDataChanged } from './data-changes.ts';
 import { database, epochDay } from './database.ts';
+import { monthIndex, type MonthIndex } from './periods.ts';
 
-/** The settings of one Credit Card, with the id of its Account. */
-export type CreditCardRow = CreditCardSettings & { accountId: number };
-export type CardMovement = { date: number; changeMinor: number };
+/** The settings and dates of one Credit Card, with the id of its Account. */
+export type CreditCardRow = CreditCardSettings & CardDates & { accountId: number };
+type CardMovement = { date: number; changeMinor: number };
 export type CardBill = CreditCardRow & {
   billMinor: number;
   owedMinor: number;
@@ -13,9 +25,9 @@ export type CardBill = CreditCardRow & {
   statementMinor: number;
   /** True when no opening amount and no Transaction falls on or before the statement date. */
   beforeFirstStatement: boolean;
-  statementDate: number | null;
-  nextStatementDate: number | null;
   dueDate: number | null;
+  /** The statements around today, or null when the card has no statement day. */
+  statements: RecentStatements | null;
   overdue: boolean;
 };
 
@@ -30,18 +42,15 @@ export type BillPhase =
   | { phase: 'settled'; statementDate: number };
 
 export function billPhase(bill: CardBill): BillPhase {
-  const { statementDate, nextStatementDate } = bill;
-  if (statementDate === null || nextStatementDate === null || bill.billMinor > 0)
-    return { phase: 'open' };
+  const { statements } = bill;
+  if (!statements || bill.billMinor > 0) return { phase: 'open' };
   return bill.beforeFirstStatement
-    ? { phase: 'none-yet', firstStatementDate: nextStatementDate }
-    : { phase: 'settled', statementDate };
+    ? { phase: 'none-yet', firstStatementDate: statements.next.statementDate }
+    : { phase: 'settled', statementDate: statements.last.statementDate };
 }
 
-function monthDay(year: number, month: number, day: number) {
-  const last = new Date(year, month + 1, 0).getDate();
-  return epochDay(new Date(year, month, Math.min(day, last)));
-}
+const dueDateThisMonth = ({ dueDay }: CreditCardSettings, today: number) =>
+  dueDay === null ? null : usualDateInMonth(monthIndex(today), dueDay);
 
 export function calculateCardBill(
   settings: CreditCardRow,
@@ -49,12 +58,8 @@ export function calculateCardBill(
   movements: CardMovement[],
   today: number,
 ): CardBill {
-  const now = new Date(today * 86400000);
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  let statementDate = settings.statementDay ? monthDay(year, month, settings.statementDay) : null;
-  if (statementDate !== null && statementDate > today)
-    statementDate = monthDay(year, month - 1, settings.statementDay!);
+  const statements = recentStatements(settings, today);
+  const statementDate = statements?.last.statementDate ?? null;
   let balance = openingBalanceMinor;
   let statementBalance = openingBalanceMinor;
   let payments = 0;
@@ -67,27 +72,12 @@ export function calculateCardBill(
       beforeFirstStatement = false;
     } else if (movement.changeMinor > 0) payments += movement.changeMinor;
   }
-  let nextStatementDate: number | null = null;
-  if (statementDate !== null) {
-    const anchor = new Date(statementDate * 86400000);
-    nextStatementDate = monthDay(
-      anchor.getUTCFullYear(),
-      anchor.getUTCMonth() + 1,
-      settings.statementDay!,
-    );
-  }
   const owedMinor = Math.max(0, -balance);
   const billMinor =
     statementDate === null
       ? owedMinor
       : Math.min(owedMinor, Math.max(0, -statementBalance - payments));
-  let dueDate: number | null = null;
-  if (settings.dueDay) {
-    const anchor = new Date((statementDate ?? today) * 86400000);
-    dueDate = monthDay(anchor.getUTCFullYear(), anchor.getUTCMonth(), settings.dueDay);
-    if (statementDate !== null && dueDate <= statementDate)
-      dueDate = monthDay(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, settings.dueDay);
-  }
+  const dueDate = statements ? statements.last.dueDate : dueDateThisMonth(settings, today);
   return {
     ...settings,
     billMinor,
@@ -96,32 +86,72 @@ export function calculateCardBill(
     creditMinor: Math.max(0, balance),
     statementMinor: statementDate === null ? 0 : Math.max(0, -statementBalance),
     beforeFirstStatement,
-    statementDate,
-    nextStatementDate,
     dueDate,
+    statements,
     overdue: billMinor > 0 && dueDate !== null && today > dueDate,
   };
 }
 
-export async function creditCardBills(today = epochDay(new Date())): Promise<CardBill[]> {
-  const db = await database();
-  const settings = await db.getAllAsync<CreditCardRow & { openingBalanceMinor: number }>(
-    'SELECT c.*, a.openingBalanceMinor FROM credit_cards c JOIN accounts a ON a.id = c.accountId',
-  );
+type Queries = Pick<Awaited<ReturnType<typeof database>>, 'getAllAsync'>;
+
+/** What the Bills of Credit Cards come from: the settings, the dates and the Transactions. */
+export type CardHistory = {
+  card: CreditCardRow;
+  openingBalanceMinor: number;
+  movements: CardMovement[];
+};
+
+async function readCardHistories(db: Queries, today: number): Promise<CardHistory[]> {
+  const settings = await db.getAllAsync<
+    CreditCardSettings & { accountId: number; openingBalanceMinor: number }
+  >('SELECT c.*, a.openingBalanceMinor FROM credit_cards c JOIN accounts a ON a.id = c.accountId');
   if (!settings.length) return [];
-  const movements = await db.getAllAsync<{ accountId: number; date: number; changeMinor: number }>(
-    `SELECT l.accountId, t.date, l.amountMinor AS changeMinor
-    FROM credit_cards c JOIN legs l ON l.accountId = c.accountId
-    JOIN transactions t ON t.id = l.transactionId
-    WHERE t.date <= ?`,
-    [today],
-  );
-  return settings.map(({ openingBalanceMinor, ...card }) =>
-    calculateCardBill(
-      card,
-      openingBalanceMinor,
-      movements.filter((row) => row.accountId === card.accountId),
-      today,
+  const [movements, datesOf] = await Promise.all([
+    db.getAllAsync<CardMovement & { accountId: number }>(
+      `SELECT l.accountId, t.date, l.amountMinor AS changeMinor
+      FROM credit_cards c JOIN legs l ON l.accountId = c.accountId
+      JOIN transactions t ON t.id = l.transactionId
+      WHERE t.date <= ?`,
+      [today],
     ),
+    readCardDatesLookup(db),
+  ]);
+  return settings.map(({ openingBalanceMinor, ...card }) => ({
+    card: { ...card, ...datesOf(card) },
+    openingBalanceMinor,
+    movements: movements.filter((row) => row.accountId === card.accountId),
+  }));
+}
+
+export async function creditCardBills(today = epochDay(new Date())): Promise<CardBill[]> {
+  const histories = await readCardHistories(await database(), today);
+  return histories.map(({ card, openingBalanceMinor, movements }) =>
+    calculateCardBill(card, openingBalanceMinor, movements, today),
   );
 }
+
+/** Reads one Credit Card, so that a screen can calculate its Bill for other statement dates. */
+export async function cardHistory(accountId: number, today: number): Promise<CardHistory> {
+  const histories = await readCardHistories(await database(), today);
+  const history = histories.find(({ card }) => card.accountId === accountId);
+  if (!history) throw new Error('Credit Card not found.');
+  return history;
+}
+
+export const billWithDates = (
+  { card, openingBalanceMinor, movements }: CardHistory,
+  dates: CardDates,
+  today: number,
+) => calculateCardBill({ ...card, ...dates }, openingBalanceMinor, movements, today);
+
+async function updateDates(accountId: number, change: (dates: CardDates) => CardDates) {
+  const db = await database();
+  await db.withExclusiveTransactionAsync((tx) => updateCardDates(tx, accountId, change));
+  notifyDataChanged();
+}
+
+export const saveStatement = (accountId: number, statement: StatementDates) =>
+  updateDates(accountId, (dates) => changeStatement(dates, statement));
+
+export const saveStatementReset = (accountId: number, month: MonthIndex) =>
+  updateDates(accountId, (dates) => resetStatement(dates, month));
