@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { FormButton, FormInput } from '@/components/form-controls';
-import { renamePerson } from '@/lib/lending';
+import { renamePerson, type Person } from '@/lib/lending';
 import type { LendingTotal } from '@/lib/lending-totals';
 import { formatBalance } from '@/lib/transaction-format';
+import { useWrite } from '@/lib/use-write';
 import { personLedgerQuery } from './queries.ts';
 import { WriteOffForm } from './write-off-form.tsx';
 import {
@@ -61,43 +62,115 @@ function Balance({ total, onPress }: { total: LendingTotal; onPress: () => void 
   );
 }
 
+function RenameSheet({
+  person,
+  onRenamed,
+  onClose,
+}: {
+  person: Person;
+  onRenamed: (person: Person) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(person.name);
+  const { pending, error, run } = useWrite();
+  return (
+    <LedgerSheet dismiss={onClose} pending={pending}>
+      <Heading>Rename</Heading>
+      <FormInput
+        accessibilityLabel="Person name"
+        value={name}
+        onChangeText={setName}
+        editable={!pending}
+      />
+      {error && (
+        <Text accessibilityRole="alert" style={{ color: colors.warning }}>
+          {error}
+        </Text>
+      )}
+      <FormButton
+        label="Save name"
+        loading={pending}
+        disabled={!name.trim()}
+        onPress={() => run(() => renamePerson(person.id, name), onRenamed)}
+      />
+    </LedgerSheet>
+  );
+}
+
+function BalanceSheet({
+  person,
+  total,
+  onClose,
+}: {
+  person: Person;
+  total: LendingTotal;
+  onClose: () => void;
+}) {
+  const [writingOff, setWritingOff] = useState(false);
+  const write = useWrite();
+  const lent = total.direction === 'LENT';
+  const writeOffTitle = lent ? 'Write off what they owe' : 'Write off what you owe';
+  function quickAdd(action: 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY') {
+    onClose();
+    router.push({
+      pathname: '/quick-add',
+      params: { personId: person.id, mode: 'PERSON', action, currency: total.currencyCode },
+    });
+  }
+  return (
+    <LedgerSheet dismiss={onClose} pending={write.pending}>
+      {writingOff ? (
+        <>
+          <Heading>{writeOffTitle}</Heading>
+          <Muted>
+            {person.name} · {total.currencyCode} · no Account movement
+          </Muted>
+          <WriteOffForm
+            personId={person.id}
+            kind={lent ? 'WRITE_OFF_LENT' : 'WRITE_OFF_BORROWED'}
+            currency={total.currencyCode}
+            initialAmount={total.outstandingMinor}
+            sheetWrite={write}
+            onSaved={onClose}
+          />
+        </>
+      ) : (
+        <>
+          <Heading>
+            {lent ? 'Owes you' : 'You owe'} · {total.currencyCode}
+          </Heading>
+          <Muted>{formatBalance(total.outstandingMinor, total.currencyCode)}</Muted>
+          {!!total.outstandingMinor && (
+            <SheetAction
+              label={lent ? 'Receive repayment' : 'Repay'}
+              onPress={() => quickAdd(lent ? 'RECEIVE_REPAYMENT' : 'REPAY')}
+            />
+          )}
+          <SheetAction
+            label={lent ? 'Lend more' : 'Borrow more'}
+            onPress={() => quickAdd(lent ? 'LEND' : 'BORROW')}
+          />
+          {!!total.outstandingMinor && (
+            <SheetAction label={writeOffTitle} accent onPress={() => setWritingOff(true)} />
+          )}
+        </>
+      )}
+    </LedgerSheet>
+  );
+}
+
 function PersonLedger({ personId }: { personId: number }) {
   const client = useQueryClient();
   const query = personLedgerQuery(personId);
   const { data, error, isFetching, refetch } = useSuspenseQuery(query);
   const { person, entries, totals } = data;
-  const [balance, setBalance] = useState<LendingTotal>();
-  const [sheet, setSheet] = useState<'balance' | 'write-off' | 'rename'>();
+  const [sheet, setSheet] = useState<LendingTotal | 'rename'>();
   const [menu, setMenu] = useState(false);
-  const [name, setName] = useState('');
-  const [pending, setPending] = useState(false);
-  const [writeError, setWriteError] = useState('');
-  const saving = useRef(false);
-  const lent = balance?.direction === 'LENT';
-  const writeOffTitle = lent ? 'Write off what they owe' : 'Write off what you owe';
-  function quickAdd(action: 'LEND' | 'BORROW' | 'RECEIVE_REPAYMENT' | 'REPAY') {
-    setSheet(undefined);
-    router.push({
-      pathname: '/quick-add',
-      params: { personId, mode: 'PERSON', action, currency: balance?.currencyCode },
-    });
-  }
-  async function rename() {
-    if (saving.current) return;
-    saving.current = true;
-    setPending(true);
-    setWriteError('');
-    try {
-      const updated = await renamePerson(person.id, name);
-      client.setQueryData(query.queryKey, (current) => current && { ...current, person: updated });
-      router.setParams({ name: updated.name });
-      setSheet(undefined);
-    } catch (cause) {
-      setWriteError(String(cause));
-    } finally {
-      saving.current = false;
-      setPending(false);
-    }
+  const closeSheet = () => setSheet(undefined);
+  function showRenamed(updated: Person) {
+    client.setQueryData(query.queryKey, (current) => current && { ...current, person: updated });
+    router.setParams({ name: updated.name });
+    closeSheet();
   }
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -141,13 +214,7 @@ function PersonLedger({ personId }: { personId: number }) {
                     .map((total, index) => (
                       <View key={`${total.direction}:${total.currencyCode}`} style={{ gap: 12 }}>
                         {index > 0 && <View style={divider} />}
-                        <Balance
-                          total={total}
-                          onPress={() => {
-                            setBalance(total);
-                            setSheet('balance');
-                          }}
-                        />
+                        <Balance total={total} onPress={() => setSheet(total)} />
                       </View>
                     ))}
                 </View>
@@ -193,77 +260,17 @@ function PersonLedger({ personId }: { personId: number }) {
               label="Rename"
               onPress={() => {
                 setMenu(false);
-                setName(person.name);
-                setWriteError('');
                 setSheet('rename');
               }}
             />
           </View>
         </View>
       )}
-      {sheet && (
-        <LedgerSheet dismiss={() => setSheet(undefined)} pending={pending}>
-          {sheet === 'rename' ? (
-            <>
-              <Heading>Rename</Heading>
-              <FormInput
-                accessibilityLabel="Person name"
-                value={name}
-                onChangeText={setName}
-                editable={!pending}
-              />
-              {!!writeError && (
-                <Text accessibilityRole="alert" style={{ color: colors.warning }}>
-                  {writeError}
-                </Text>
-              )}
-              <FormButton
-                label="Save name"
-                loading={pending}
-                disabled={!name.trim()}
-                onPress={() => void rename()}
-              />
-            </>
-          ) : (
-            balance &&
-            (sheet === 'balance' ? (
-              <>
-                <Heading>
-                  {lent ? 'Owes you' : 'You owe'} · {balance.currencyCode}
-                </Heading>
-                <Muted>{formatBalance(balance.outstandingMinor, balance.currencyCode)}</Muted>
-                {!!balance.outstandingMinor && (
-                  <SheetAction
-                    label={lent ? 'Receive repayment' : 'Repay'}
-                    onPress={() => quickAdd(lent ? 'RECEIVE_REPAYMENT' : 'REPAY')}
-                  />
-                )}
-                <SheetAction
-                  label={lent ? 'Lend more' : 'Borrow more'}
-                  onPress={() => quickAdd(lent ? 'LEND' : 'BORROW')}
-                />
-                {!!balance.outstandingMinor && (
-                  <SheetAction label={writeOffTitle} accent onPress={() => setSheet('write-off')} />
-                )}
-              </>
-            ) : (
-              <>
-                <Heading>{writeOffTitle}</Heading>
-                <Muted>
-                  {person.name} · {balance.currencyCode} · no Account movement
-                </Muted>
-                <WriteOffForm
-                  personId={person.id}
-                  kind={lent ? 'WRITE_OFF_LENT' : 'WRITE_OFF_BORROWED'}
-                  currency={balance.currencyCode}
-                  initialAmount={balance.outstandingMinor}
-                  onSavingChange={setPending}
-                  onSaved={() => setSheet(undefined)}
-                />
-              </>
-            ))
-          )}
-        </LedgerSheet>
+      {sheet === 'rename' && (
+        <RenameSheet person={person} onRenamed={showRenamed} onClose={closeSheet} />
+      )}
+      {typeof sheet === 'object' && (
+        <BalanceSheet person={person} total={sheet} onClose={closeSheet} />
       )}
     </View>
   );

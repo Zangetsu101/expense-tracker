@@ -1,4 +1,4 @@
-import { use, useDeferredValue, useState, useTransition, type ReactNode } from 'react';
+import { use, useDeferredValue, useState, type ReactNode } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useScreenFocused } from '@/lib/screen-focus';
 import { router, Stack } from 'expo-router';
@@ -15,6 +15,7 @@ import { isCreditCardAccount, isInvestmentAccount, isLiquidAccount } from '@/lib
 import { activeCurrencySummary } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
+import { useWrite } from '@/lib/use-write';
 import { LendingCard } from '@/features/lending/overview-screen';
 import { useAccountSheet } from './account-editor';
 import {
@@ -251,26 +252,12 @@ export default function AccountsScreen() {
     overview.data ? [...overview.data.active, ...overview.data.archived] : [],
   );
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
-  const [actionPending, startAction] = useTransition();
-  const [actionError, setActionError] = useState<string>();
-  const pending = actionPending || accountSheet.pending;
+  const action = useWrite();
+  const pending = action.pending || accountSheet.pending;
 
   function changeSheet(next: ActiveSheet) {
-    setActionError(undefined);
+    action.clearError();
     setActiveSheet(next);
-  }
-
-  function runAction(action: () => Promise<void>) {
-    if (pending) return;
-    setActionError(undefined);
-    startAction(async () => {
-      try {
-        await action();
-        setActiveSheet(null);
-      } catch (error) {
-        setActionError(String(error));
-      }
-    });
   }
 
   return (
@@ -288,8 +275,8 @@ export default function AccountsScreen() {
             activeSheet={activeSheet}
             overview={overview.data}
             pending={pending}
-            error={actionError}
-            onRunAction={runAction}
+            error={action.error}
+            onRunAction={(change) => action.run(change, () => setActiveSheet(null))}
             onEdit={accountSheet.edit}
             onChangeSheet={changeSheet}
           />

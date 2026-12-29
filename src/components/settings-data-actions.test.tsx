@@ -1,4 +1,4 @@
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { Platform } from 'react-native';
 import { addExpense, liquid, replaceAccounts } from '@/test/app-data';
@@ -6,6 +6,7 @@ import { failQueries, holdQueries } from '@/test/expo-sqlite-stand-in';
 import { deviceFiles } from '@/test/fake-device-files';
 import { google } from '@/test/fake-google';
 import { freshDatabase } from '@/test/fresh-database';
+import { renderWithQueries } from '@/test/render-with-queries';
 import { SettingsDataActions } from './settings-data-actions';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/test/expo-sqlite-stand-in'));
@@ -38,7 +39,7 @@ afterEach(() => {
 
 /** Opens the actions after the backup card has read the Drive state. */
 async function open(onBusyChange?: (busy: boolean) => void) {
-  await render(<SettingsDataActions onBusyChange={onBusyChange} />);
+  await renderWithQueries(<SettingsDataActions onBusyChange={onBusyChange} />);
   await screen.findByRole('button', { name: 'Connect Google Drive' });
 }
 const leavingBlocked = () => jest.mocked(usePreventRemove).mock.calls.at(-1)?.[0];
@@ -126,4 +127,17 @@ test('Retry stays blocked during a backup and resumes when the backup finishes',
   await user.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
   expect(deviceFiles.writes).toEqual([backupUri, csvUri]);
+});
+
+test('a failure after a successful export shows only the failure', async () => {
+  const user = userEvent.setup();
+  await open();
+  await user.press(screen.getByRole('button', { name: exportLabel }));
+  expect(await screen.findByText('Transactions CSV exported.')).toBeOnTheScreen();
+  failQueries(new Error('disk unavailable'));
+  await user.press(screen.getByRole('button', { name: exportLabel }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Export transactions CSV failed. disk unavailable',
+  );
+  expect(screen.queryByText('Transactions CSV exported.')).not.toBeOnTheScreen();
 });

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo, Pressable } from 'react-native';
 import { createCategory, updateCategory } from '@/lib/categories';
 import { TabFocusProvider } from '@/lib/screen-focus';
@@ -145,6 +145,91 @@ test('batch review starts checked and applies only the categories still selected
   expect(await screen.findByText('1 category icon applied.')).toBeOnTheScreen();
   expect(required(await storedCategory('Salary')).emoji).toBeNull();
   expect(required(await storedCategory('Deposit')).emoji).toBe('➕');
+});
+
+test('a failed batch review keeps the choices, and the user can apply again', async () => {
+  const user = userEvent.setup();
+  await addCategory('Salary', 'INCOME');
+  await addCategory('Deposit', 'INCOME');
+  await renderWithQueries(<CategoriesScreen />);
+  await user.press(await screen.findByRole('button', { name: 'Review suggested icons' }));
+  await user.press(screen.getByRole('checkbox', { name: /^Salary, Income/ }));
+  const stopFailing = failQueries(new Error('Disk full'), { writes: true });
+  await user.press(screen.getByRole('button', { name: 'Apply 1' }));
+  expect(await screen.findByText('Could not apply category icons. Try again.')).toBeOnTheScreen();
+  expect(screen.getByRole('checkbox', { name: /^Salary, Income/ })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /^Deposit, Income/ })).toBeChecked();
+  stopFailing();
+  await user.press(screen.getByRole('button', { name: 'Apply 1' }));
+  expect(await screen.findByText('1 category icon applied.')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Apply 1' })).not.toBeOnTheScreen();
+});
+
+test('a category that cannot be saved shows why, and a change to its name or type removes the error', async () => {
+  const user = userEvent.setup();
+  await addCategory('Salary', 'INCOME');
+  await renderWithQueries(<CategoriesScreen />);
+  await user.press(await screen.findByRole('button', { name: 'Add' }));
+  const name = screen.getByLabelText('New category name');
+  const save = () => user.press(screen.getByRole('button', { name: 'Save' }));
+  const expectNoError = () =>
+    waitFor(() => expect(screen.queryByRole('alert')).not.toBeOnTheScreen());
+  // No write starts, so the form does not lock. A locked field closes the keyboard.
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByText('Enter a category name.')).toBeOnTheScreen();
+  expect(name).toBeEnabled();
+
+  await user.paste(name, 'a'.repeat(101));
+  await expectNoError();
+  await save();
+  expect(await screen.findByText('Use 100 characters or fewer.')).toBeOnTheScreen();
+
+  await user.clear(name);
+  await user.type(name, ' salary ');
+  await user.press(screen.getByRole('radio', { name: 'Income' }));
+  await save();
+  expect(
+    await screen.findByText('A category with this name and type already exists.'),
+  ).toBeOnTheScreen();
+  expect(name).toHaveDisplayValue(' salary ');
+  await user.press(screen.getByRole('radio', { name: 'Expense' }));
+  await expectNoError();
+  await save();
+  expect(await screen.findByText('salary added.')).toBeOnTheScreen();
+});
+
+test('a category can have a name of 100 characters', async () => {
+  const user = userEvent.setup();
+  const longName = 'a'.repeat(100);
+  await renderWithQueries(<CategoriesScreen />);
+  await user.press(await screen.findByRole('button', { name: 'Add' }));
+  await user.paste(screen.getByLabelText('New category name'), longName);
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(`${longName} added.`)).toBeOnTheScreen();
+  expect(await storedCategory(longName)).toMatchObject({ type: 'EXPENSE' });
+});
+
+test('an edit keeps its sheet open while it saves and after a failure, and can keep the name', async () => {
+  const user = userEvent.setup();
+  await addCategory('Salary', 'INCOME');
+  await renderWithQueries(<CategoriesScreen />);
+  await user.longPress(await screen.findByRole('button', { name: /^Salary, INCOME/ }));
+  await user.press(screen.getByRole('button', { name: /^Edit/ }));
+  await user.type(screen.getByLabelText('Emoji'), '💼');
+  const hold = holdQueries();
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeBusy();
+  await user.press(screen.getByRole('button', { name: 'Dismiss sheet' }));
+  expect(screen.getByLabelText('Category name')).toHaveDisplayValue('Salary');
+  await act(async () => hold.fail(new Error('Disk full')));
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+
+  await user.clear(screen.getByLabelText('Emoji'));
+  await waitFor(() => expect(screen.queryByText('Disk full')).not.toBeOnTheScreen());
+  await user.type(screen.getByLabelText('Emoji'), '💼');
+  await user.press(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Salary saved.')).toBeOnTheScreen();
+  expect(await storedCategory('Salary')).toMatchObject({ emoji: '💼' });
 });
 
 test('choosing an editor suggestion fills the Emoji field and waits for Save', async () => {

@@ -1,4 +1,4 @@
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
@@ -19,6 +19,7 @@ import { saveDisplayRate } from '@/lib/display-rate-store';
 import { formatShortDay } from '@/lib/transaction-format';
 import { formatTransferRate, savedTransferRate } from '@/lib/transfer-amounts';
 import { loadLastTransferRate } from '@/lib/transfer-rate-store';
+import { useWrite } from '@/lib/use-write';
 import { pressableOpacity, theme } from '@/theme';
 
 const { colors: c, spacing } = theme;
@@ -63,19 +64,8 @@ function RateForm({
   const [{ base, quote }, setPair] = useState({ base: start.base, quote: start.quote });
   const [text, setText] = useState(start.rate === null ? '' : String(start.rate));
   const typedRate = parseRate(text);
-  const [pending, startSave] = useTransition();
-  const [failed, setFailed] = useState(false);
-  const save = (rate: DisplayRate | null) => {
-    setFailed(false);
-    startSave(async () => {
-      try {
-        await saveDisplayRate(rate);
-        onClose();
-      } catch {
-        setFailed(true);
-      }
-    });
-  };
+  const { pending, error, run } = useWrite();
+  const save = (rate: DisplayRate | null) => run(() => saveDisplayRate(rate), onClose);
   const submit = () => {
     if (typedRate !== null) save({ base, quote, rate: typedRate });
   };
@@ -134,7 +124,7 @@ function RateForm({
             Home and Reports use this rate to show one total for your {base} and {quote} accounts.
             It does not change any amounts.
           </Text>
-          {failed && (
+          {error && (
             <Text accessibilityRole="alert" style={{ ...caption, color: c.warning }}>
               Could not save the rate. Try again.
             </Text>

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppSheet } from '@/components/app-sheet';
 import { FormButton } from '@/components/form-controls';
 import { type CategoryEmojiSuggestion } from '@/lib/categories';
+import { useWrite } from '@/lib/use-write';
 import { theme as t } from '@/theme';
 
 const c = t.colors;
@@ -20,9 +21,7 @@ export function EmojiReview({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [selected, setSelected] = useState(() => new Set(suggestions.map(({ id }) => id)));
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const saving = useRef(false);
+  const { pending, error, run } = useWrite();
 
   function toggle(id: number) {
     setSelected((current) => {
@@ -31,22 +30,6 @@ export function EmojiReview({
       else next.add(id);
       return next;
     });
-  }
-
-  async function apply() {
-    if (saving.current || selected.size === 0) return;
-    saving.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      await onApply(suggestions, [...selected]);
-      onClose();
-    } catch {
-      setError(true);
-    } finally {
-      saving.current = false;
-      setPending(false);
-    }
   }
 
   return (
@@ -104,7 +87,7 @@ export function EmojiReview({
             loading={pending}
             disabled={!selected.size}
             style={{ flex: 1 }}
-            onPress={() => void apply()}
+            onPress={() => run(() => onApply(suggestions, [...selected]), onClose)}
           />
         </View>
       </View>

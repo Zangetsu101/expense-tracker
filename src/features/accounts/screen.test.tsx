@@ -132,7 +132,7 @@ test('a created account shows in the list and closes the sheet', async () => {
   expect(screen.queryByLabelText('Account name')).not.toBeOnTheScreen();
 });
 
-test('a failed create keeps the sheet open with the error', async () => {
+test('a failed create keeps the sheet open with the error, which is gone when a sheet opens again', async () => {
   const user = userEvent.setup();
   await replaceAccounts(liquid('Cash', '15'));
   await renderWithQueries(<AccountsScreen />);
@@ -142,8 +142,24 @@ test('a failed create keeps the sheet open with the error', async () => {
   await user.type(screen.getByLabelText('Account name'), 'Bank');
   await user.press(screen.getByRole('button', { name: 'Create account' }));
 
-  expect(await screen.findByText('Error: Enter a three-letter currency code.')).toBeOnTheScreen();
+  const error = 'Enter a three-letter currency code.';
+  expect(await screen.findByText(error)).toBeOnTheScreen();
   expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Bank');
+
+  await user.press(screen.getByRole('button', { name: 'Cancel' }));
+  await user.press(screen.getByRole('button', { name: 'Add account' }));
+  expect(screen.getByLabelText('Account name')).toHaveDisplayValue('');
+  expect(screen.queryByText(error)).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole('button', { name: 'Create account' }));
+  expect(
+    await screen.findByText('Enter an account name (up to 100 characters).'),
+  ).toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Cancel' }));
+  await user.press(screen.getByRole('button', { name: 'Cash' }));
+  await user.press(screen.getByRole('button', { name: 'Edit details' }));
+  expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Cash');
+  expect(screen.queryByText('Enter an account name (up to 100 characters).')).not.toBeOnTheScreen();
 });
 
 test('tapping an Account opens Actions sheet for transactions, favorite, edit, and archive', async () => {
@@ -178,7 +194,7 @@ test('a failed favorite change shows the error inside the Actions sheet', async 
   failQueries(new Error('Disk full'), { writes: true });
   await user.press(screen.getByRole('button', { name: 'Set as Quick add favorite' }));
 
-  expect(await screen.findByText('Error: Disk full')).toBeOnTheScreen();
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
 });
 
 test('archiving warns on non-zero balance, favorite, and card parent, then moves Account to Archived', async () => {
@@ -263,7 +279,7 @@ test('a pending create blocks Cancel and dismissal, and a failed create allows a
   expect(screen.getByLabelText('Account name')).toBeOnTheScreen();
 
   await act(async () => write.fail(new Error('Create failed')));
-  expect(await screen.findByText('Error: Create failed')).toBeOnTheScreen();
+  expect(await screen.findByText('Create failed')).toBeOnTheScreen();
   expect(screen.getByLabelText('Account name')).toHaveDisplayValue('Draft');
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
 
@@ -595,6 +611,27 @@ test('a failed delete hides warnings and bullets, shows the error, and offers on
 
   await user.press(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Delete Bank?')).not.toBeOnTheScreen();
+});
+
+test('after a failed delete, the sheet offers Delete again when it opens again', async () => {
+  const user = userEvent.setup();
+  await replaceAccounts(liquid('Cash'), liquid('Bank', '0'));
+  await renderWithQueries(<AccountsScreen />);
+  const openDelete = async () => {
+    await user.press(await screen.findByRole('button', { name: 'Bank' }));
+    await user.press(screen.getByRole('button', { name: 'Delete account' }));
+  };
+  await openDelete();
+  const stopFailing = failQueries(new Error('Disk full'), { writes: true });
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+  stopFailing();
+  await user.press(screen.getByRole('button', { name: 'Close' }));
+
+  await openDelete();
+  expect(screen.queryByText('Disk full')).not.toBeOnTheScreen();
+  await user.press(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Bank' })).not.toBeOnTheScreen());
 });
 
 test('Archived sheet offers Delete account only for empty archived Accounts', async () => {

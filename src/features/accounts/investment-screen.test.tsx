@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { archiveAccount, setFavoriteAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { recordValuation } from '@/lib/investments';
@@ -7,7 +7,12 @@ import { createQueryClient } from '@/lib/query-client';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import { addTransfer } from '@/lib/transfers';
 import { investment, liquid, replaceAccounts, storedAccount } from '@/test/app-data';
-import { failReadsAfterNextCommit, holdQueries, sqlite } from '@/test/expo-sqlite-stand-in';
+import {
+  failQueries,
+  failReadsAfterNextCommit,
+  holdQueries,
+  sqlite,
+} from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { addTransaction } from '@/test/ledger-rows';
 import { renderWithQueries } from '@/test/render-with-queries';
@@ -244,6 +249,33 @@ test('a failed balance refresh uses the sheet fallback and retry keeps the draft
   expect(screen.getByRole('button', { name: 'Save value' })).toBeEnabled();
 });
 
+test('a failed value keeps the draft, a change to the value removes the error, and a saved value closes the sheet', async () => {
+  const user = userEvent.setup();
+  const [fundId] = await replaceAccounts(fund('100'));
+  await openInvestment(fundId);
+  await user.press(await screen.findByRole('button', { name: 'Update value' }));
+  const input = screen.getByLabelText('New total');
+  await user.clear(input);
+  await user.type(input, '120.123');
+  expect(screen.getByText('Enter an amount with at most two decimal places.')).toBeOnTheScreen();
+  await user.clear(input);
+  await user.type(input, '120');
+  expect(await screen.findByText('+$20.00')).toBeOnTheScreen();
+  const hold = holdQueries();
+  await user.press(screen.getByRole('button', { name: 'Save value' }));
+  expect(await screen.findByRole('button', { name: 'Save value', busy: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await act(async () => hold.fail(new Error('Disk full')));
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+  expect(input).toHaveDisplayValue('120');
+
+  await user.type(input, '.50');
+  await waitFor(() => expect(screen.queryByText('Disk full')).not.toBeOnTheScreen());
+  await user.press(screen.getByRole('button', { name: 'Save value' }));
+  await waitFor(() => expect(screen.queryByLabelText('New total')).not.toBeOnTheScreen());
+  expect(await screen.findByText('$120.50')).toBeOnTheScreen();
+});
+
 test('an Investment can be archived from its Edit sheet with non-zero warning', async () => {
   const user = userEvent.setup();
   const [fundId] = await replaceAccounts(fund('100'));
@@ -271,6 +303,21 @@ test('an archived Investment shows Restore instead of active transfer actions', 
 
   expect(await screen.findByRole('button', { name: 'Update value' })).toBeOnTheScreen();
   expect(screen.queryByText('Archived')).toBeNull();
+});
+
+test('a failed restore shows its error, and the user can restore again', async () => {
+  const user = userEvent.setup();
+  const [fundId] = await replaceAccounts(fund('0'));
+  await archiveAccount(fundId);
+  await openInvestment(fundId);
+  const restore = async () =>
+    user.press(await screen.findByRole('button', { name: 'Restore investment' }));
+  const stopFailing = failQueries(new Error('Disk full'), { writes: true });
+  await restore();
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+  stopFailing();
+  await restore();
+  expect(await screen.findByRole('button', { name: 'Update value' })).toBeOnTheScreen();
 });
 
 test('an empty Investment can be deleted from its Edit sheet and returns to Accounts', async () => {
@@ -324,3 +371,28 @@ test('a failed Investment delete keeps the confirmation sheet open with Close an
   await user.press(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Delete Fund?')).not.toBeOnTheScreen();
 });
+
+test.each(['Archive', 'Delete'])(
+  'after a failed %s, the sheet offers it again when it opens again',
+  async (action) => {
+    const user = userEvent.setup();
+    const [fundId] = await replaceAccounts(fund('0'));
+    await openInvestment(fundId);
+    const openConfirmation = async () => {
+      await user.press(await screen.findByRole('button', { name: 'Edit' }));
+      await user.press(screen.getByRole('button', { name: `${action} investment` }));
+    };
+    await openConfirmation();
+    const hold = holdQueries();
+    await user.press(screen.getByRole('button', { name: action }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => hold.fail(new Error('Disk full')));
+    expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: /^(Close|Cancel)$/ }));
+
+    await openConfirmation();
+    expect(screen.queryByText('Disk full')).not.toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: action }));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  },
+);
