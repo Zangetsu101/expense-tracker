@@ -347,6 +347,9 @@ test('Edit dates changes both dates of the last statement and its Bill, and Rese
   const card = screen.getByLabelText('Visa');
   expect(await within(card).findByText('Bill 2 Nov')).toBeOnTheScreen();
   expect(within(card).getByText('Due 17 Nov')).toBeOnTheScreen();
+  await row('Last');
+  expect(screen.getByRole('radio', { name: 'Due 17 Nov' })).toBeOnTheScreen();
+  await press('Cancel');
   await press('Reset the dates of the last statement');
   expect(await screen.findByText('Closes 24 Oct')).toBeOnTheScreen();
   expect(await within(card).findByText('Bill 24 Oct')).toBeOnTheScreen();
@@ -357,9 +360,18 @@ test('Edit dates changes both dates of the last statement and its Bill, and Rese
   expect(screen.queryByLabelText('Statement dates of Visa')).not.toBeOnTheScreen();
 });
 
-test('the next statement moves only between the statements around it', async () => {
+test('a statement moves only between the statements around it', async () => {
   await addVisa(await addBank(visaPayment));
   const { row, press } = await editDates();
+  await row('Last');
+  await press('Previous month');
+  expect(screen.getByRole('button', { name: '24 September 2026' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '25 September 2026' })).toBeEnabled();
+  await press('Next month');
+  await press('Next month');
+  expect(screen.getByRole('button', { name: '23 November 2026' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '24 November 2026' })).toBeDisabled();
+  await press('Cancel');
   await row('Next');
   expect(screen.getByText('Statement closes 24 Nov · due 9 Dec')).toBeOnTheScreen();
   await press('Next month');
@@ -390,6 +402,21 @@ test('a due date comes after its statement, and a later statement takes the usua
   expect(screen.getByRole('radio', { name: 'Due 9 Nov' })).toBeOnTheScreen();
   await press('Cancel');
   expect(screen.getByText('Closes 24 Oct')).toBeOnTheScreen();
+});
+
+test('each card shows and changes its own dates', async () => {
+  const bank = await addBank(visaPayment);
+  await addVisa(bank);
+  await addAccounts(creditCard('Mastercard', bank, '-50', { ...billed, statementDay: 28 }));
+  const { user, row, press } = await editDates();
+  await row('Last');
+  await press('25 October 2026');
+  await press('Save');
+  expect(await screen.findByText('Closes 25 Oct · usually 24 Oct')).toBeOnTheScreen();
+  await press('Done');
+  await user.press(await screen.findByRole('button', { name: 'Edit dates of Mastercard' }));
+  expect(await screen.findByText('Closes 28 Oct')).toBeOnTheScreen();
+  expect(screen.getByText('Closes 28 Nov')).toBeOnTheScreen();
 });
 
 test('without a due day, Edit dates changes only the statement date', async () => {

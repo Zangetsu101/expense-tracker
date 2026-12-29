@@ -73,6 +73,9 @@ test('the usual dates of a month are not stored as a change', () => {
     { month: month('2026-12'), statementDate: day('2026-12-23'), dueDate: null },
   ]);
   assert.deepEqual(move(moved, '2026-12', '2026-12-20', '2027-01-05'), usual);
+  assert.deepEqual(move(usual, '2026-12', '2026-12-20', '2027-01-07').changedStatements, [
+    { month: month('2026-12'), statementDate: null, dueDate: day('2027-01-07') },
+  ]);
 });
 
 test('a statement stays between the ones around it, and its due date comes after it', () => {
@@ -133,6 +136,12 @@ test('a next statement that the user moved stays, and a new day keeps the statem
     '2027-02-05, 2027-03-05',
     '2027-02-20, 2027-03-05',
     '2027-03-03, 2027-03-05',
+  ]);
+  // The new statement day waits for March, and the new due day starts from the next statement.
+  assert.deepEqual(shown(setDays(early, 3, 12), day('2027-02-10')), [
+    '2027-02-05, 2027-02-12',
+    '2027-02-20, 2027-03-12',
+    '2027-03-03, 2027-03-12',
   ]);
 });
 
@@ -242,6 +251,16 @@ test('an edit of the Account keeps the open Bill and starts new days from the ne
     unbilledMinor: 0,
     dates: ['2026-12-23', '2027-01-07', '2027-01-28'],
   });
+});
+
+test('the user can clear the due day of a card with a changed due date', async () => {
+  const { id, visa } = await addVisa();
+  await saveStatement(id, { ...december, statementDate: day('2026-12-20') });
+  const card = { parentAccountId: null, statementDay: 20, dueDay: null };
+  await updateAccount(id, { ...visa, kind: 'CREDIT_CARD', card });
+  const [bill] = await creditCardBills(today);
+  assert.equal(bill.statementDate, day('2026-12-20'));
+  assert.equal(bill.dueDate, null);
 });
 
 test('an Account that is no longer a card forgets its dates', async () => {
