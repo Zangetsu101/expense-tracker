@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { FormButton } from '@/components/form-controls';
-import { billSummary, datePhrase } from '@/lib/credit-cards';
+import { billSummary, dateInSentence, type BillSummary } from '@/lib/credit-cards';
 import { formatBalance } from '@/lib/transaction-format';
 import { theme } from '@/theme';
 import { isCreditCardAccount } from '@/lib/account-kind';
@@ -42,6 +42,8 @@ function SettleList({
   );
 }
 
+const toneWeight = (tone: BillSummary['tone']) => (tone === 'overdue' ? '700' : '400');
+
 function BillToSettle({ card: { name, currencyCode, bill } }: { card: DeckCreditCard }) {
   const { date, tone } = billSummary(bill);
   return (
@@ -53,7 +55,7 @@ function BillToSettle({ card: { name, currencyCode, bill } }: { card: DeckCredit
         <Text
           style={{
             color: tone === 'overdue' ? theme.colors.warning : theme.colors.muted,
-            fontWeight: tone === 'overdue' ? '700' : '400',
+            fontWeight: toneWeight(tone),
           }}
         >
           {date.label} {shortDay(date.day)}
@@ -87,12 +89,12 @@ function BillLine({ card: { bill, currencyCode } }: { card: DeckCreditCard }) {
   let text = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
   if (phase === 'none-yet') text = 'No Bill yet';
   else if (phase === 'settled') text = `Bill ${shortDay(statementDate)} ${status.toLowerCase()} ✓`;
-  else if (date) text += ` ${datePhrase(date)}`;
+  else if (date) text += ` ${dateInSentence(date)}`;
   return (
     <Text
       style={{
         color: tone === 'nothing-to-pay' ? theme.colors.muted : theme.colors.warning,
-        fontWeight: tone === 'overdue' ? '700' : '400',
+        fontWeight: toneWeight(tone),
       }}
     >
       {text}

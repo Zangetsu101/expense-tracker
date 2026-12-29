@@ -37,18 +37,23 @@ type LabelledDate = {
   day: number;
   overdue: boolean;
   label: 'Due' | 'Overdue' | 'First statement';
-  longLabel: 'Due' | 'Overdue since' | 'First statement';
+  sentenceLabel: 'Due' | 'Overdue since' | 'First statement';
 };
 
 /**
  * - `open`: a Bill is left to settle. Without a statement day, all that is owed is the Bill.
- * - `nothing-owed`: the card has no statement day, and nothing is owed.
+ * - `nothing-owed-without-statement-day`: the card has no statement day, and nothing is owed.
  * - `none-yet`: the first statement of the card is still to come.
  * - `settled`: the user paid the Bill of the last statement, or that statement had nothing to pay.
  */
 type BillPhase =
   | { phase: 'open'; status: null; statementDate: number | null; date: LabelledDate | null }
-  | { phase: 'nothing-owed'; status: 'Settled'; statementDate: null; date: LabelledDate | null }
+  | {
+      phase: 'nothing-owed-without-statement-day';
+      status: 'Settled';
+      statementDate: null;
+      date: LabelledDate | null;
+    }
   | { phase: 'none-yet'; status: 'None yet'; statementDate: null; date: LabelledDate }
   | { phase: 'settled'; status: 'Settled'; statementDate: number; date: null };
 
@@ -60,12 +65,14 @@ export type BillSummary = BillPhase & {
 
 export const labelledDueDate = (day: number, overdue: boolean): LabelledDate =>
   overdue
-    ? { day, overdue, label: 'Overdue', longLabel: 'Overdue since' }
-    : { day, overdue, label: 'Due', longLabel: 'Due' };
+    ? { day, overdue, label: 'Overdue', sentenceLabel: 'Overdue since' }
+    : { day, overdue, label: 'Due', sentenceLabel: 'Due' };
 
-/** A date inside a sentence, such as "overdue since 9 Nov". */
-export const datePhrase = ({ longLabel, day }: LabelledDate) =>
-  `${longLabel.toLowerCase()} ${shortDay(day)}`;
+export const dateAtSentenceStart = ({ sentenceLabel, day }: LabelledDate) =>
+  `${sentenceLabel} ${shortDay(day)}`;
+
+export const dateInSentence = ({ sentenceLabel, day }: LabelledDate) =>
+  `${sentenceLabel.toLowerCase()} ${shortDay(day)}`;
 
 function billPhase(bill: CardBill): BillPhase {
   const { billMinor, dueDate, overdue, statements } = bill;
@@ -77,7 +84,13 @@ function billPhase(bill: CardBill): BillPhase {
       statementDate: statements?.last.statementDate ?? null,
       date,
     };
-  if (!statements) return { phase: 'nothing-owed', status: 'Settled', statementDate: null, date };
+  if (!statements)
+    return {
+      phase: 'nothing-owed-without-statement-day',
+      status: 'Settled',
+      statementDate: null,
+      date,
+    };
   const { last, next } = statements;
   if (!bill.beforeFirstStatement)
     return {
@@ -91,7 +104,7 @@ function billPhase(bill: CardBill): BillPhase {
     phase: 'none-yet',
     status: 'None yet',
     statementDate: null,
-    date: { day: next.statementDate, overdue: false, label, longLabel: label },
+    date: { day: next.statementDate, overdue: false, label, sentenceLabel: label },
   };
 }
 
@@ -117,10 +130,11 @@ export function mostUrgentDueDate(bills: CardBill[]): LabelledDate | null {
 
 type NamedAccount = ArchivableAccount & { id: number; name: string };
 
-const byName = (a: NamedAccount, b: NamedAccount) =>
+const byCaseSensitiveName = (a: NamedAccount, b: NamedAccount) =>
   Number(a.name > b.name) - Number(a.name < b.name) || a.id - b.id;
 
-const firstPayerByName = (accounts: NamedAccount[]) => accounts.filter(isCardPayer).sort(byName)[0];
+const firstPayerByName = (accounts: NamedAccount[]) =>
+  accounts.filter(isCardPayer).sort(byCaseSensitiveName)[0];
 
 export function settlementLink(bill: CardBill, accounts: NamedAccount[]) {
   const payerId = bill.parentAccountId ?? firstPayerByName(accounts)?.id;

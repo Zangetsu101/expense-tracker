@@ -483,7 +483,7 @@ function cardSubtitle(bill: CardBill, currency: string) {
   if (bill.creditMinor > 0) return `${label} · ${formatBalance(amountMinor, currency)}`;
   const parts: string[] = [];
   if (phase === 'settled') parts.push(status);
-  else if (date && phase !== 'nothing-owed')
+  else if (date && phase !== 'nothing-owed-without-statement-day')
     parts.push(`${date.label} ${formatActivityDay(date.day)}`);
   if (bill.unbilledMinor > 0) {
     parts.push(`Unbilled ${formatBalance(bill.unbilledMinor, currency)}`);

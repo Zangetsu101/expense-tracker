@@ -17,7 +17,8 @@ import { RollingNumber } from '@/components/motion';
 import { currencySymbol } from '@/lib/currency';
 import {
   billSummary,
-  datePhrase,
+  dateAtSentenceStart,
+  dateInSentence,
   mostUrgentDueDate,
   type BillSummary,
   type CardBill,
@@ -250,18 +251,9 @@ function BillRow({
 
 const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['tabular-nums'] };
 
-/** When the Bill is due. Without a statement day, it also says why nothing waits to be billed. */
-function BillDue({ date, noStatementDay }: { date: BillSummary['date']; noStatementDay: boolean }) {
-  if (!date) return noStatementDay ? 'All owed is billed · no statement day set' : 'No due day set';
-  const after = noStatementDay ? ' · no statement day set' : '';
-  const text = `${date.longLabel} ${shortDay(date.day)}`;
-  if (!date.overdue) return `${text}${after}`;
-  return (
-    <>
-      <Text style={{ color: c.warning, fontWeight: '700' }}>{text}</Text>
-      {after}
-    </>
-  );
+function DueDate({ date }: { date: NonNullable<BillSummary['date']> }) {
+  if (!date.overdue) return dateAtSentenceStart(date);
+  return <Text style={{ color: c.warning, fontWeight: '700' }}>{dateAtSentenceStart(date)}</Text>;
 }
 
 function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: DeckCreditCard }) {
@@ -273,7 +265,7 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
       <BillRow
         label={label}
         value={<Text style={{ color: c.muted }}>{status}</Text>}
-        detail={`${date.longLabel} ${shortDay(date.day)}`}
+        detail={dateAtSentenceStart(date)}
       />
     );
   if (phase === 'settled')
@@ -284,6 +276,7 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
       />
     );
   const paid = bill.statementMinor - bill.billMinor;
+  const noDueDate = bill.statements ? 'No due day set' : 'All owed is billed';
   return (
     <BillRow
       label={label}
@@ -294,7 +287,8 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
       }
       detail={
         <>
-          <BillDue date={date} noStatementDay={bill.statements === null} />
+          {date ? <DueDate date={date} /> : noDueDate}
+          {!bill.statements && ' · no statement day set'}
           {paid > 0 && ` · ${money(paid)} paid of ${money(bill.statementMinor)}`}
         </>
       }
@@ -415,7 +409,7 @@ function AfterCards({
       .map((part) => formatBalance(part.balanceMinor, part.currencyCode))
       .join(' · ')} on cards`;
   const due = mostUrgentDueDate(owing.map((creditCard) => creditCard.bill));
-  const dueText = due ? datePhrase(due) : 'billed';
+  const dueText = due ? dateInSentence(due) : 'billed';
   return (
     <Pressable
       accessibilityRole="button"

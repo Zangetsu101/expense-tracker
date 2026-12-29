@@ -16,7 +16,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { billSummary, calculateCardBill, datePhrase, mostUrgentDueDate, settlementLink } =
+const { billSummary, calculateCardBill, dateInSentence, mostUrgentDueDate, settlementLink } =
   await import('./credit-cards.ts');
 const day = (text: string) => Date.parse(text) / 86400000;
 const card = {
@@ -160,12 +160,17 @@ test('an open Bill shows its amount and its due date, and is overdue the day aft
   };
   assert.deepEqual(billSummary(calculateCardBill(card, 0, movements, day('2026-11-05'))), {
     ...summary,
-    date: { day: day('2026-11-05'), overdue: false, label: 'Due', longLabel: 'Due' },
+    date: { day: day('2026-11-05'), overdue: false, label: 'Due', sentenceLabel: 'Due' },
     tone: 'due',
   });
   assert.deepEqual(billSummary(calculateCardBill(card, 0, movements, day('2026-11-06'))), {
     ...summary,
-    date: { day: day('2026-11-05'), overdue: true, label: 'Overdue', longLabel: 'Overdue since' },
+    date: {
+      day: day('2026-11-05'),
+      overdue: true,
+      label: 'Overdue',
+      sentenceLabel: 'Overdue since',
+    },
     tone: 'overdue',
   });
 });
@@ -190,7 +195,7 @@ test('before the first statement there is no Bill yet, and the date is that of t
       day: day('2026-11-20'),
       overdue: false,
       label: 'First statement',
-      longLabel: 'First statement',
+      sentenceLabel: 'First statement',
     },
     tone: 'nothing-to-pay',
   });
@@ -220,16 +225,16 @@ test('without a statement day, all that is owed is an open Bill, and a card with
     amountMinor: 800,
     status: null,
     statementDate: null,
-    date: { day: day('2026-11-05'), overdue: false, label: 'Due', longLabel: 'Due' },
+    date: { day: day('2026-11-05'), overdue: false, label: 'Due', sentenceLabel: 'Due' },
     tone: 'due',
   });
   assert.deepEqual(billSummary(calculateCardBill(withDueDay, 0, [], today)), {
-    phase: 'nothing-owed',
+    phase: 'nothing-owed-without-statement-day',
     label: 'Bill',
     amountMinor: 0,
     status: 'Settled',
     statementDate: null,
-    date: { day: day('2026-11-05'), overdue: false, label: 'Due', longLabel: 'Due' },
+    date: { day: day('2026-11-05'), overdue: false, label: 'Due', sentenceLabel: 'Due' },
     tone: 'nothing-to-pay',
   });
 });
@@ -249,7 +254,7 @@ const mostUrgent = (...cards: Partial<typeof card>[]) => {
       calculateCardBill({ ...card, ...days }, 0, [oldPurchase], day('2026-11-06')),
     ),
   );
-  return date && datePhrase(date);
+  return date && dateInSentence(date);
 };
 
 test('the most urgent due date is the first overdue date, or else the first due date', () => {
@@ -259,8 +264,8 @@ test('the most urgent due date is the first overdue date, or else the first due 
 });
 
 test('a card with no Bill to pay or no due day does not give a due date', () => {
-  // The first statement of this card is on 10 Nov, before the due date of the other card.
-  assert.equal(mostUrgent({ statementDay: 10 }, { dueDay: 15 }), 'due 15 Nov');
+  const firstStatementOn10Nov = { statementDay: 10 };
+  assert.equal(mostUrgent(firstStatementOn10Nov, { dueDay: 15 }), 'due 15 Nov');
   assert.equal(
     mostUrgentDueDate([calculateCardBill({ ...card, dueDay: null }, 0, [oldPurchase], today)]),
     null,
@@ -301,6 +306,7 @@ test('without a saved payer, Settle pays from the first Account by name that can
       account(8, 'Wallet'),
       account(7, 'Savings'),
       account(6, 'Savings'),
+      account(9, 'bank'),
     ),
     '6',
   );

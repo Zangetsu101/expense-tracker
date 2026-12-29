@@ -197,6 +197,15 @@ test('without a statement day all owed is the Bill and nothing is waiting to be 
   expect(within(card).queryByText('Not billed yet')).not.toBeOnTheScreen();
 });
 
+test('without a statement day, a card with nothing owed shows a Bill of zero and its due date', async () => {
+  await addAccounts(creditCard('Visa', await addBank(), '0', { ...billed, statementDay: null }));
+  await renderHome();
+  const card = await screen.findByLabelText('Visa');
+  expect(within(card).getByText('৳0.00')).toBeOnTheScreen();
+  expect(within(card).getByText('Due 9 Nov · no statement day set')).toBeOnTheScreen();
+  expect(within(card).queryByText('Settled ✓')).not.toBeOnTheScreen();
+});
+
 test('shows overpayment as credit, excludes it from cash and offers no settlement', async () => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const bank = await addBank(14000);
