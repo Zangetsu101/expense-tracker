@@ -6,11 +6,12 @@ import {
   queryAccounts,
   type AccountKind,
   type AccountKindName,
+  isValidOptionalCardDay,
   type CreditCardSettings,
 } from './account-kind.ts';
 import type { ArchiveRow } from './account-archive.ts';
 import { changeUsualDays } from './card-dates.ts';
-import { readCardDates, saveCardDates } from './card-dates-store.ts';
+import { updateCardDates } from './card-dates-store.ts';
 import { cardPayerSql } from './card-payer.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, epochDay, isFavoriteSql, setFavoriteAccount } from './database';
@@ -73,9 +74,8 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a three-letter currency code.');
   const openingBalanceMinor = parseOpeningBalance(input.openingBalance);
   const card = cardSettings(input);
-  for (const day of [card?.statementDay, card?.dueDay])
-    if (day != null && (!Number.isInteger(day) || day < 1 || day > 31))
-      throw new Error('Statement and due days must be between 1 and 31.');
+  if (card && !(isValidOptionalCardDay(card.statementDay) && isValidOptionalCardDay(card.dueDay)))
+    throw new Error('Statement and due days must be between 1 and 31.');
   const db = await database();
   await db.withExclusiveTransactionAsync(async (tx) => {
     if (id !== undefined) {
@@ -133,23 +133,19 @@ async function saveAccount(input: AccountInput, id?: number): Promise<void> {
 }
 
 async function saveCard(tx: SqlTransaction, accountId: number, card: CreditCardSettings) {
-  const stored = await tx.getFirstAsync<CreditCardSettings & { accountId: number }>(
-    'SELECT * FROM credit_cards WHERE accountId = ?',
-    [accountId],
+  const { changes } = await tx.runAsync(
+    'UPDATE credit_cards SET parentAccountId = ? WHERE accountId = ?',
+    [card.parentAccountId, accountId],
   );
-  if (!stored) {
+  if (changes === 0) {
     await tx.runAsync(
       'INSERT INTO credit_cards (accountId, parentAccountId, statementDay, dueDay) VALUES (?, ?, ?, ?)',
       [accountId, card.parentAccountId, card.statementDay, card.dueDay],
     );
     return;
   }
-  await tx.runAsync('UPDATE credit_cards SET parentAccountId = ? WHERE accountId = ?', [
-    card.parentAccountId,
-    accountId,
-  ]);
-  const dates = (await readCardDates(tx))(stored);
-  await saveCardDates(tx, accountId, changeUsualDays(dates, card, epochDay(new Date())));
+  const today = epochDay(new Date());
+  await updateCardDates(tx, accountId, (dates) => changeUsualDays(dates, card, today));
 }
 
 type SqlTransaction = Parameters<

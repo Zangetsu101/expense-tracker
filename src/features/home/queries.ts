@@ -1,5 +1,4 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
-import { cardHistory } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { spendHistory } from '@/lib/reports';
 import { usualPeriods } from '@/lib/usual-spending';
@@ -14,14 +13,6 @@ export function homeDeckQuery(now: Date) {
   return queryOptions({
     queryKey: [...homeQueryKey, 'deck', today],
     queryFn: () => homeDeckData(today),
-  });
-}
-
-/** One Credit Card with its dates and Transactions, for the sheet that changes its statements. */
-export function cardHistoryQuery(accountId: number, today: number) {
-  return queryOptions({
-    queryKey: [...homeQueryKey, 'card-history', accountId, today],
-    queryFn: () => cardHistory(accountId, today),
   });
 }
 

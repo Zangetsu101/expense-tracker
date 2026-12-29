@@ -2,9 +2,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { CardDates, ChangedStatement, EarlierDays } from './card-dates.ts';
 
 type StoredDays = Pick<CardDates, 'statementDay' | 'dueDay'> & { accountId: number };
+type Transaction = Pick<SQLiteDatabase, 'getAllAsync' | 'getFirstAsync' | 'runAsync'>;
 
-/** Reads the dates of all Credit Cards. The result gives the dates of one `credit_cards` row. */
-export async function readCardDates(db: Pick<SQLiteDatabase, 'getAllAsync'>) {
+export async function readCardDatesLookup(db: Pick<SQLiteDatabase, 'getAllAsync'>) {
   const [earlierDays, changedStatements] = await Promise.all([
     db.getAllAsync<EarlierDays & { accountId: number }>(
       'SELECT * FROM card_earlier_days ORDER BY accountId, beforeMonth',
@@ -25,9 +25,8 @@ export async function readCardDates(db: Pick<SQLiteDatabase, 'getAllAsync'>) {
   });
 }
 
-/** Replaces the dates of one Credit Card, which must exist. */
-export async function saveCardDates(
-  tx: Pick<SQLiteDatabase, 'runAsync'>,
+async function saveCardDates(
+  tx: Transaction,
   accountId: number,
   { statementDay, dueDay, earlierDays, changedStatements }: CardDates,
 ) {
@@ -50,4 +49,17 @@ export async function saveCardDates(
       VALUES (?, ?, ?, ?)`,
       [accountId, statement.month, statement.statementDate, statement.dueDate],
     );
+}
+
+export async function updateCardDates(
+  tx: Transaction,
+  accountId: number,
+  change: (dates: CardDates) => CardDates,
+) {
+  const [card, datesOf] = await Promise.all([
+    tx.getFirstAsync<StoredDays>('SELECT * FROM credit_cards WHERE accountId = ?', [accountId]),
+    readCardDatesLookup(tx),
+  ]);
+  if (!card) throw new Error('Credit Card not found.');
+  await saveCardDates(tx, accountId, change(datesOf(card)));
 }

@@ -12,11 +12,11 @@ import {
 import { isoDay, monthIndex } from './periods.ts';
 
 registerSqliteStandIn();
-const { addExpense, creditCard, replaceAccounts } = await import('../test/app-data.ts');
-const { sqlite } = await import('../test/expo-sqlite-stand-in.ts');
+const { addAccounts, addExpense, creditCard, replaceAccounts } =
+  await import('../test/app-data.ts');
 const { freshDatabase } = await import('../test/fresh-database.ts');
 const { updateAccount } = await import('./accounts.ts');
-const { billWithStatement, cardHistory, creditCardBills, saveStatement, saveUsualStatement } =
+const { billWithDates, cardHistory, creditCardBills, saveStatement, saveStatementReset } =
   await import('./credit-cards.ts');
 
 const day = (text: string) => Date.parse(text) / 86400000;
@@ -33,7 +33,8 @@ function shown(dates: CardDates, on = today) {
   );
 }
 const move = (dates: CardDates, name: string, statement: string, due: string | null) =>
-  changeStatement(dates, month(name), {
+  changeStatement(dates, {
+    month: month(name),
     statementDate: day(statement),
     dueDate: due === null ? null : day(due),
   });
@@ -120,7 +121,7 @@ test('a closed statement keeps the days that it had after more than one change',
   ]);
 });
 
-test('a change back before the next statement leaves no trace', () => {
+test('a change back before the next statement restores the original dates', () => {
   assert.deepEqual(setDays(setDays(usual, 28, 12), 20, 5), usual);
 });
 
@@ -185,9 +186,18 @@ test('without a due day, a card forgets the due dates that the user changed', ()
   ]);
 });
 
-test('a changed due date gives way when a new statement day moves its statement past it', () => {
+test('the usual due date replaces a changed due date when a new statement day moves its statement to or past it', () => {
   const moved = move(usual, '2027-01', '2027-01-20', '2027-01-25');
-  assert.equal(shown(setDays(moved, 28, 5))[1], '2027-01-28, 2027-02-05');
+  assert.equal(shown(setDays(moved, 25, 5))[1], '2027-01-25, 2027-02-05');
+  const later = setDays(moved, 28, 5);
+  assert.equal(shown(later)[1], '2027-01-28, 2027-02-05');
+  // The change is gone, so an earlier statement day does not bring it back.
+  assert.equal(shown(setDays(later, 22, 5))[1], '2027-01-22, 2027-02-05');
+});
+
+test('a changed statement date that is equal to a new usual date is not a change', () => {
+  const moved = move(usual, '2027-01', '2027-01-28', '2027-02-05');
+  assert.equal(shown(setDays(setDays(moved, 28, 5), 25, 5))[1], '2027-01-25, 2027-02-05');
 });
 
 const now = new Date(2026, 11, 29, 12);
@@ -207,11 +217,12 @@ async function addVisa() {
 }
 async function shownBill() {
   const [bill] = await creditCardBills(today);
-  const { billMinor, unbilledMinor, statementDate, dueDate, nextStatementDate } = bill;
+  const { billMinor, unbilledMinor, dueDate } = bill;
+  const { last, next } = required(bill.statements, 'statements');
   return {
     billMinor,
     unbilledMinor,
-    dates: [statementDate, dueDate, nextStatementDate].map((date) => isoDay(required(date))),
+    dates: [last.statementDate, dueDate, next.statementDate].map((date) => isoDay(required(date))),
   };
 }
 const december = {
@@ -228,7 +239,8 @@ const usualBill = {
 test('saved dates change the Bill, as the preview shows, and a reset puts the usual Bill back', async () => {
   const { id } = await addVisa();
   assert.deepEqual(await shownBill(), usualBill);
-  const preview = billWithStatement(await cardHistory(id, today), december, today);
+  const history = await cardHistory(id, today);
+  const preview = billWithDates(history, changeStatement(history.card, december), today);
   assert.equal(preview.billMinor, 11550);
   assert.equal(preview.dueDate, day('2027-01-07'));
   await saveStatement(id, december);
@@ -237,7 +249,7 @@ test('saved dates change the Bill, as the preview shows, and a reset puts the us
     unbilledMinor: 0,
     dates: ['2026-12-23', '2027-01-07', '2027-01-20'],
   });
-  await saveUsualStatement(id, december.month);
+  await saveStatementReset(id, december.month);
   assert.deepEqual(await shownBill(), usualBill);
 });
 
@@ -253,13 +265,27 @@ test('an edit of the Account keeps the open Bill and starts new days from the ne
   });
 });
 
+test('new days of one card keep its closed statement and do not change another card', async () => {
+  const { id, visa } = await addVisa();
+  await addAccounts(creditCard('Mastercard', null, '0', { statementDay: 10, dueDay: 1 }));
+  const card = { parentAccountId: null, statementDay: 28, dueDay: 12 };
+  await updateAccount(id, { ...visa, kind: 'CREDIT_CARD', card });
+  const bills = await creditCardBills(today);
+  assert.deepEqual(
+    bills.map((bill) => shown(bill)[0]),
+    ['2026-12-20, 2027-01-05', '2026-12-10, 2027-01-01'],
+  );
+  assert.equal(shown(bills[0])[1], '2027-01-28, 2027-02-12');
+  assert.equal(shown(bills[1])[1], '2027-01-10, 2027-02-01');
+});
+
 test('the user can clear the due day of a card with a changed due date', async () => {
   const { id, visa } = await addVisa();
   await saveStatement(id, { ...december, statementDate: day('2026-12-20') });
   const card = { parentAccountId: null, statementDay: 20, dueDay: null };
   await updateAccount(id, { ...visa, kind: 'CREDIT_CARD', card });
   const [bill] = await creditCardBills(today);
-  assert.equal(bill.statementDate, day('2026-12-20'));
+  assert.equal(bill.statements?.last.statementDate, day('2026-12-20'));
   assert.equal(bill.dueDate, null);
 });
 
@@ -269,5 +295,4 @@ test('an Account that is no longer a card forgets its dates', async () => {
   await updateAccount(id, { ...visa, kind: 'LIQUID' });
   await updateAccount(id, visa);
   assert.deepEqual(await shownBill(), usualBill);
-  assert.deepEqual(sqlite.prepare('SELECT * FROM card_changed_statements').all(), []);
 });

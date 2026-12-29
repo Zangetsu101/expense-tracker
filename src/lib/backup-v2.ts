@@ -20,7 +20,7 @@ const orNull =
     value === null || check(value);
 
 /** The tables of a v2 file, in an order that puts each row after the rows that it needs. */
-export const backupV2Tables = {
+const backupV2Tables = {
   accounts: {
     table: 'accounts',
     uniqueKey: ['id'],
@@ -101,7 +101,7 @@ export const backupV2Tables = {
   },
 } as const;
 const { accounts, transactions, legs, ...otherV2Tables } = backupV2Tables;
-export const backupV3Tables = {
+const backupV3Tables = {
   accounts: {
     ...accounts,
     optional: { archived: bool },
@@ -186,9 +186,12 @@ export type BackupV4 = Omit<BackupV3, 'schemaVersion'> & {
 /** A backup that stores Legs. */
 export type LegsBackup = BackupV2 | BackupV3 | BackupV4;
 
-const tablesByVersion = { 2: backupV2Tables, 3: backupV3Tables, 4: backupV4Tables };
+export const tablesByVersion = { 2: backupV2Tables, 3: backupV3Tables, 4: backupV4Tables };
 
-export type BackupV3 = Omit<BackupV2, 'schemaVersion' | 'accounts'> & {
+export const isLegsVersion = (version: unknown): version is keyof typeof tablesByVersion =>
+  typeof version === 'number' && version in tablesByVersion;
+
+type BackupV3 = Omit<BackupV2, 'schemaVersion' | 'accounts'> & {
   schemaVersion: 3;
   accounts: (BackupV2['accounts'][number] & { archived?: boolean })[];
   investments: { accountId: number }[];
@@ -290,8 +293,7 @@ function checkSettings(settings: unknown) {
 /** Checks the shape of a backup that stores Legs. */
 export function readLegsBackup(data: Record<string, unknown>): LegsBackup {
   const { schemaVersion } = data;
-  if (schemaVersion !== 2 && schemaVersion !== 3 && schemaVersion !== 4)
-    throw new Error('Unsupported backup schema version');
+  if (!isLegsVersion(schemaVersion)) throw new Error('Unsupported backup schema version');
   const tables = tablesByVersion[schemaVersion];
   for (const field of Object.keys(data))
     if (field !== 'schemaVersion' && field !== 'settings' && !Object.hasOwn(tables, field))

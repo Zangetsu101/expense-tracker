@@ -44,7 +44,7 @@ test('statement-day purchases are billed; newer spending is separate and partial
   assert.equal(bill.billMinor, 7000);
   assert.equal(bill.owedMinor, 11000);
   assert.equal(bill.unbilledMinor, 4000);
-  assert.equal(bill.statementDate, day('2026-10-20'));
+  assert.equal(bill.statements?.last.statementDate, day('2026-10-20'));
   assert.equal(bill.dueDate, day('2026-11-05'));
   assert.equal(bill.overdue, true);
 });
@@ -55,8 +55,8 @@ test('statement and due days clamp in short months, and due date itself is not o
     [],
     day('2026-03-15'),
   );
-  assert.equal(bill.statementDate, day('2026-02-28'));
-  assert.equal(bill.nextStatementDate, day('2026-03-31'));
+  assert.equal(bill.statements?.last.statementDate, day('2026-02-28'));
+  assert.equal(bill.statements?.next.statementDate, day('2026-03-31'));
   assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.dueDate, day('2026-03-31'));
   assert.equal(bill.overdue, false);
@@ -67,7 +67,7 @@ test('unscheduled cards bill all owed and overpayments remain credit', () => {
   const unscheduled = calculateCardBill(settings, -1500, [], day('2026-11-01'));
   assert.equal(unscheduled.billMinor, 1500);
   assert.equal(unscheduled.statementMinor, 0);
-  assert.equal(unscheduled.nextStatementDate, null);
+  assert.equal(unscheduled.statements, null);
   const paid = calculateCardBill(card, -1000, [movement('2026-10-25', 1500)], day('2026-11-01'));
   assert.equal(paid.creditMinor, 500);
   assert.equal(paid.billMinor, 0);
@@ -91,7 +91,7 @@ test('refunds pay down a bill, and changes to historical purchases recalculate i
 test('the statement closes on the statement day itself', () => {
   const bill = calculateCardBill(card, 0, [movement('2026-10-20', -2000)], day('2026-10-20'));
   assert.equal(bill.billMinor, 2000);
-  assert.equal(bill.statementDate, day('2026-10-20'));
+  assert.equal(bill.statements?.last.statementDate, day('2026-10-20'));
 });
 
 test('a due day later than the statement day stays in the statement month', () => {
@@ -135,7 +135,7 @@ test('a new card with spending only after the last statement has no Bill yet and
   assert.equal(bill.statementMinor, 0);
   assert.equal(bill.owedMinor, 120000);
   assert.equal(bill.unbilledMinor, 120000);
-  assert.equal(bill.nextStatementDate, day('2026-12-28'));
+  assert.equal(bill.statements?.next.statementDate, day('2026-12-28'));
 });
 
 test('a card with no opening amount has a statement once it has spending on or before the statement date', () => {

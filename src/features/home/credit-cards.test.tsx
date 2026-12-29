@@ -1,11 +1,16 @@
-import { screen, userEvent, within, waitFor } from '@testing-library/react-native';
+import { act, screen, userEvent, within, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setFavoriteAccount } from '@/lib/accounts';
 import { saveDisplayRate } from '@/lib/display-rate-store';
 import { QueryTimeContext } from '@/lib/query-time';
 import { addTransfer } from '@/lib/transfers';
 import { addAccounts, addExpense, creditCard, liquid, replaceAccounts } from '@/test/app-data';
-import { failCommits, failQueries, resetQueryFaults } from '@/test/expo-sqlite-stand-in';
+import {
+  failCommits,
+  failQueries,
+  holdQueries,
+  resetQueryFaults,
+} from '@/test/expo-sqlite-stand-in';
 import { freshDatabase } from '@/test/fresh-database';
 import { renderWithQueries } from '@/test/render-with-queries';
 import HomeScreen from './screen';
@@ -335,6 +340,9 @@ test('Edit dates changes both dates of the last statement and its Bill, and Rese
   expect(screen.getByRole('button', { name: '24 October 2026' })).toBeSelected();
   expect(screen.getByText('Bill ৳70.00 · overdue since 9 Nov')).toBeOnTheScreen();
   await press('Next month');
+  await press('14 November 2026');
+  // The last statement can close today.
+  expect(screen.getByText('Bill ৳110.00 · due 9 Dec')).toBeOnTheScreen();
   await press('2 November 2026');
   // The payment and the purchase of 1 November are now in the statement.
   expect(screen.getByText('Bill ৳110.00 · overdue since 9 Nov')).toBeOnTheScreen();
@@ -367,10 +375,12 @@ test('a statement moves only between the statements around it', async () => {
   await press('Previous month');
   expect(screen.getByRole('button', { name: '24 September 2026' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '25 September 2026' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
   await press('Next month');
   await press('Next month');
   expect(screen.getByRole('button', { name: '23 November 2026' })).toBeEnabled();
   expect(screen.getByRole('button', { name: '24 November 2026' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
   await press('Cancel');
   await row('Next');
   expect(screen.getByText('Statement closes 24 Nov · due 9 Dec')).toBeOnTheScreen();
@@ -389,11 +399,21 @@ test('a statement moves only between the statements around it', async () => {
   expect(within(card).getByText('Bill 24 Oct')).toBeOnTheScreen();
 });
 
-test('a due date comes after its statement, and a later statement takes the usual due date again', async () => {
+test('a due date comes after its statement, up to 60 days, and a later statement takes the usual due date again', async () => {
   await addVisa(await addBank(visaPayment));
   const { user, row, press } = await editDates();
   await row('Last');
   await user.press(screen.getByRole('radio', { name: 'Due 9 Nov' }));
+  await press('Next month');
+  expect(screen.getByRole('button', { name: '23 December 2026' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '24 December 2026' })).toBeDisabled();
+  await press('Previous month');
+  await press('17 November 2026');
+  await user.press(screen.getByRole('radio', { name: 'Statement 24 Oct' }));
+  await press('25 October 2026');
+  expect(screen.getByRole('radio', { name: 'Due 17 Nov' })).toBeOnTheScreen();
+  await press('24 October 2026');
+  await user.press(screen.getByRole('radio', { name: 'Due 17 Nov' }));
   await press('Previous month');
   expect(screen.getByRole('button', { name: '24 October 2026' })).toBeDisabled();
   await press('25 October 2026');
@@ -422,11 +442,16 @@ test('each card shows and changes its own dates', async () => {
 test('without a due day, Edit dates changes only the statement date', async () => {
   const bank = await addBank();
   await addAccounts(creditCard('Visa', bank, '-90', { ...billed, dueDay: null }));
-  const { row } = await editDates();
+  const { row, press } = await editDates();
   await row('Last');
   expect(screen.getByText('Statement date')).toBeOnTheScreen();
   expect(screen.getByText('Bill ৳90.00')).toBeOnTheScreen();
   expect(screen.queryByRole('radio', { name: /^Due/ })).not.toBeOnTheScreen();
+  await press('25 October 2026');
+  await press('Save');
+  expect(await screen.findByText('Closes 25 Oct · usually 24 Oct')).toBeOnTheScreen();
+  const sheet = screen.getByLabelText('Statement dates of Visa');
+  expect(within(sheet).getAllByText('No due day set')).toHaveLength(2);
 });
 
 test('without a statement day the card has no Edit dates', async () => {
@@ -447,8 +472,54 @@ test('a failed save keeps the calendar and its dates, and the user can save agai
   expect(await screen.findByText('Disk full')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '27 November 2026' })).toBeSelected();
   resetQueryFaults();
+  await press('Cancel');
+  expect(screen.queryByText('Disk full')).not.toBeOnTheScreen();
+  await row('Next');
+  await press('27 November 2026');
   await press('Save');
   expect(await screen.findByText('Closes 27 Nov · usually 24 Nov')).toBeOnTheScreen();
+});
+
+test('a failed Reset shows its error and keeps the changed date', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { row, press } = await editDates();
+  await row('Next');
+  await press('27 November 2026');
+  await press('Save');
+  const changed = 'Closes 27 Nov · usually 24 Nov';
+  expect(await screen.findByText(changed)).toBeOnTheScreen();
+  failCommits(new Error('Disk full'));
+  await press('Reset the dates of the next statement');
+  expect(await screen.findByText('Disk full')).toBeOnTheScreen();
+  expect(screen.getByText(changed)).toBeOnTheScreen();
+  resetQueryFaults();
+  await press('Reset the dates of the next statement');
+  expect(await screen.findByText('Closes 24 Nov')).toBeOnTheScreen();
+  expect(screen.queryByText('Disk full')).not.toBeOnTheScreen();
+});
+
+const expectDisabled = (...names: string[]) =>
+  waitFor(() => {
+    for (const name of names) expect(screen.getByRole('button', { name })).toBeDisabled();
+  });
+
+test('the sheet stays open and does not change while a save or a Reset runs', async () => {
+  await addVisa(await addBank(visaPayment));
+  const { row, press } = await editDates();
+  await row('Next');
+  await press('27 November 2026');
+  const hold = holdQueries();
+  await press('Save');
+  await expectDisabled('Dismiss sheet', 'Cancel', '26 November 2026');
+  await act(async () => hold.release());
+  expect(await screen.findByText('Closes 27 Nov · usually 24 Nov')).toBeOnTheScreen();
+  const reset = 'Reset the dates of the next statement';
+  await waitFor(() => expect(screen.getByRole('button', { name: reset })).toBeEnabled());
+  const resetHold = holdQueries();
+  await press(reset);
+  await expectDisabled('Dismiss sheet', 'Last statement, change dates', reset, 'Done');
+  await act(async () => resetHold.release());
+  expect(await screen.findByText('Closes 24 Nov')).toBeOnTheScreen();
 });
 
 test('a failed read of the dates offers Retry', async () => {

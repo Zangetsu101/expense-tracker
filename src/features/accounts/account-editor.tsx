@@ -1,14 +1,12 @@
 import { use, useState, useTransition } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { cardHistoryQuery } from '@/lib/account-queries';
 import { createAccount, updateAccount, type ManagedAccount } from '@/lib/accounts';
-import type { CardBill } from '@/lib/credit-cards';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
 import { formFromAccount, inputFromForm, type AccountForm } from './account-draft';
 import { cardDayNotes } from './card-day-notes';
 import { AddAccountSheet } from './view';
-
-/** A Credit Card can bring its Bill, so that the form shows what a new statement day does. */
-type EditableAccount = ManagedAccount & { bill?: CardBill };
 
 const emptyForm: AccountForm = { name: '', currencyCode: '', openingBalance: '0', kind: 'LIQUID' };
 
@@ -21,7 +19,7 @@ export function useAccountSheet(
 ) {
   const today = epochDay(use(QueryTimeContext));
   const [form, setForm] = useState(emptyForm);
-  const [editing, setEditing] = useState<EditableAccount | null>(null);
+  const [editing, setEditing] = useState<ManagedAccount | null>(null);
   const [sheet, setSheet] = useState(false);
   const [pending, startSave] = useTransition();
   const [formError, setFormError] = useState<string>();
@@ -42,7 +40,7 @@ export function useAccountSheet(
       }
     });
   }
-  function edit(account: EditableAccount) {
+  function edit(account: ManagedAccount) {
     setEditing(account);
     setForm(formFromAccount(account));
     setFormError(undefined);
@@ -54,9 +52,12 @@ export function useAccountSheet(
     setFormError(undefined);
     setSheet(true);
   }
-  const bill = editing?.bill;
+  const { data: history } = useQuery({
+    ...cardHistoryQuery(editing?.id ?? 0, today),
+    enabled: editing?.kind === 'CREDIT_CARD',
+  });
   const dayNotes =
-    bill && form.kind === 'CREDIT_CARD' ? cardDayNotes(bill, form.card, today) : undefined;
+    history && form.kind === 'CREDIT_CARD' ? cardDayNotes(history, form.card, today) : undefined;
   const onArchive =
     editing && !editing.archived && options?.onArchive
       ? () => {

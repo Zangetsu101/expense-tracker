@@ -1,5 +1,5 @@
 import { readBackupV1, type BackupV1 } from './backup-v1.ts';
-import { readLegsBackup, type LegsBackup } from './backup-v2.ts';
+import { isLegsVersion, readLegsBackup, type LegsBackup } from './backup-v2.ts';
 
 export type Backup = BackupV1 | LegsBackup;
 
@@ -44,10 +44,7 @@ function parseJson(json: string): Record<string, unknown> {
 /** Reads a backup file. A v1 file can have references that the restore repairs or reports. */
 export function decodeBackup(json: string): Backup {
   const data = parseJson(json);
-  const { schemaVersion } = data;
-  return schemaVersion === 2 || schemaVersion === 3 || schemaVersion === 4
-    ? readLegsBackup(data)
-    : readBackupV1(data);
+  return isLegsVersion(data.schemaVersion) ? readLegsBackup(data) : readBackupV1(data);
 }
 
 /** The text of a backup that stores Legs. Throws if the data is invalid. */

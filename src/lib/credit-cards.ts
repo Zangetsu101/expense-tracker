@@ -5,10 +5,10 @@ import {
   resetStatement,
   usualDateInMonth,
   type CardDates,
-  type CardStatement,
   type RecentStatements,
+  type StatementDates,
 } from './card-dates.ts';
-import { readCardDates, saveCardDates } from './card-dates-store.ts';
+import { readCardDatesLookup, updateCardDates } from './card-dates-store.ts';
 import { notifyDataChanged } from './data-changes.ts';
 import { database, epochDay } from './database.ts';
 import { monthIndex, type MonthIndex } from './periods.ts';
@@ -25,8 +25,6 @@ export type CardBill = CreditCardRow & {
   statementMinor: number;
   /** True when no opening amount and no Transaction falls on or before the statement date. */
   beforeFirstStatement: boolean;
-  statementDate: number | null;
-  nextStatementDate: number | null;
   dueDate: number | null;
   /** The statements around today, or null when the card has no statement day. */
   statements: RecentStatements | null;
@@ -44,13 +42,15 @@ export type BillPhase =
   | { phase: 'settled'; statementDate: number };
 
 export function billPhase(bill: CardBill): BillPhase {
-  const { statementDate, nextStatementDate } = bill;
-  if (statementDate === null || nextStatementDate === null || bill.billMinor > 0)
-    return { phase: 'open' };
+  const { statements } = bill;
+  if (!statements || bill.billMinor > 0) return { phase: 'open' };
   return bill.beforeFirstStatement
-    ? { phase: 'none-yet', firstStatementDate: nextStatementDate }
-    : { phase: 'settled', statementDate };
+    ? { phase: 'none-yet', firstStatementDate: statements.next.statementDate }
+    : { phase: 'settled', statementDate: statements.last.statementDate };
 }
+
+const dueDateThisMonth = ({ dueDay }: CreditCardSettings, today: number) =>
+  dueDay === null ? null : usualDateInMonth(monthIndex(today), dueDay);
 
 export function calculateCardBill(
   settings: CreditCardRow,
@@ -77,10 +77,7 @@ export function calculateCardBill(
     statementDate === null
       ? owedMinor
       : Math.min(owedMinor, Math.max(0, -statementBalance - payments));
-  // Without a statement day, the Bill is due on the due day of this month.
-  const dueThisMonth =
-    settings.dueDay === null ? null : usualDateInMonth(monthIndex(today), settings.dueDay);
-  const dueDate = statements ? statements.last.dueDate : dueThisMonth;
+  const dueDate = statements ? statements.last.dueDate : dueDateThisMonth(settings, today);
   return {
     ...settings,
     billMinor,
@@ -89,8 +86,6 @@ export function calculateCardBill(
     creditMinor: Math.max(0, balance),
     statementMinor: statementDate === null ? 0 : Math.max(0, -statementBalance),
     beforeFirstStatement,
-    statementDate,
-    nextStatementDate: statements?.next.statementDate ?? null,
     dueDate,
     statements,
     overdue: billMinor > 0 && dueDate !== null && today > dueDate,
@@ -119,7 +114,7 @@ async function readCardHistories(db: Queries, today: number): Promise<CardHistor
       WHERE t.date <= ?`,
       [today],
     ),
-    readCardDates(db),
+    readCardDatesLookup(db),
   ]);
   return settings.map(({ openingBalanceMinor, ...card }) => ({
     card: { ...card, ...datesOf(card) },
@@ -143,35 +138,21 @@ export async function cardHistory(accountId: number, today: number): Promise<Car
   return history;
 }
 
-/** The Bill as it is after a change of the dates of one statement. */
-export function billWithStatement(
+/** The Bill of a card as it is with other dates. */
+export const billWithDates = (
   { card, openingBalanceMinor, movements }: CardHistory,
-  { month, ...changed }: Pick<CardStatement, 'month' | 'statementDate' | 'dueDate'>,
+  dates: CardDates,
   today: number,
-): CardBill {
-  const dates = changeStatement(card, month, changed);
-  return calculateCardBill({ ...card, ...dates }, openingBalanceMinor, movements, today);
-}
+) => calculateCardBill({ ...card, ...dates }, openingBalanceMinor, movements, today);
 
 async function updateDates(accountId: number, change: (dates: CardDates) => CardDates) {
   const db = await database();
-  await db.withExclusiveTransactionAsync(async (tx) => {
-    const card = await tx.getFirstAsync<CreditCardSettings & { accountId: number }>(
-      'SELECT * FROM credit_cards WHERE accountId = ?',
-      [accountId],
-    );
-    if (!card) throw new Error('Credit Card not found.');
-    await saveCardDates(tx, accountId, change((await readCardDates(tx))(card)));
-  });
+  await db.withExclusiveTransactionAsync((tx) => updateCardDates(tx, accountId, change));
   notifyDataChanged();
 }
 
-/** Changes the statement date and the due date of one month. */
-export const saveStatement = (
-  accountId: number,
-  { month, ...changed }: Pick<CardStatement, 'month' | 'statementDate' | 'dueDate'>,
-) => updateDates(accountId, (dates) => changeStatement(dates, month, changed));
+export const saveStatement = (accountId: number, statement: StatementDates) =>
+  updateDates(accountId, (dates) => changeStatement(dates, statement));
 
-/** Puts the usual statement date and due date of one month back. */
-export const saveUsualStatement = (accountId: number, month: MonthIndex) =>
+export const saveStatementReset = (accountId: number, month: MonthIndex) =>
   updateDates(accountId, (dates) => resetStatement(dates, month));

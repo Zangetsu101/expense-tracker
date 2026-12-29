@@ -1,6 +1,6 @@
 // The statement dates and due dates of a Credit Card (ADR 0016). A card has one statement for
 // each calendar month. Its dates come from the usual days, unless the user changed that month.
-import { monthEndDay, monthIndex, type MonthIndex } from './periods.ts';
+import { monthEndDay, monthIndex, type DayRange, type MonthIndex } from './periods.ts';
 
 type UsualDays = { statementDay: number | null; dueDay: number | null };
 /** The usual days that a card had in the months before `beforeMonth`. */
@@ -24,6 +24,8 @@ export type CardStatement = {
   /** The first due day after the statement date, or null without a due day. */
   usualDueDate: number | null;
 };
+/** The dates that the user can change for one month. */
+export type StatementDates = Pick<CardStatement, 'month' | 'statementDate' | 'dueDate'>;
 
 /** The date of a day of the month. In a short month, a later day becomes the last date. */
 export const usualDateInMonth = (month: MonthIndex, day: number) =>
@@ -32,7 +34,6 @@ export const usualDateInMonth = (month: MonthIndex, day: number) =>
 const daysOf = (dates: CardDates, month: MonthIndex): UsualDays =>
   dates.earlierDays.find(({ beforeMonth }) => month < beforeMonth) ?? dates;
 
-/** The first due day after `date`. */
 function dueDateAfter(date: number, dueDay: number): number {
   const month = monthIndex(date);
   const sameMonth = usualDateInMonth(month, dueDay);
@@ -45,6 +46,9 @@ export function usualDueDateFor(dates: CardDates, month: MonthIndex, statementDa
   return dueDay === null ? null : dueDateAfter(statementDate, dueDay);
 }
 
+const dueDateIfAfter = (statementDate: number, dueDate: number | null | undefined) =>
+  dueDate != null && dueDate > statementDate ? dueDate : null;
+
 /** The statement of one month, or null when the card has no statement day. */
 function statementOf(dates: CardDates, month: MonthIndex): CardStatement | null {
   const { statementDay } = daysOf(dates, month);
@@ -53,9 +57,7 @@ function statementOf(dates: CardDates, month: MonthIndex): CardStatement | null 
   const usualStatementDate = usualDateInMonth(month, statementDay);
   const statementDate = changed?.statementDate ?? usualStatementDate;
   const usualDueDate = usualDueDateFor(dates, month, statementDate);
-  // A later change of the usual statement day can move the statement past a changed due date.
-  const changedDueDate =
-    changed?.dueDate != null && changed.dueDate > statementDate ? changed.dueDate : null;
+  const changedDueDate = dueDateIfAfter(statementDate, changed?.dueDate);
   return {
     month,
     statementDate,
@@ -66,7 +68,6 @@ function statementOf(dates: CardDates, month: MonthIndex): CardStatement | null 
 }
 
 export type RecentStatements = {
-  /** The statement before the last one. */
   previous: CardStatement;
   /** The last statement that closed on or before today. */
   last: CardStatement;
@@ -98,27 +99,54 @@ const inOrder = (dates: CardDates, from: MonthIndex, to: MonthIndex) => {
   return true;
 };
 
+/** Removes the days that are equal to the days after them. */
+const withoutRepeats = (periods: EarlierDays[], current: UsualDays) =>
+  periods.filter((days, index) => {
+    const after = periods[index + 1] ?? current;
+    return days.statementDay !== after.statementDay || days.dueDay !== after.dueDay;
+  });
+
 /** Sets the usual days that `change` has, from `from` on. The months before it keep their days. */
 function changeDaysFrom(dates: CardDates, from: MonthIndex, change: Partial<UsualDays>): CardDates {
   const { statementDay, dueDay } = { ...dates, ...change };
+  const before = daysOf(dates, from - 1);
   const periods = [
     ...dates.earlierDays.filter(({ beforeMonth }) => beforeMonth < from),
-    { ...daysOf(dates, from - 1), beforeMonth: from },
+    { beforeMonth: from, statementDay: before.statementDay, dueDay: before.dueDay },
     ...dates.earlierDays
       .filter(({ beforeMonth }) => beforeMonth > from)
       .map((days) => ({ ...days, ...change })),
-  ].map((days) => ({
-    beforeMonth: days.beforeMonth,
-    statementDay: days.statementDay,
-    dueDay: days.dueDay,
-  }));
-  // Days that are equal to the days after them add nothing.
-  const earlierDays = periods.filter((days, index) => {
-    const after = periods[index + 1] ?? { statementDay, dueDay };
-    return days.statementDay !== after.statementDay || days.dueDay !== after.dueDay;
-  });
+  ];
+  const earlierDays = withoutRepeats(periods, { statementDay, dueDay });
   return { ...dates, statementDay, dueDay, earlierDays };
 }
+
+function setDueDayOfAllMonths(dates: CardDates, dueDay: number | null): CardDates {
+  const { statementDay } = dates;
+  const periods = dates.earlierDays.map((days) => ({ ...days, dueDay }));
+  return { ...dates, dueDay, earlierDays: withoutRepeats(periods, { statementDay, dueDay }) };
+}
+
+/** The changed dates of a statement. Null means the usual date, as in storage. */
+export const changedDates = ({
+  statementDate,
+  usualStatementDate,
+  dueDate,
+  usualDueDate,
+}: CardStatement) => ({
+  statementDate: statementDate === usualStatementDate ? null : statementDate,
+  dueDate: dueDate === usualDueDate ? null : dueDate,
+});
+
+export const isChanged = (statement: CardStatement) => {
+  const { statementDate, dueDate } = changedDates(statement);
+  return statementDate !== null || dueDate !== null;
+};
+
+const changesOf = (statements: CardStatement[]): ChangedStatement[] =>
+  statements
+    .filter(isChanged)
+    .map((statement) => ({ month: statement.month, ...changedDates(statement) }));
 
 /**
  * Changes the usual days. A closed statement keeps its dates, so a new day starts from the
@@ -133,67 +161,55 @@ export function changeUsualDays(dates: CardDates, days: UsualDays, today: number
   if (statementDay !== dates.statementDay) {
     const lastChange = Math.max(nextMonth, ...dates.changedStatements.map(({ month }) => month));
     let from = nextMonth;
-    const startsAt = (month: MonthIndex) => changeDaysFrom(dates, month, { statementDay });
+    const withNewDayFrom = (month: MonthIndex) => changeDaysFrom(dates, month, { statementDay });
     while (
       usualDateInMonth(from, statementDay) <= today ||
-      (from <= lastChange + 1 && !inOrder(startsAt(from), nextMonth - 1, lastChange + 2))
+      (from <= lastChange + 1 && !inOrder(withNewDayFrom(from), nextMonth - 1, lastChange + 2))
     )
       from++;
-    changed = startsAt(from);
+    changed = withNewDayFrom(from);
   }
-  if (dueDay === dates.dueDay) return changed;
-  if (dueDay !== null && dates.dueDay !== null)
-    return changeDaysFrom(changed, nextMonth, { dueDay });
-  // The card gets its first due day, or has no due day from now on.
-  return {
-    ...changed,
-    dueDay,
-    earlierDays: changed.earlierDays
-      .map((earlier) => ({ ...earlier, dueDay }))
-      .filter(
-        (earlier, index, all) =>
-          earlier.statementDay !== (all[index + 1]?.statementDay ?? changed.statementDay),
-      ),
-    changedStatements: changed.changedStatements
-      .map((statement) => ({ ...statement, dueDate: null }))
-      .filter((statement) => statement.statementDate !== null),
-  };
+  if (dueDay !== dates.dueDay)
+    changed =
+      dueDay === null || dates.dueDay === null
+        ? setDueDayOfAllMonths(changed, dueDay)
+        : changeDaysFrom(changed, nextMonth, { dueDay });
+  const statements = changed.changedStatements.map(({ month }) => statementOf(changed, month)!);
+  return { ...changed, changedStatements: changesOf(statements) };
 }
 
 const orderError = 'A statement must close after the one before it and before the next one.';
 
-/** Changes the dates of one statement. A usual date is not stored as a change. */
 export function changeStatement(
   dates: CardDates,
-  month: MonthIndex,
-  { statementDate, dueDate }: Pick<CardStatement, 'statementDate' | 'dueDate'>,
+  { month, statementDate, dueDate }: StatementDates,
 ): CardDates {
   const others = dates.changedStatements.filter((row) => row.month !== month);
   const moved = {
     ...dates,
     changedStatements: [...others, { month, statementDate, dueDate: null }],
   };
-  const usual = statementOf(moved, month);
-  if (!usual) throw new Error('Set a statement day first.');
+  const statement = statementOf(moved, month);
+  if (!statement) throw new Error('Set a statement day first.');
   if (!inOrder(moved, month - 1, month + 1)) throw new Error(orderError);
   if (dueDate !== null && dueDate <= statementDate)
     throw new Error('The due date must be after the statement date.');
-  const change = {
-    month,
-    statementDate: statementDate === usual.usualStatementDate ? null : statementDate,
-    dueDate: dueDate === usual.usualDueDate ? null : dueDate,
-  };
-  const isChanged = change.statementDate !== null || change.dueDate !== null;
-  return {
-    ...dates,
-    changedStatements: (isChanged ? [...others, change] : others).sort((a, b) => a.month - b.month),
-  };
+  const changedStatements = [...others, ...changesOf([{ ...statement, dueDate }])];
+  return { ...dates, changedStatements: changedStatements.sort((a, b) => a.month - b.month) };
 }
 
-/** Puts the usual statement date and due date of one month back. */
 export function resetStatement(dates: CardDates, month: MonthIndex): CardDates {
   const changedStatements = dates.changedStatements.filter((row) => row.month !== month);
   const reset = { ...dates, changedStatements };
   if (!inOrder(reset, month - 1, month + 1)) throw new Error(orderError);
   return reset;
 }
+
+/** The statement dates that keep a statement between the ones around it. */
+export const statementDateRange = (
+  { previous, last, next, following }: RecentStatements,
+  which: 'last' | 'next',
+): DayRange =>
+  which === 'last'
+    ? { start: previous.statementDate + 1, end: next.statementDate }
+    : { start: last.statementDate + 1, end: following.statementDate };

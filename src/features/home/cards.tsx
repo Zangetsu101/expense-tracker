@@ -246,7 +246,7 @@ const rowAmount: TextStyle = { color: c.text, fontWeight: '600', fontVariant: ['
 
 /** When the Bill is due. Without a statement day, it also says why nothing waits to be billed. */
 function BillDue({ bill }: { bill: CardBill }) {
-  const noStatementDay = bill.statementDate === null;
+  const noStatementDay = bill.statements === null;
   if (bill.dueDate === null)
     return noStatementDay ? 'All owed is billed · no statement day set' : 'No due day set';
   const after = noStatementDay ? ' · no statement day set' : '';
@@ -263,7 +263,6 @@ function BillDue({ bill }: { bill: CardBill }) {
 
 function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: DeckCreditCard }) {
   const money = (minor: number) => formatBalance(minor, currencyCode);
-  const { statementDate } = bill;
   const phase = billPhase(bill);
   if (phase.phase === 'none-yet')
     return (
@@ -273,7 +272,7 @@ function BillPhaseRow({ creditCard: { bill, currencyCode } }: { creditCard: Deck
         detail={`First statement ${shortDay(phase.firstStatementDate)}`}
       />
     );
-  const label = statementDate === null ? 'Bill' : `Bill ${shortDay(statementDate)}`;
+  const label = bill.statements ? `Bill ${shortDay(bill.statements.last.statementDate)}` : 'Bill';
   if (phase.phase === 'settled')
     return (
       <BillRow
@@ -334,7 +333,7 @@ function CreditCardBody({
   return (
     <View style={{ gap: 8 }}>
       <BillPhaseRow creditCard={creditCard} />
-      {bill.nextStatementDate !== null && (
+      {bill.statements && (
         <>
           <View
             style={{ height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' }}
@@ -346,7 +345,7 @@ function CreditCardBody({
                 {formatBalance(bill.unbilledMinor, creditCard.currencyCode)}
               </Text>
             }
-            detail={`Statement ${shortDay(bill.nextStatementDate)}`}
+            detail={`Statement ${shortDay(bill.statements.next.statementDate)}`}
           />
         </>
       )}

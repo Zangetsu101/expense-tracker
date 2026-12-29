@@ -6,23 +6,27 @@ import { FormButton, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
 import {
-  billWithStatement,
+  billWithDates,
   saveStatement,
-  saveUsualStatement,
+  saveStatementReset,
   type CardHistory,
 } from '@/lib/credit-cards';
 import {
+  changedDates,
+  changeStatement,
+  isChanged,
   recentStatements,
+  statementDateRange,
   usualDueDateFor,
   type CardStatement,
-  type RecentStatements,
+  type StatementDates,
 } from '@/lib/card-dates';
 import { shortDay, type DayRange } from '@/lib/periods';
 import { formatBalance } from '@/lib/transaction-format';
 import { pressableOpacity, theme } from '@/theme';
+import { cardHistoryQuery } from '@/lib/account-queries';
 import type { DeckCreditCard } from './deck.ts';
 import { MonthCalendar } from './month-calendar.tsx';
-import { cardHistoryQuery } from './queries.ts';
 
 const c = theme.colors;
 /** The latest due date that the calendar offers, in days after the statement date. */
@@ -68,7 +72,6 @@ function StatementRow({
   onReset: () => void;
 }) {
   const { statementDate, usualStatementDate, dueDate, usualDueDate } = statement;
-  const changed = statementDate !== usualStatementDate || dueDate !== usualDueDate;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Pressable
@@ -98,7 +101,7 @@ function StatementRow({
         </View>
         <Text style={{ color: c.muted }}>›</Text>
       </Pressable>
-      {changed && (
+      {isChanged(statement) && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Reset the dates of the ${title.toLowerCase()}`}
@@ -129,23 +132,21 @@ function StatementCalendar({
   statementRange: DayRange;
   currencyCode: string;
   today: number;
-  save: { pending: boolean; error: Error | null; run: (statement: CardStatement) => void };
+  save: { pending: boolean; error: Error | null; run: (statement: StatementDates) => void };
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'statement' | 'due'>('statement');
   const [statementDate, setStatementDate] = useState(statement.statementDate);
   /** The due date that the user chose, or null for the usual one. */
-  const [chosenDueDate, setChosenDueDate] = useState(
-    statement.dueDate === statement.usualDueDate ? null : statement.dueDate,
-  );
+  const [chosenDueDate, setChosenDueDate] = useState(changedDates(statement).dueDate);
   const usualDueDate = usualDueDateFor(history.card, statement.month, statementDate);
   const dueDate = chosenDueDate ?? usualDueDate;
-  const changed = { ...statement, statementDate, dueDate };
+  const changed = { month: statement.month, statementDate, dueDate };
 
   let summary = `Statement closes ${shortDay(statementDate)}`;
   let overdue = false;
   if (statementDate <= today) {
-    const bill = billWithStatement(history, changed, today);
+    const bill = billWithDates(history, changeStatement(history.card, changed), today);
     summary = `Bill ${formatBalance(bill.billMinor, currencyCode)}`;
     overdue = bill.overdue;
   }
@@ -238,14 +239,14 @@ function CardDates({
       <StatementCalendar
         history={history}
         statement={statements[open]}
-        statementRange={rangeOf(statements, open)}
+        statementRange={statementDateRange(statements, open)}
         currencyCode={card.currencyCode}
         today={today}
         save={{
           pending: save.isPending,
           error: save.error,
-          run: ({ month, statementDate, dueDate }) =>
-            save.mutate(() => saveStatement(card.id, { month, statementDate, dueDate }), {
+          run: (statement) =>
+            save.mutate(() => saveStatement(card.id, statement), {
               onSuccess: () => setOpen(null),
             }),
         }}
@@ -265,7 +266,7 @@ function CardDates({
             statement={statements[which]}
             disabled={save.isPending}
             onOpen={() => openStatement(which)}
-            onReset={() => save.mutate(() => saveUsualStatement(card.id, statements[which].month))}
+            onReset={() => save.mutate(() => saveStatementReset(card.id, statements[which].month))}
           />
         ))}
       </View>
@@ -275,18 +276,9 @@ function CardDates({
   );
 }
 
-const rangeOf = (
-  { previous, last, next, following }: RecentStatements,
-  which: 'last' | 'next',
-): DayRange =>
-  which === 'last'
-    ? { start: previous.statementDate + 1, end: next.statementDate }
-    : { start: last.statementDate + 1, end: following.statementDate };
-
 const useSaveDates = () => useMutation({ mutationFn: (write: () => Promise<void>) => write() });
 type SaveDates = ReturnType<typeof useSaveDates>;
 
-/** Changes the dates of the last or the next statement of a Credit Card. */
 export function CardDatesSheet({
   card,
   today,

@@ -9,6 +9,7 @@ import { TabFocusProvider } from '@/lib/screen-focus';
 import { addQuickTransaction } from '@/lib/quick-add-tags';
 import {
   addAccounts,
+  addExpense,
   creditCard,
   liquid,
   moveMoney,
@@ -424,7 +425,7 @@ test('convert an imported Account without changing its signed opening balance an
   });
 });
 
-test('new days of a card show their next statements and Bills, and a day that is not valid shows nothing', async () => {
+test('new days of a card show their next statements and Bills, and a day that is not valid cannot be saved', async () => {
   const user = userEvent.setup();
   const [visa] = await replaceAccounts(
     creditCard('Visa', null, '-70', { statementDay: 20, dueDay: 5 }),
@@ -446,14 +447,22 @@ test('new days of a card show their next statements and Bills, and a day that is
   expect(screen.queryByText(/statement stays|Bill is due/)).not.toBeOnTheScreen();
   await type('Statement day', '28');
   expect(
-    screen.getByText('The 20 Oct statement stays. Next statements: 28 Nov, then 28 Dec.'),
+    await screen.findByText('The 20 Oct statement stays. Next statements: 28 Nov, then 28 Dec.'),
   ).toBeOnTheScreen();
   await type('Due day', '12');
   expect(
     screen.getByText('The 20 Oct Bill stays due 5 Nov. The next Bill is due 12 Dec.'),
   ).toBeOnTheScreen();
   await type('Due day', '32');
+  expect(screen.getByText('Enter a day from 1 to 31.')).toBeOnTheScreen();
+  expect(screen.getByText(/statement stays/)).toBeOnTheScreen();
+  expect(screen.queryByText(/Bill is due/)).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Save account' })).toBeDisabled();
+  await type('Due day', '12');
+  await type('Statement day', '0');
+  expect(screen.getByText('Enter a day from 1 to 31.')).toBeOnTheScreen();
   expect(screen.queryByText(/statement stays|Bill is due/)).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Save account' })).toBeDisabled();
   await user.press(screen.getByRole('button', { name: 'Cancel' }));
 
   const bank = await addAccounts(liquid('Bank', '70'));
@@ -461,12 +470,15 @@ test('new days of a card show their next statements and Bills, and a day that is
   await waitFor(() => expect(screen.getAllByText('Settled')).not.toHaveLength(0));
   await openForm();
   await type('Due day', '12');
-  expect(screen.getByText('The next Bill is due 12 Dec.')).toBeOnTheScreen();
+  expect(await screen.findByText('The next Bill is due 12 Dec.')).toBeOnTheScreen();
 });
 
-test('the first due day of a card applies to its open Bill', async () => {
+test.each([
+  { name: 'the first due day', days: { statementDay: 20 }, entry: { 'Due day': '12' } },
+  { name: 'the first two days', days: {}, entry: { 'Statement day': '20', 'Due day': '12' } },
+])('$name of a card shows the due date of its open Bill', async ({ days, entry }) => {
   const user = userEvent.setup();
-  await replaceAccounts(creditCard('Visa', null, '-70', { statementDay: 20 }));
+  await replaceAccounts(creditCard('Visa', null, '-70', days));
   await renderWithQueries(
     <QueryTimeContext value={day1}>
       <AccountsScreen />
@@ -474,10 +486,27 @@ test('the first due day of a card applies to its open Bill', async () => {
   );
   await user.press(await screen.findByRole('button', { name: 'Visa' }));
   await user.press(screen.getByRole('button', { name: 'Edit details' }));
-  await user.type(screen.getByLabelText('Due day'), '12');
+  for (const [label, day] of Object.entries(entry))
+    await user.type(screen.getByLabelText(label), day);
   expect(
-    screen.getByText('The 20 Oct Bill is now due 12 Nov. The next Bill is due 12 Dec.'),
+    await screen.findByText('The 20 Oct Bill is now due 12 Nov. The next Bill is due 12 Dec.'),
   ).toBeOnTheScreen();
+});
+
+test('the first days of a card name no open Bill when all that is owed is not billed yet', async () => {
+  const user = userEvent.setup();
+  const [visa] = await replaceAccounts(creditCard('Visa', null, '0', {}));
+  await addExpense(visa, 7000, day1);
+  await renderWithQueries(
+    <QueryTimeContext value={day1}>
+      <AccountsScreen />
+    </QueryTimeContext>,
+  );
+  await user.press(await screen.findByRole('button', { name: 'Visa' }));
+  await user.press(screen.getByRole('button', { name: 'Edit details' }));
+  await user.type(screen.getByLabelText('Statement day'), '20');
+  await user.type(screen.getByLabelText('Due day'), '12');
+  expect(await screen.findByText('The next Bill is due 12 Dec.')).toBeOnTheScreen();
 });
 
 test('editing a Credit Card shows its settings, keeps its days across kind changes, and saves an Account without them', async () => {
