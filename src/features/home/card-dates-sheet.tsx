@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { AppSheet } from '@/components/app-sheet';
 import { FormButton, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
@@ -25,6 +25,7 @@ import {
 } from '@/lib/card-dates';
 import { shortDay, type DayRange } from '@/lib/periods';
 import { formatBalance } from '@/lib/transaction-format';
+import { useWrite, type WriteRunner } from '@/lib/use-write';
 import { pressableOpacity, theme } from '@/theme';
 import { cardHistoryQuery } from '@/lib/account-queries';
 import type { DeckCreditCard } from './deck.ts';
@@ -41,11 +42,11 @@ function SheetTitle({ children }: { children: string }) {
   );
 }
 
-function SaveError({ error }: { error: Error | null }) {
+function SaveError({ error }: { error?: string }) {
   if (!error) return null;
   return (
     <Text selectable accessibilityRole="alert" style={{ color: c.warning }}>
-      {error.message}
+      {error}
     </Text>
   );
 }
@@ -124,7 +125,9 @@ function StatementCalendar({
   statementRange,
   currencyCode,
   today,
-  save,
+  pending,
+  error,
+  onSave,
   onClose,
 }: {
   history: CardHistory;
@@ -132,7 +135,9 @@ function StatementCalendar({
   statementRange: DayRange;
   currencyCode: string;
   today: number;
-  save: { pending: boolean; error: Error | null; run: (statement: StatementDates) => void };
+  pending: boolean;
+  error?: string;
+  onSave: (statement: StatementDates) => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'statement' | 'due'>('statement');
@@ -160,7 +165,7 @@ function StatementCalendar({
             { value: 'statement', label: `Statement ${shortDay(statementDate)}` },
             { value: 'due', label: `Due ${shortDay(dueDate)}` },
           ]}
-          disabled={save.pending}
+          disabled={pending}
           onChange={setTab}
         />
       )}
@@ -170,7 +175,7 @@ function StatementCalendar({
           selected={dueDate}
           range={{ start: statementDate + 1, end: statementDate + maxDaysFromStatementToDue + 1 }}
           today={today}
-          disabled={save.pending}
+          disabled={pending}
           onSelect={setChosenDueDate}
         />
       ) : (
@@ -179,7 +184,7 @@ function StatementCalendar({
           selected={statementDate}
           range={statementRange}
           today={today}
-          disabled={save.pending}
+          disabled={pending}
           onSelect={(date) => {
             setStatementDate(date);
             if (chosenDueDate !== null && chosenDueDate <= date) setChosenDueDate(null);
@@ -195,19 +200,19 @@ function StatementCalendar({
           </Text>
         )}
       </Text>
-      <SaveError error={save.error} />
+      <SaveError error={error} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <FormButton
           label="Cancel"
           variant="secondary"
-          disabled={save.pending}
+          disabled={pending}
           onPress={onClose}
           style={{ flex: 1 }}
         />
         <FormButton
           label="Save"
-          loading={save.pending}
-          onPress={() => save.run(changed)}
+          loading={pending}
+          onPress={() => onSave(changed)}
           style={{ flex: 1 }}
         />
       </View>
@@ -223,14 +228,14 @@ function CardDates({
 }: {
   card: DeckCreditCard;
   today: number;
-  save: SaveDates;
+  save: WriteRunner;
   onDone: () => void;
 }) {
   const { data: history } = useSuspenseQuery(cardHistoryQuery(card.id, today));
   const [open, setOpen] = useState<EditableStatement | null>(null);
   const statements = recentStatements(history.card, today);
   const openStatement = (which: EditableStatement | null) => {
-    save.reset();
+    save.clearError();
     setOpen(which);
   };
   if (!statements) return null;
@@ -242,14 +247,14 @@ function CardDates({
         statementRange={statementDateRange(statements, open)}
         currencyCode={card.currencyCode}
         today={today}
-        save={{
-          pending: save.isPending,
-          error: save.error,
-          run: (statement) =>
-            save.mutate(() => saveStatement(card.id, statement), {
-              onSuccess: () => setOpen(null),
-            }),
-        }}
+        pending={save.pending}
+        error={save.error}
+        onSave={(statement) =>
+          save.run(
+            () => saveStatement(card.id, statement),
+            () => setOpen(null),
+          )
+        }
         onClose={() => openStatement(null)}
       />
     );
@@ -264,20 +269,17 @@ function CardDates({
             key={which}
             title={which === 'last' ? 'Last statement' : 'Next statement'}
             statement={statements[which]}
-            disabled={save.isPending}
+            disabled={save.pending}
             onOpen={() => openStatement(which)}
-            onReset={() => save.mutate(() => saveStatementReset(card.id, statements[which].month))}
+            onReset={() => save.run(() => saveStatementReset(card.id, statements[which].month))}
           />
         ))}
       </View>
       <SaveError error={save.error} />
-      <FormButton label="Done" variant="secondary" disabled={save.isPending} onPress={onDone} />
+      <FormButton label="Done" variant="secondary" disabled={save.pending} onPress={onDone} />
     </>
   );
 }
-
-const useSaveDates = () => useMutation({ mutationFn: (write: () => Promise<void>) => write() });
-type SaveDates = ReturnType<typeof useSaveDates>;
 
 export function CardDatesSheet({
   card,
@@ -289,9 +291,9 @@ export function CardDatesSheet({
   onDismiss: () => void;
 }) {
   const { width, height } = useWindowDimensions();
-  const save = useSaveDates();
+  const save = useWrite();
   return (
-    <AppSheet pending={save.isPending} onDismiss={onDismiss}>
+    <AppSheet pending={save.pending} onDismiss={onDismiss}>
       <ScrollView
         accessibilityLabel={`Statement dates of ${card.name}`}
         style={{ width, maxHeight: height * 0.85, backgroundColor: c.surface }}

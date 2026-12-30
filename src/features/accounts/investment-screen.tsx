@@ -1,4 +1,4 @@
-import { use, useState, useTransition, type ReactNode } from 'react';
+import { use, useState, type ReactNode } from 'react';
 import { useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
 import {
@@ -24,6 +24,7 @@ import { investmentHistory, recordValuation, type InvestmentHistoryRow } from '@
 import { QueryTimeContext } from '@/lib/query-time';
 import { accountBalances } from '@/lib/reports';
 import { formatBalance, formatEpochDay, formatSignedMoney } from '@/lib/transaction-format';
+import { errorText, useWrite } from '@/lib/use-write';
 import { theme } from '@/theme';
 import { accountsOverviewQuery } from './queries';
 import { useAccountSheet } from './account-editor';
@@ -268,8 +269,7 @@ function ValuationSheet({
 }) {
   const [text, setText] = useState((balance / 100).toFixed(2));
   const [date, setDate] = useState(() => new Date());
-  const [error, setError] = useState<string>();
-  const [pending, startSave] = useTransition();
+  const { pending, error, run, clearError } = useWrite();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const day = epochDay(date);
@@ -281,22 +281,14 @@ function ValuationSheet({
       if (amount < 0) amountError = 'Enter a value of zero or more.';
       else target = amount;
     } catch (cause) {
-      amountError = String(cause);
+      amountError = errorText(cause);
     }
   }
 
   function save() {
-    if (pending || target === undefined) return;
+    if (target === undefined) return;
     const value = target;
-    setError(undefined);
-    startSave(async () => {
-      try {
-        await recordValuation(accountId, value, day);
-        onClose();
-      } catch (cause) {
-        setError(String(cause));
-      }
-    });
+    run(() => recordValuation(accountId, value, day), onClose);
   }
 
   return (
@@ -313,7 +305,7 @@ function ValuationSheet({
           value={text}
           onChangeText={(value) => {
             setText(value);
-            setError(undefined);
+            clearError();
           }}
           keyboardType="numbers-and-punctuation"
           editable={!pending}
@@ -392,15 +384,14 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const found = allAccounts.find((item) => item.id === id);
   const account = found && isInvestmentAccount(found) ? found : undefined;
   const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
-  const [actionPending, startAction] = useTransition();
-  const [actionError, setActionError] = useState<string>();
+  const action = useWrite();
   const accountSheet = useAccountSheet(allAccounts, {
     onArchive: () => {
-      setActionError(undefined);
+      action.clearError();
       setConfirmAction('archive');
     },
     onDelete: () => {
-      setActionError(undefined);
+      action.clearError();
       setConfirmAction('delete');
     },
   });
@@ -414,30 +405,10 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
   const investLabel = balance === 0 && history.data.length === 0 ? 'Invest' : 'Invest more';
   const openTransfer = (params: { accountId?: string; toId?: string; dividend?: '1' }) =>
     router.push({ pathname: '/quick-add', params: { mode: 'TRANSFER', ...params } });
-  const runAccountAction = (action: () => Promise<void>) => {
-    if (actionPending) return;
-    setActionError(undefined);
-    startAction(async () => {
-      try {
-        await action();
-      } catch (error) {
-        setActionError(String(error));
-      }
-    });
+  const leave = () => {
+    setConfirmAction(null);
+    router.back();
   };
-  const confirmArchive = () =>
-    runAccountAction(async () => {
-      await archiveAccount(id);
-      setConfirmAction(null);
-      router.back();
-    });
-  const confirmDelete = () =>
-    runAccountAction(async () => {
-      await deleteAccount(id);
-      setConfirmAction(null);
-      router.back();
-    });
-  const restore = () => runAccountAction(() => restoreAccount(id));
 
   return (
     <View style={styles.screen}>
@@ -495,8 +466,12 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
             </InvestmentSummary>
             {account.archived ? (
               <>
-                {actionError && <WriteError message={actionError} />}
-                <FormButton label="Restore investment" loading={actionPending} onPress={restore} />
+                {action.error && <WriteError message={action.error} />}
+                <FormButton
+                  label="Restore investment"
+                  loading={action.pending}
+                  onPress={() => action.run(() => restoreAccount(id))}
+                />
               </>
             ) : (
               <>
@@ -557,9 +532,9 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         <ArchiveConfirmSheet
           account={account}
           dependentCards={[]}
-          pending={actionPending}
-          error={actionError}
-          onConfirm={confirmArchive}
+          pending={action.pending}
+          error={action.error}
+          onConfirm={() => action.run(() => archiveAccount(id), leave)}
           onClose={() => setConfirmAction(null)}
         />
       )}
@@ -567,9 +542,9 @@ function InvestmentDetail({ id, today }: { id: number; today: number }) {
         <DeleteConfirmSheet
           account={account}
           dependentCards={[]}
-          pending={actionPending}
-          error={actionError}
-          onConfirm={confirmDelete}
+          pending={action.pending}
+          error={action.error}
+          onConfirm={() => action.run(() => deleteAccount(id), leave)}
           onClose={() => setConfirmAction(null)}
         />
       )}

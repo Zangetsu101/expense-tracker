@@ -1,5 +1,5 @@
 import { createContext, useState, type ReactNode } from 'react';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { epochDay } from '@/lib/database';
@@ -216,6 +216,39 @@ test('a balance offers its direction actions and a write-off starts at the open 
   ]);
 });
 
+test.each([
+  ['LENT', 'Receive repayment', 'RECEIVE_REPAYMENT'],
+  ['LENT', 'Lend more', 'LEND'],
+  ['BORROWED', 'Repay', 'REPAY'],
+  ['BORROWED', 'Borrow more', 'BORROW'],
+])('a %s balance: %s closes the sheet and opens Quick add', async (direction, label, action) => {
+  const user = userEvent.setup();
+  await lend(sam.id, direction === 'LENT' ? 'LEND' : 'BORROW', 900, 'Taxi');
+  await renderScreen(sam.id);
+  await user.press(await screen.findByRole('button', { name: /(Owes you|You owe) · USD/ }));
+  await user.press(screen.getByRole('button', { name: label }));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/quick-add',
+    params: { personId: sam.id, mode: 'PERSON', action, currency: 'USD' },
+  });
+  expect(screen.queryByRole('button', { name: 'Dismiss sheet' })).not.toBeOnTheScreen();
+});
+
+test('a write-off of a debt lowers what the user owes', async () => {
+  const user = userEvent.setup();
+  await lend(sam.id, 'BORROW', 900, 'Taxi');
+  await renderScreen(sam.id);
+  await user.press(await screen.findByRole('button', { name: /You owe · USD/ }));
+  await user.press(screen.getByRole('button', { name: 'Write off what you owe' }));
+  await user.clear(screen.getByLabelText('Amount'));
+  await user.type(screen.getByLabelText('Amount'), '4');
+  await user.press(screen.getByRole('button', { name: 'Write off $4.00' }));
+  expect(await screen.findByText('$0.00 repaid · $4.00 written off of $9.00')).toBeOnTheScreen();
+  expect((await loadPersonLedger(sam.id)).totals).toMatchObject([
+    { direction: 'BORROWED', writtenOffMinor: 400, outstandingMinor: 500 },
+  ]);
+});
+
 test('the person menu renames the existing person', async () => {
   const user = userEvent.setup();
   await renderScreen();
@@ -226,4 +259,51 @@ test('the person menu renames the existing person', async () => {
   await user.press(screen.getByRole('button', { name: 'Save name' }));
   expect(router.setParams).toHaveBeenCalledWith({ name: 'Nadia' });
   expect((await loadPersonLedger(rafi.id)).person.name).toBe('Nadia');
+  await waitFor(() => expect(screen.queryByLabelText('Person name')).not.toBeOnTheScreen());
+});
+
+test('a failed rename shows its error and keeps the draft, and the sheet opens again without them', async () => {
+  const user = userEvent.setup();
+  await renderScreen();
+  const openRename = async () => {
+    await user.press(await screen.findByRole('button', { name: 'Person options' }));
+    await user.press(screen.getByRole('button', { name: 'Rename' }));
+  };
+  await openRename();
+  await user.type(screen.getByLabelText('Person name'), ' Khan');
+  const hold = holdQueries();
+  await user.press(screen.getByRole('button', { name: 'Save name' }));
+  await user.press(screen.getByRole('button', { name: 'Dismiss sheet' }));
+  expect(screen.getByLabelText('Person name')).not.toBeEnabled();
+  await act(async () => hold.fail(new Error('Disk full')));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
+  expect(screen.getByLabelText('Person name')).toHaveDisplayValue('Rafi Khan');
+  expect(router.setParams).not.toHaveBeenCalled();
+  await user.press(screen.getByRole('button', { name: 'Dismiss sheet' }));
+
+  await openRename();
+  expect(screen.getByLabelText('Person name')).toHaveDisplayValue('Rafi');
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+});
+
+test('a write-off locks its form while it saves, and a failure keeps the draft', async () => {
+  const user = userEvent.setup();
+  await renderScreen();
+  await user.press(await screen.findByRole('button', { name: /Owes you · USD/ }));
+  await user.press(screen.getByRole('button', { name: 'Write off what they owe' }));
+  await user.type(screen.getByLabelText('Note'), 'Agreed');
+  const hold = holdQueries();
+  await user.press(screen.getByRole('button', { name: 'Write off $25.00' }));
+  expect(
+    await screen.findByRole('button', { name: 'Write off $25.00', busy: true }),
+  ).toBeDisabled();
+  await user.press(screen.getByRole('button', { name: 'Dismiss sheet' }));
+  expect(screen.getByLabelText('Note')).not.toBeEnabled();
+
+  await act(async () => hold.fail(new Error('Disk full')));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
+  expect(screen.getByLabelText('Note')).toHaveDisplayValue('Agreed');
+  await user.press(screen.getByRole('button', { name: 'Write off $25.00' }));
+  expect(await screen.findByText('$0.00 repaid · $25.00 written off of $25.00')).toBeOnTheScreen();
+  await waitFor(() => expect(screen.queryByLabelText('Note')).not.toBeOnTheScreen());
 });

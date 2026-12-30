@@ -1,9 +1,10 @@
-import { use, useState, useTransition } from 'react';
+import { use, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { cardHistoryQuery } from '@/lib/account-queries';
 import { createAccount, updateAccount, type ManagedAccount } from '@/lib/accounts';
 import { epochDay } from '@/lib/database';
 import { QueryTimeContext } from '@/lib/query-time';
+import { useWrite } from '@/lib/use-write';
 import { formFromAccount, inputFromForm, type AccountForm } from './account-draft';
 import { cardDayNotes } from './card-day-notes';
 import { AddAccountSheet } from './view';
@@ -21,35 +22,32 @@ export function useAccountSheet(
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<ManagedAccount | null>(null);
   const [sheet, setSheet] = useState(false);
-  const [pending, startSave] = useTransition();
-  const [formError, setFormError] = useState<string>();
+  const write = useWrite();
 
   function save() {
-    if (pending) return;
-    setFormError(undefined);
-    startSave(async () => {
-      try {
+    write.run(
+      async () => {
         const input = inputFromForm(form);
         if (form.id) await updateAccount(form.id, input);
         else await createAccount(input);
+      },
+      () => {
         setForm(emptyForm);
         setEditing(null);
         setSheet(false);
-      } catch (error) {
-        setFormError(String(error));
-      }
-    });
+      },
+    );
   }
   function edit(account: ManagedAccount) {
     setEditing(account);
     setForm(formFromAccount(account));
-    setFormError(undefined);
+    write.clearError();
     setSheet(true);
   }
   function add() {
     setEditing(null);
     setForm(emptyForm);
-    setFormError(undefined);
+    write.clearError();
     setSheet(true);
   }
   const { data: history } = useQuery({
@@ -75,7 +73,7 @@ export function useAccountSheet(
         }
       : undefined;
   return {
-    pending,
+    pending: write.pending,
     edit,
     add,
     sheet: sheet && (
@@ -84,8 +82,8 @@ export function useAccountSheet(
         form={form}
         dayNotes={dayNotes}
         onChange={setForm}
-        pending={pending}
-        error={formError}
+        pending={write.pending}
+        error={write.error}
         onSave={save}
         onArchive={onArchive}
         onDelete={onDelete}

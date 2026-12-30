@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import NativeDatePicker from '@expo/ui/community/datetime-picker';
 import { FormInput } from '@/components/form-controls';
@@ -7,6 +7,7 @@ import { dateFromEpochDay, epochDay } from '@/lib/database';
 import { saveLendingEntry } from '@/lib/lending';
 import { formatLineItemAmount } from '@/lib/line-item-amount';
 import { formatActivityDay, formatBalance } from '@/lib/transaction-format';
+import type { WriteRunner } from '@/lib/use-write';
 import { LendingButton, colors, spacedRow, writeWithOverpaidCreditCheck } from './view.tsx';
 
 export function WriteOffForm({
@@ -18,7 +19,7 @@ export function WriteOffForm({
   initialDate,
   initialNote = '',
   disabled,
-  onSavingChange,
+  sheetWrite,
   onDirtyChange,
   onSaved,
   children,
@@ -31,7 +32,7 @@ export function WriteOffForm({
   initialDate?: number;
   initialNote?: string;
   disabled?: boolean;
-  onSavingChange: (value: boolean) => void;
+  sheetWrite: WriteRunner;
   onDirtyChange?: (value: boolean) => void;
   onSaved: () => void | Promise<void>;
   children?: ReactNode;
@@ -42,10 +43,8 @@ export function WriteOffForm({
   );
   const [datePicker, setDatePicker] = useState(false);
   const [note, setNote] = useState(initialNote);
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const { pending, error } = sheetWrite;
   const [committed, setCommitted] = useState(false);
-  const saving = useRef(false);
   let minor: number | undefined;
   try {
     minor = parsePositiveAmountMinor(amount);
@@ -60,13 +59,8 @@ export function WriteOffForm({
     );
   }, [committed, day, initialAmount, initialDate, initialNote, minor, note, onDirtyChange]);
 
-  async function submit(amountMinor: number) {
-    if (saving.current) return;
-    saving.current = true;
-    setPending(true);
-    onSavingChange(true);
-    setError('');
-    try {
+  function submit(amountMinor: number) {
+    sheetWrite.run(async () => {
       if (!committed) {
         const draft = { id, personId, kind, currencyCode: currency, amountMinor, date: day, note };
         const saved = await writeWithOverpaidCreditCheck(
@@ -77,13 +71,7 @@ export function WriteOffForm({
         setCommitted(true);
       }
       await onSaved();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      saving.current = false;
-      setPending(false);
-      onSavingChange(false);
-    }
+    });
   }
   let buttonLabel = 'Write off';
   if (committed) buttonLabel = 'Retry receipt';
@@ -158,7 +146,7 @@ export function WriteOffForm({
         onChangeText={setNote}
         editable={!locked}
       />
-      {!!error && (
+      {error && (
         <Text accessibilityRole="alert" style={{ color: colors.warning }}>
           {error}
         </Text>
@@ -168,7 +156,7 @@ export function WriteOffForm({
         disabled={disabled || !minor || (id === undefined && minor > initialAmount)}
         pending={pending}
         onPress={() => {
-          if (minor) void submit(minor);
+          if (minor) submit(minor);
         }}
       />
       {!locked && children}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { theme as t } from '../theme';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import {
   type CategoryType,
   type CreateCategoryInput,
 } from '../lib/categories';
+import { useWrite } from '../lib/use-write';
 
 type Kind = CategoryType;
 type Props = {
@@ -34,52 +35,37 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
   const [topLevelKind, setTopLevelKind] = useState<Kind>('EXPENSE');
   const kind = editing?.type ?? parent?.type ?? topLevelKind;
   const parentId = parent?.id ?? null;
-  const [error, setError] = useState('');
+  const { pending, error: writeError, run, clearError } = useWrite();
+  const [problem, setProblem] = useState<string>();
+  const error = problem ?? writeError;
   const path = (item: ManagedCategory) => categoryPath(items, item);
   const emojiSuggestions = suggestCategoryEmoji(
     kind,
     parent ? `${path(parent)} / ${name.trim()}` : name,
     name,
   );
-  const [pending, setPending] = useState(false);
-  const saving = useRef(false);
-  const close = () => {
-    if (!saving.current) onClose();
-  };
-  const save = async () => {
-    if (saving.current) return;
+  function nameProblem(trimmed: string) {
+    if (!trimmed) return 'Enter a category name.';
+    if (trimmed.length > 100) return 'Use 100 characters or fewer.';
+    const taken = items.some(
+      (item) =>
+        item.id !== editing?.id &&
+        item.type === kind &&
+        item.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
+    );
+    return taken ? 'A category with this name and type already exists.' : undefined;
+  }
+  function save() {
     const trimmed = name.trim();
-    if (!trimmed) {
-      setError('Enter a category name.');
-      return;
-    }
-    if (trimmed.length > 100) {
-      setError('Use 100 characters or fewer.');
-      return;
-    }
-    if (
-      items.some(
-        (item) =>
-          item.id !== editing?.id &&
-          item.type === kind &&
-          item.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
-      )
-    ) {
-      setError('A category with this name and type already exists.');
-      return;
-    }
-    saving.current = true;
-    setPending(true);
-    setError('');
-    try {
-      await onSave({ name: trimmed, type: kind, parentId, emoji: emoji.trim() || null });
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not save the category. Try again.');
-    } finally {
-      saving.current = false;
-      setPending(false);
-    }
-  };
+    const found = nameProblem(trimmed);
+    setProblem(found);
+    if (!found)
+      run(() => onSave({ name: trimmed, type: kind, parentId, emoji: emoji.trim() || null }));
+  }
+  function clearErrors() {
+    setProblem(undefined);
+    clearError();
+  }
   let title = 'Add root category';
   if (editing) title = 'Edit category';
   else if (parent) title = 'Add child category';
@@ -87,7 +73,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
   if (error) borderColor = c.warning;
   else if (focused) borderColor = c.accent;
   return (
-    <AppSheet pending={pending} onDismiss={close}>
+    <AppSheet pending={pending} onDismiss={onClose}>
       <SheetKeyboardAvoidingView
         style={{
           width,
@@ -120,7 +106,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
             editable={!pending}
             onChangeText={(value) => {
               setName(value);
-              setError('');
+              clearErrors();
             }}
             maxLength={101}
             returnKeyType="done"
@@ -135,7 +121,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
             editable={!pending}
             onChangeText={(value) => {
               setEmoji(value);
-              setError('');
+              clearErrors();
             }}
             maxLength={maxCategoryEmojiLength}
             returnKeyType="done"
@@ -154,7 +140,7 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
                     style={{ minWidth: t.controlHeight }}
                     onPress={() => {
                       setEmoji(option);
-                      setError('');
+                      clearErrors();
                     }}
                   />
                 ))}
@@ -175,11 +161,11 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
               disabled={pending}
               onChange={(option) => {
                 setTopLevelKind(option);
-                setError('');
+                clearErrors();
               }}
             />
           )}
-          {!!error && (
+          {error && (
             <Text selectable accessibilityRole="alert" style={{ color: c.warning }}>
               {error}
             </Text>
@@ -189,13 +175,13 @@ export function CategoryForm({ items, initialParentId = null, editing, onSave, o
               label="Cancel"
               variant="secondary"
               disabled={pending}
-              onPress={close}
+              onPress={onClose}
               style={{ flex: 1 }}
             />
             <FormButton
               label={pending ? 'Saving…' : 'Save'}
               loading={pending}
-              onPress={() => void save()}
+              onPress={save}
               style={{ flex: 1 }}
             />
           </View>
