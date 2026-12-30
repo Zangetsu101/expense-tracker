@@ -23,7 +23,8 @@ Extend the owner test of a behavior:
   of the other pages that use `PeriodPage` check only what each page adds, such as its
   content, its use of the selected Currency, and the place of its refresh alert.
 - [`use-write.test.tsx`](../src/lib/use-write.test.tsx) owns the rules of `useWrite()`: the block
-  on a double press, the pending state, the error text and the network mode. The test of a screen
+  on a double press, the pending state and the error text. It also checks that a write runs
+  offline, which is a default of `createQueryClient()` for all mutations. The test of a screen
   that uses it checks only what the screen adds, such as a locked sheet and a draft that a failure
   keeps. Quick Add and Receipt do not use it.
 

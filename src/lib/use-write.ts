@@ -18,11 +18,7 @@ export function errorText(cause: unknown) {
 export function useWrite() {
   const running = useRef(false);
   const [, renderPending] = useReducer((count: number) => count + 1, 0);
-  const mutation = useMutation({
-    mutationFn: (write: () => Promise<() => void>) => write(),
-    // A write to SQLite needs no network. The default pauses it while the browser is offline.
-    networkMode: 'always',
-  });
+  const mutation = useMutation({ mutationFn: (write: () => Promise<() => void>) => write() });
   return {
     pending: mutation.isPending,
     error: mutation.isError ? errorText(mutation.error) : undefined,
