@@ -18,7 +18,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import { QueryBoundary } from '@/components/query-error-boundary';
-import { isCardPayer } from '@/lib/card-payer';
+import { billSummary, settlementLink } from '@/lib/bill-summary';
 import { accountParams } from '@/lib/account-selection';
 import { defaultCurrencyCode } from '@/lib/currency';
 import { epochDay } from '@/lib/database';
@@ -50,9 +50,8 @@ const cardPeek = 44;
 function accountDetail(account: DeckAccount) {
   const { balanceMinor, currencyCode } = account;
   if (!isCreditCardAccount(account)) return formatBalance(balanceMinor, currencyCode);
-  const { bill } = account;
-  const label = bill.creditMinor ? 'Credit' : 'Bill';
-  return `${label} · ${formatBalance(bill.creditMinor || bill.billMinor, currencyCode)}`;
+  const { label, amountMinor } = billSummary(account.bill);
+  return `${label} · ${formatBalance(amountMinor, currencyCode)}`;
 }
 
 function Home({ reset }: { reset: () => void }) {
@@ -124,20 +123,9 @@ function Home({ reset }: { reset: () => void }) {
   const [datesCardId, setDatesCardId] = useState<number | null>(null);
   const datesCard = deck.accounts.filter(isCreditCardAccount).find(({ id }) => id === datesCardId);
   const [sheetCards, setSheetCards] = useState<DeckCreditCard[]>([]);
-  const settle = (account: DeckAccount) => {
+  const settle = ({ bill }: DeckCreditCard) => {
     setSheet(null);
-    const bill = isCreditCardAccount(account) ? account.bill : undefined;
-    const source =
-      bill?.parentAccountId ?? deck.accounts.find((a) => isCardPayer(a) && a.id !== account.id)?.id;
-    router.push({
-      pathname: '/quick-add',
-      params: {
-        mode: 'TRANSFER',
-        accountId: source ? String(source) : '',
-        toId: String(account.id),
-        amountMinor: String(bill?.billMinor || bill?.owedMinor || ''),
-      },
-    });
+    router.push(settlementLink(bill, deck.accounts));
   };
   const context: CardContext = {
     accounts: deck.accounts,

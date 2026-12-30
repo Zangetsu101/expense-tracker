@@ -16,7 +16,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { billPhase, calculateCardBill } = await import('./credit-cards.ts');
+const { calculateCardBill } = await import('./credit-cards.ts');
 const day = (text: string) => Date.parse(text) / 86400000;
 const card = {
   accountId: 2,
@@ -142,42 +142,4 @@ test('a card with no opening amount has a statement once it has spending on or b
   const bill = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
   assert.equal(bill.beforeFirstStatement, false);
   assert.equal(bill.statementMinor, 800);
-});
-
-test('the phase of the Bill is open while a Bill is left or without a statement day, none-yet before the first statement, and settled otherwise', () => {
-  const open = calculateCardBill(card, 0, [movement('2026-10-19', -800)], day('2026-11-01'));
-  const unscheduled = calculateCardBill(
-    { ...card, statementDay: null },
-    0,
-    [movement('2026-10-19', -800)],
-    day('2026-11-01'),
-  );
-  const noBillYet = calculateCardBill(card, 0, [movement('2026-10-29', -800)], day('2026-11-01'));
-  const nothingOwedOnStatement = calculateCardBill(
-    card,
-    -800,
-    [movement('2026-10-01', 800)],
-    day('2026-11-01'),
-  );
-  const openedWithCredit = calculateCardBill(
-    card,
-    500,
-    [movement('2026-10-25', -800)],
-    day('2026-11-01'),
-  );
-  assert.deepEqual(billPhase(open), { phase: 'open' });
-  assert.deepEqual(billPhase(unscheduled), { phase: 'open' });
-  assert.deepEqual(billPhase({ ...unscheduled, billMinor: 0, owedMinor: 0 }), { phase: 'open' });
-  assert.deepEqual(billPhase(noBillYet), {
-    phase: 'none-yet',
-    firstStatementDate: day('2026-11-20'),
-  });
-  assert.deepEqual(billPhase(nothingOwedOnStatement), {
-    phase: 'settled',
-    statementDate: day('2026-10-20'),
-  });
-  assert.deepEqual(billPhase(openedWithCredit), {
-    phase: 'settled',
-    statementDate: day('2026-10-20'),
-  });
 });

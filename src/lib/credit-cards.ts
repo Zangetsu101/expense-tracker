@@ -31,24 +31,6 @@ export type CardBill = CreditCardRow & {
   overdue: boolean;
 };
 
-/**
- * - `open`: a Bill is left to settle, or the card has no statement day, so all that is owed is the Bill.
- * - `none-yet`: the first statement of the card is still to come.
- * - `settled`: the user paid the Bill of the last statement, or that statement had nothing to pay.
- */
-export type BillPhase =
-  | { phase: 'open' }
-  | { phase: 'none-yet'; firstStatementDate: number }
-  | { phase: 'settled'; statementDate: number };
-
-export function billPhase(bill: CardBill): BillPhase {
-  const { statements } = bill;
-  if (!statements || bill.billMinor > 0) return { phase: 'open' };
-  return bill.beforeFirstStatement
-    ? { phase: 'none-yet', firstStatementDate: statements.next.statementDate }
-    : { phase: 'settled', statementDate: statements.last.statementDate };
-}
-
 const dueDateThisMonth = ({ dueDay }: CreditCardSettings, today: number) =>
   dueDay === null ? null : usualDateInMonth(monthIndex(today), dueDay);
 

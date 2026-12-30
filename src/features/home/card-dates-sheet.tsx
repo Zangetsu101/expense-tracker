@@ -5,6 +5,7 @@ import { AppSheet } from '@/components/app-sheet';
 import { FormButton, JoinedChoice } from '@/components/form-controls';
 import { Skeleton } from '@/components/loading';
 import { QueryBoundary } from '@/components/query-error-boundary';
+import { dateInSentence, labelledDueDate } from '@/lib/bill-summary';
 import {
   billWithDates,
   saveStatement,
@@ -196,7 +197,7 @@ function StatementCalendar({
         {dueDate !== null && ' · '}
         {dueDate !== null && (
           <Text style={overdue && { color: c.warning, fontWeight: '700' }}>
-            {overdue ? 'overdue since' : 'due'} {shortDay(dueDate)}
+            {dateInSentence(labelledDueDate(dueDate, overdue))}
           </Text>
         )}
       </Text>

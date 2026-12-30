@@ -19,7 +19,8 @@ import type { CardDayNotes } from './card-day-notes';
 import type { ManagedAccount } from '@/lib/accounts';
 import { isCardPayer } from '@/lib/card-payer';
 import { isFavoriteCandidate } from '@/lib/favorite-account';
-import { billPhase, type CardBill } from '@/lib/credit-cards';
+import { billSummary } from '@/lib/bill-summary';
+import type { CardBill } from '@/lib/credit-cards';
 import { activeCurrencySummary, byMainCurrency, mainCurrencyOf } from '@/lib/currency';
 import {
   convertTo,
@@ -478,17 +479,13 @@ function FavoriteBadge() {
   );
 }
 
-function cardSubtitle(bill: CardBill, balance: number, currency: string) {
-  if (balance > 0) return `Credit · ${formatBalance(balance, currency)}`;
+function cardSubtitle(bill: CardBill, currency: string) {
+  const { label, amountMinor, phase, status, date } = billSummary(bill);
+  if (bill.creditMinor > 0) return `${label} · ${formatBalance(amountMinor, currency)}`;
   const parts: string[] = [];
-  const phase = billPhase(bill);
-  if (bill.billMinor > 0 && bill.dueDate !== null) {
-    parts.push(`${bill.overdue ? 'Overdue' : 'Due'} ${formatActivityDay(bill.dueDate)}`);
-  } else if (phase.phase === 'settled') {
-    parts.push('Settled');
-  } else if (phase.phase === 'none-yet') {
-    parts.push(`First statement ${formatActivityDay(phase.firstStatementDate)}`);
-  }
+  if (phase === 'settled') parts.push(status);
+  else if (date && phase !== 'nothing-owed-without-statement-day')
+    parts.push(`${date.label} ${formatActivityDay(date.day)}`);
   if (bill.unbilledMinor > 0) {
     parts.push(`Unbilled ${formatBalance(bill.unbilledMinor, currency)}`);
   }
@@ -598,30 +595,26 @@ export function CreditCardsSection({
   return (
     <SectionFrame title="Credit cards" meta={meta} metaTone={billRows.length ? 'warning' : 'muted'}>
       {cards.map((account, index) => {
-        const { balanceMinor: balance, bill } = account;
+        const { bill } = account;
         const { billMinor, owedMinor } = bill;
-        const isCredit = balance > 0;
-        let primaryText = 'Settled';
-        let primaryColor: string = colors.muted;
-        if (isCredit) {
-          primaryText = formatBalance(balance, account.currencyCode);
-          primaryColor = colors.accent;
-        } else if (billMinor > 0) {
-          primaryText = formatBalance(billMinor, account.currencyCode);
-          primaryColor = colors.negative;
-        }
+        const { phase, amountMinor, status } = billSummary(bill);
+        const isCredit = bill.creditMinor > 0;
+        let primaryColor: string = phase === 'open' ? colors.negative : colors.muted;
+        if (isCredit) primaryColor = colors.accent;
         return (
           <AccountListRow
             key={account.id}
             account={account}
-            subtitle={cardSubtitle(bill, balance, account.currencyCode)}
+            subtitle={cardSubtitle(bill, account.currencyCode)}
             first={index === 0}
             disabled={disabled}
             onSelect={onSelect}
             trailing={
               <View style={styles.rowRight}>
                 <Text selectable style={[styles.rowAmount, { color: primaryColor }]}>
-                  {primaryText}
+                  {isCredit || phase === 'open'
+                    ? formatBalance(amountMinor, account.currencyCode)
+                    : status}
                 </Text>
                 {!isCredit && owedMinor > billMinor && (
                   <Text style={styles.rowSub}>
@@ -957,7 +950,7 @@ export function AccountActionsSheet({
 }) {
   const summary =
     account.kind === 'CREDIT_CARD'
-      ? cardSubtitle(account.bill, account.balanceMinor, account.currencyCode)
+      ? cardSubtitle(account.bill, account.currencyCode)
       : `${account.currencyCode} · ${formatBalance(account.balanceMinor, account.currencyCode)}`;
 
   return (
